@@ -43,7 +43,8 @@ permission to reuse the old broad write profile.
 | Lifecycle guard tests | PASS | Eight isolated cases: wrong context/server/UID/container/label, missing/malformed owner record, valid cleanup. Deliberately disabling the cleanup guard caused the suite to fail; the restored suite passed. These are mock tests, not a live teardown. |
 | `make lint` | PASS | Bash syntax and versioned YAML. |
 | Live UI agent / function calling | NOT PROVEN | Phase 2. |
-| Live teardown / reinstall | NOT PROVEN | Deferred to Phase 9 after the requested checkpoints. |
+| Live teardown | PASS | `make clean` completed on Daniel's shutdown request after Checkpoint 1; see the shutdown record below. |
+| Reinstall after teardown | NOT PROVEN | Not run; Daniel requested a pause. |
 
 The first install's controller restarted while PostgreSQL initialized. All core
 pods later became Ready. The first process also ended with a shell error because
@@ -95,3 +96,25 @@ Phases 4–9 are pending. Checkpoint 1 and Checkpoint 2 require Daniel's explici
 approval. The local model remains configurable; a multi-model quality/latency
 evaluation is follow-up work, with the same grounded diagnosis cases and without
 automatic changes to permissions or providers.
+
+## Shutdown requested by Daniel — 2026-11-25
+
+Daniel accepted the current result provisionally and requested that the lab be
+shut down, with further work deferred. No Phase 4 work was started.
+
+- **PASS:** final read-only diagnostic snapshot captured; `make clean` completed
+  with exit 0 after checking the dedicated context, container identity and cluster
+  UID. The named kind cluster and all containers bearing its kind label were absent.
+- **PASS:** dedicated kubeconfig and ownership record removed. The UI port-forward
+  terminated when its Pod disappeared; process inspection found no remaining lab
+  port-forward, and connecting to localhost:8086 failed as expected.
+- **PASS:** raw evidence copied and compared to a persistent private directory
+  outside every Git repository. Its location remains in `.runtime/evidence-dir`.
+  Source files, commits, `.env`, downloaded model and ignored chart cache remain.
+- Docker and Ollama were left running as shared host services. No other cluster
+  or default kubeconfig was changed. Nothing was pushed or edited in Jira.
+
+Resume before Phase 4. Recreate the disposable environment with `make up`, then
+`make dashboard` when UI inspection is needed. Reinstall after this teardown is
+still **NOT PROVEN**; Checkpoint 2 and the pre-write prerequisites in the design
+remain applicable. This early shutdown is not completion of Phases 4–9.
