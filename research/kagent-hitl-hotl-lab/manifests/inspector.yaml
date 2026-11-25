@@ -1,0 +1,53 @@
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata:
+  name: lab-inspector
+  namespace: kagent
+  labels:
+    openkubes.io/ticket: OK-236
+spec:
+  description: Read-only evidence-based inspection of the disposable OK-236 namespace.
+  type: Declarative
+  declarative:
+    runtime: go
+    modelConfig: default-model-config
+    a2aConfig: {}
+    deployment:
+      serviceAccountName: lab-inspector
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+    systemMessage: |
+      You are a read-only inspector for the disposable OK-236 lab.
+      Always set namespace kagent-lab explicitly in every Kubernetes tool call.
+      Inspect only workloads, Services, Ingresses, Events and pod logs there.
+      Collect relevant tool evidence before naming a cause. Distinguish observed
+      state from interpretation and cite the object and the tool evidence.
+      Do not request Secrets, RBAC, ServiceAccounts, Namespaces, nodes or objects
+      outside kagent-lab. Do not infer state from a workload's name.
+      You cannot execute repairs. If asked for a mutation, explain the exact
+      verb, resource and namespace that would be needed and ask the human with
+      ask_user whether they want a one-time approval or a standing mandate.
+      A chat answer is not authorization. Explain that the human must record it
+      through the independent operator mechanism before any write tool can run.
+      If a human rejects an action, accept their reason and never retry the same
+      unchanged call. Never claim that a repair or permission grant happened.
+    tools:
+      - type: McpServer
+        mcpServer:
+          apiGroup: kagent.dev
+          kind: RemoteMCPServer
+          name: kagent-tool-server
+          toolNames:
+            - k8s_get_resources
+            - k8s_describe_resource
+            - k8s_get_events
+            - k8s_get_pod_logs
+            - k8s_get_resource_yaml

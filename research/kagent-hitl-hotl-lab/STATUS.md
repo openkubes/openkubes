@@ -52,9 +52,33 @@ corrected and the complete idempotent `make up` run repeated successfully; no
 active lifecycle script will be edited again. Both outputs are retained outside
 Git in the private evidence directory.
 
+## Phase 2 — fixtures and read-only agent
+
+| Property | Result | Observation / remaining step |
+|---|---|---|
+| Scripted fixtures | PASS | Healthy HTTP control Ready; `crashloop` observed in CrashLoopBackOff; `imagepull` observed in ImagePullBackOff/ErrImagePull; two Services and real `lab-ingress` exist in `kagent-lab`. |
+| Inspector runtime | PASS | Ready and Accepted; explicit Go runtime, explicit `lab-inspector` ServiceAccount. Default API token mounting is disabled. The controller nevertheless injects an internal token with audience `kagent`; the verifier rejects other token audiences. |
+| Native UI first | PASS | Opened the native UI, selected `kagent/lab-inspector`, submitted an image-pull diagnosis, observed two real `k8s_get_resources` calls and the correct missing-image explanation. Screenshot retained as private `phase2-ui.jpg`. |
+| A2A endpoint | PASS | Real JSON-RPC `message/send` with a unique `messageId` completed at controller port 8083, `/api/a2a/kagent/lab-inspector`. Final run used `k8s_describe_resource` and `k8s_get_resources`, both in the test namespace. |
+| Model answer calibration | FAIL | The first A2A answer correctly identified the failure but also excluded other possible configuration causes without sufficient evidence. It also first tried an incorrect Pod name before listing Pods. Do not describe these small samples as a reliability guarantee. |
+| `make verify` / final `make up` | PASS | Actual model/provider/context configuration checked; core and fixture readiness, 162 API permission queries and token audience checks passed. Final `make up` includes fixtures and the inspector. |
+| Network isolation / full security boundary | NOT PROVEN | No write path or mandate exists. CNI enforcement, controller API access from an agent and later executor boundaries must be checked before write tools are installed. |
+| HITL UI approval / rejection reason / `ask_user` in 0.9.12 | NOT PROVEN | Downloaded chart schema confirms `requireApproval`; live behavior remains for the later drills. |
+| Ingress traffic delivery | NOT PROVEN | No Ingress controller is installed. The planned drill changes and verifies real Ingress API state. |
+
+The first A2A task completed, but its helper initially failed when an exit trap
+referenced a function-local PID after return. The helper was corrected, no
+orphaned controller port-forward was found, and the repeated command completed
+with exit 0. The retained native UI port-forward is deliberate.
+
+The initial client-side diff exposed kagent-owned metadata on the existing
+inspector ServiceAccount. Reconciliation and diff now consistently use
+server-side apply with `ok236-lab`, without forcing conflicts. Runtime evidence
+remains outside Git; only these sanitized findings are committed.
+
 ## Pending phases and checkpoints
 
-Phases 2–9 are pending. Checkpoint 1 and Checkpoint 2 require Daniel's explicit
+Phases 3–9 are pending. Checkpoint 1 and Checkpoint 2 require Daniel's explicit
 approval. The local model remains configurable; a multi-model quality/latency
 evaluation is follow-up work, with the same grounded diagnosis cases and without
 automatic changes to permissions or providers.

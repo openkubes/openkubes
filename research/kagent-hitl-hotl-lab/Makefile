@@ -27,6 +27,12 @@ upgrade: up ## Reconcile the same pinned lab version; never upgrade to 1.x
 verify: ## Verify readiness, model connectivity and actual read-only identity rights
 	@bash scripts/lab.sh verify
 
+fixtures: ## Install healthy/crashing/image-pull fixtures, Ingress and read-only agent
+	@bash scripts/lab.sh fixtures
+
+invoke-inspector: ## Run one real read-only A2A diagnosis and retain private evidence
+	@bash scripts/lab.sh invoke-inspector
+
 diff: ## Show read-only differences for the lab manifests
 	@bash scripts/lab.sh diff
 
@@ -49,4 +55,4 @@ test: ## Run isolated lifecycle safety tests without a real cluster
 test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately broken
 	@bash tests/safety.sh --mutation
 
-.PHONY: help preflight configure model-pull charts up install upgrade verify diff debug dashboard clean lint test test-mutation
+.PHONY: help preflight configure model-pull charts up install upgrade verify fixtures invoke-inspector diff debug dashboard clean lint test test-mutation

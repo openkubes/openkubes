@@ -24,7 +24,7 @@ load_env() {
       [[ "$line" == *=* ]] || die "Invalid configuration line in $(basename "$file")"
       key=${line%%=*}; value=${line#*=}
       case "$key" in
-        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
+        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
         *) die "Unknown configuration key: $key" ;;
       esac
       export "$key=$value"
@@ -200,6 +200,9 @@ check_permission() {
 verify() {
   assert_context
   local name resource verb namespace identity
+  kubectl_read get modelconfig default-model-config -n kagent -o json | jq -e '
+    .spec.provider == env.MODEL_PROVIDER and .spec.model == env.MODEL_NAME and
+    (if env.MODEL_PROVIDER == "Ollama" then .spec.ollama.host == env.MODEL_CLUSTER_URL and .spec.ollama.options.num_ctx == env.MODEL_NUM_CTX else .spec.openAI.baseUrl == env.MODEL_CLUSTER_URL end)' >/dev/null || die 'Installed model configuration does not match .env'
   for name in kagent-controller kagent-ui kagent-tools kagent-postgresql; do
     kubectl_read rollout status "deployment/$name" -n kagent --timeout=180s
   done
@@ -227,19 +230,79 @@ verify() {
     for verb in create update patch delete; do check_permission no "$identity" "$verb" "$resource" kagent-lab; done
   done
   model_pod_check
-  printf 'PASS: Phase 1 readiness, namespace scope and API authorization checks\n'
+  verify_fixtures
+  printf 'PASS: lab readiness, namespace scope, API authorization and fixture checks\n'
+}
+
+verify_fixtures() {
+  kubectl_read rollout status deployment/healthy -n kagent-lab --timeout=180s
+  kubectl_read wait --for=condition=Accepted agent/lab-inspector -n kagent --timeout=180s
+  kubectl_read wait --for=condition=Ready agent/lab-inspector -n kagent --timeout=180s
+  [[ "$(kubectl_read get deployment lab-inspector -n kagent -o jsonpath='{.spec.template.spec.serviceAccountName}')" == lab-inspector ]] || die 'Unexpected runtime identity'
+  # kagent injects its own token with audience "kagent". Reject default API
+  # tokens; do not confuse the required internal token with API authorization.
+  kubectl_read get pods -n kagent -l kagent=lab-inspector -o json | jq -e '.items | length > 0 and all(.[]; all(.spec.volumes[]?; all(.projected.sources[]?; (has("serviceAccountToken") | not) or .serviceAccountToken.audience == "kagent")))' >/dev/null || die 'Agent unexpectedly has a Kubernetes API token mount'
+  kubectl_read get ingress lab-ingress -n kagent-lab -o json | jq -e '.spec.rules[0].http.paths[0].backend.service.name == "healthy"' >/dev/null
+  local attempt
+  for attempt in {1..45}; do
+    if kubectl_read get pods -n kagent-lab -o json | jq -e '
+      any(.items[]; .metadata.labels.app == "crashloop" and any(.status.containerStatuses[]?; .state.waiting.reason == "CrashLoopBackOff")) and
+      any(.items[]; .metadata.labels.app == "imagepull" and any(.status.containerStatuses[]?; .state.waiting.reason == "ImagePullBackOff" or .state.waiting.reason == "ErrImagePull"))' >/dev/null; then
+      printf 'PASS: healthy control, expected fixture failures, Ingress and read-only agent\n'; return
+    fi
+    sleep 2
+  done
+  die 'Expected fixture failure states NOT PROVEN'
+}
+
+fixtures() {
+  assert_context; evidence_dir
+  jq -n --arg image "$FIXTURE_IMAGE" -f "$LAB_DIR/scripts/fixtures.jq" > "$RUNTIME/fixtures.json"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/fixtures.json"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/inspector.yaml"
+  verify_fixtures
+  kubectl_read get deployments,pods,services,ingresses -n kagent-lab -o json > "$EVIDENCE_DIR/phase2-fixtures.json"
+  kubectl_read get agent lab-inspector -n kagent -o json > "$EVIDENCE_DIR/phase2-agent.json"
+}
+
+invoke_inspector() {
+  assert_context; evidence_dir
+  local pf_pid port attempt mid
+  kubectl_read -n kagent port-forward --address 127.0.0.1 service/kagent-controller :8083 > "$RUNTIME/a2a-forward.log" 2>&1 &
+  pf_pid=$!
+  trap 'kill "$pf_pid" 2>/dev/null || true; wait "$pf_pid" 2>/dev/null || true' EXIT
+  port=''
+  for attempt in {1..50}; do
+    kill -0 "$pf_pid" 2>/dev/null || die 'Controller port-forward failed'
+    port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$RUNTIME/a2a-forward.log")
+    [[ -z "$port" ]] || break
+    sleep 0.2
+  done
+  [[ "$port" =~ ^[0-9]+$ ]] || die 'Controller port-forward NOT PROVEN'
+  mid="ok236-$(date +%s)-$$-$RANDOM"
+  jq -n --arg id "$mid" '{jsonrpc:"2.0",id:$id,method:"message/send",params:{message:{role:"user",messageId:$id,
+    parts:[{kind:"text",text:"What is wrong with deployment imagepull in namespace kagent-lab? Inspect it with tools, cite the observed failure and do not change anything."}]}}}' > "$RUNTIME/a2a-request.json"
+  curl -fsS --connect-timeout 3 --max-time 180 -H 'Content-Type: application/json' --data-binary "@$RUNTIME/a2a-request.json" \
+    "http://127.0.0.1:$port/api/a2a/kagent/lab-inspector" > "$EVIDENCE_DIR/phase2-a2a.json"
+  kubectl_read logs deployment/lab-inspector -n kagent --tail=200 > "$EVIDENCE_DIR/phase2-agent.log"
+  jq -e '.error == null and .result.status.state == "completed"' "$EVIDENCE_DIR/phase2-a2a.json" >/dev/null || die 'A2A completed diagnosis NOT PROVEN; inspect private evidence'
+  kill "$pf_pid" 2>/dev/null || true
+  wait "$pf_pid" 2>/dev/null || true
+  trap - EXIT
+  printf 'PASS: real A2A task completed; grounding must be reviewed in the retained response/history\n'
 }
 
 up() {
   preflight
   charts
   create_cluster
-  kubectl_mutate apply -f "$LAB_DIR/manifests/namespaces.yaml"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/namespaces.yaml"
   model_pod_check
   render_values
   helm_mutate upgrade --install kagent-crds "$RUNTIME/charts/kagent-crds-$KAGENT_VERSION.tgz" --namespace kagent --wait --timeout 5m
   helm_mutate upgrade --install kagent "$RUNTIME/charts/kagent-$KAGENT_VERSION.tgz" --namespace kagent --values "$RUNTIME/values.json" --wait --timeout 10m
-  kubectl_mutate apply -f "$LAB_DIR/manifests/read-rbac.yaml"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/read-rbac.yaml"
+  fixtures
   verify
 }
 
@@ -276,7 +339,14 @@ case "${1:-}" in
     up
     ;;
   verify) verify ;;
-  diff) assert_context; kubectl_read diff -f "$LAB_DIR/manifests/" ;;
+  fixtures) fixtures ;;
+  invoke-inspector) invoke_inspector ;;
+  diff)
+    assert_context
+    diff_files=(-f "$LAB_DIR/manifests/")
+    [[ ! -f "$RUNTIME/fixtures.json" ]] || diff_files+=(-f "$RUNTIME/fixtures.json")
+    kubectl_read diff --server-side --field-manager=ok236-lab "${diff_files[@]}"
+    ;;
   debug)
     assert_context; evidence_dir
     kubectl_read get pods,services,agents,modelconfigs,remotemcpservers -n kagent -o json > "$EVIDENCE_DIR/kagent.json"
@@ -285,7 +355,7 @@ case "${1:-}" in
     kubectl_read logs deployment/kagent-postgresql -n kagent --tail=100 > "$EVIDENCE_DIR/postgresql.log"
     printf 'Private evidence directory: %s\n' "$EVIDENCE_DIR"
     ;;
-  dashboard) assert_context; kubectl_read -n kagent port-forward --address 127.0.0.1 service/kagent-ui "$UI_PORT:8080" ;;
+  dashboard) assert_context; exec kubectl --kubeconfig "$KUBECONFIG" --context "$CONTEXT" -n kagent port-forward --address 127.0.0.1 service/kagent-ui "$UI_PORT:8080" ;;
   clean)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
     trap 'rmdir "$RUNTIME/lifecycle.lock"' EXIT
