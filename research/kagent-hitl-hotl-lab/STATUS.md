@@ -32,9 +32,29 @@ is open/unmerged at `6a0a56a4140dab3d55ade4a926c09412781e1407`;
 at `8f2895d5681597ffbc67f3a813f7345a011ab506`. Their state does not grant any
 permission to reuse the old broad write profile.
 
+## Phase 1 — read-only installation
+
+| Property | Result | Observation / remaining step |
+|---|---|---|
+| `make up` | PASS | Owned kind cluster, Kubernetes 1.34.0; official kagent and CRD charts 0.9.12, archive digest checks; repeat reconciliation completed with exit 0. |
+| Core readiness | PASS | Controller, UI, tools, PostgreSQL rolled out; kmcp was also observed Ready. Controller reports version 0.9.12 / source `b459905`. |
+| Pod to local model connectivity | PASS | Restricted, tokenless probe completed successfully inside kind. |
+| Actual tool identity and rights | PASS | Deployment uses `kagent/kagent-tools`. `auth can-i` confirmed selected reads in `kagent-lab`; writes, Secret/ServiceAccount/RBAC reads, sample foreign-namespace reads and cluster-resource access were denied. Inspector runtime identity has no workload reads. |
+| Lifecycle guard tests | PASS | Eight isolated cases: wrong context/server/UID/container/label, missing/malformed owner record, valid cleanup. Deliberately disabling the cleanup guard caused the suite to fail; the restored suite passed. These are mock tests, not a live teardown. |
+| `make lint` | PASS | Bash syntax and versioned YAML. |
+| Live UI agent / function calling | NOT PROVEN | Phase 2. |
+| Live teardown / reinstall | NOT PROVEN | Deferred to Phase 9 after the requested checkpoints. |
+
+The first install's controller restarted while PostgreSQL initialized. All core
+pods later became Ready. The first process also ended with a shell error because
+the lifecycle script was edited while it was still running. The script was
+corrected and the complete idempotent `make up` run repeated successfully; no
+active lifecycle script will be edited again. Both outputs are retained outside
+Git in the private evidence directory.
+
 ## Pending phases and checkpoints
 
-Phases 1–9 are pending. Checkpoint 1 and Checkpoint 2 require Daniel's explicit
+Phases 2–9 are pending. Checkpoint 1 and Checkpoint 2 require Daniel's explicit
 approval. The local model remains configurable; a multi-model quality/latency
 evaluation is follow-up work, with the same grounded diagnosis cases and without
 automatic changes to permissions or providers.

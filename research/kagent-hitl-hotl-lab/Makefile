@@ -14,4 +14,39 @@ configure: ## Create a private .env without overwriting existing configuration
 model-pull: ## Explicitly download the configured Ollama model (never automatic)
 	@bash scripts/lab.sh model-pull
 
-.PHONY: help preflight configure model-pull
+charts: ## Fetch and inspect the pinned official OCI charts without cluster access
+	@bash scripts/lab.sh charts
+
+up: ## Create the owned kind cluster and install read-only kagent
+	@bash scripts/lab.sh up
+
+install: up ## Install the pinned read-only lab
+
+upgrade: up ## Reconcile the same pinned lab version; never upgrade to 1.x
+
+verify: ## Verify readiness, model connectivity and actual read-only identity rights
+	@bash scripts/lab.sh verify
+
+diff: ## Show read-only differences for the lab manifests
+	@bash scripts/lab.sh diff
+
+debug: ## Capture private diagnostic output outside the repository
+	@bash scripts/lab.sh debug
+
+dashboard: ## Forward the native kagent UI to loopback only (Ctrl-C to stop)
+	@bash scripts/lab.sh dashboard
+
+clean: ## Remove only the owned disposable cluster; preserve evidence and models
+	@bash scripts/lab.sh clean
+
+lint: ## Check shell syntax and versioned YAML
+	@bash -n scripts/lab.sh
+	@yamllint -d '{extends: default, rules: {document-start: disable, line-length: disable}}' manifests/*.yaml
+
+test: ## Run isolated lifecycle safety tests without a real cluster
+	@bash tests/safety.sh
+
+test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately broken
+	@bash tests/safety.sh --mutation
+
+.PHONY: help preflight configure model-pull charts up install upgrade verify diff debug dashboard clean lint test test-mutation

@@ -24,7 +24,7 @@ load_env() {
       [[ "$line" == *=* ]] || die "Invalid configuration line in $(basename "$file")"
       key=${line%%=*}; value=${line#*=}
       case "$key" in
-        KAGENT_VERSION|KIND_NODE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
+        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
         *) die "Unknown configuration key: $key" ;;
       esac
       export "$key=$value"
@@ -83,6 +83,182 @@ preflight() {
   model_check
 }
 
+kubectl_read() { kubectl --kubeconfig "$KUBECONFIG" --context "$CONTEXT" "$@"; }
+
+assert_context() {
+  [[ -f "$RUNTIME/owner.json" && ! -L "$RUNTIME/owner.json" ]] || die 'Missing regular ownership record; refusing cluster access'
+  [[ -f "$KUBECONFIG" && ! -L "$KUBECONFIG" ]] || die 'Missing regular dedicated kubeconfig'
+  local actual server node_id
+  actual=$(kubectl --kubeconfig "$KUBECONFIG" config current-context)
+  [[ "$actual" == "$CONTEXT" ]] || die 'Unexpected Kubernetes context; refusing cluster access'
+  server=$(kubectl --kubeconfig "$KUBECONFIG" config view --minify -o json | jq -er '.clusters[0].cluster.server')
+  [[ "$server" == "$(jq -er '.server' "$RUNTIME/owner.json")" ]] || die 'API server changed; refusing cluster access'
+  node_id=$(docker inspect "$CLUSTER-control-plane" --format '{{.Id}}')
+  [[ "$node_id" == "$(jq -er '.container_id' "$RUNTIME/owner.json")" ]] || die 'Cluster container changed; refusing cluster access'
+  [[ "$(docker inspect "$CLUSTER-control-plane" --format '{{index .Config.Labels "io.x-k8s.kind.cluster"}}')" == "$CLUSTER" ]] || die 'Unexpected kind ownership label'
+  [[ "$(kubectl_read get namespace kube-system -o jsonpath='{.metadata.uid}')" == "$(jq -er '.cluster_uid' "$RUNTIME/owner.json")" ]] || die 'Cluster UID changed; refusing cluster access'
+}
+
+kubectl_mutate() { assert_context; kubectl_read "$@"; }
+helm_mutate() { assert_context; helm --kubeconfig "$KUBECONFIG" --kube-context "$CONTEXT" "$@"; }
+
+evidence_dir() {
+  if [[ ! -f "$RUNTIME/evidence-dir" ]]; then
+    mktemp -d "${TMPDIR:-/tmp}/ok236-evidence.XXXXXX" > "$RUNTIME/evidence-dir"
+  fi
+  EVIDENCE_DIR=$(cat "$RUNTIME/evidence-dir")
+  [[ -d "$EVIDENCE_DIR" && "$EVIDENCE_DIR" != "$LAB_DIR"* ]] || die 'Evidence must remain outside the repository'
+}
+
+charts() {
+  mkdir -p "$RUNTIME/charts"
+  local name chart expected
+  for name in kagent-crds kagent; do
+    chart="$RUNTIME/charts/$name-$KAGENT_VERSION.tgz"
+    if [[ ! -f "$chart" ]]; then
+      helm pull "oci://ghcr.io/kagent-dev/kagent/helm/$name" --version "$KAGENT_VERSION" --destination "$RUNTIME/charts"
+    fi
+    [[ "$(helm show chart "$chart" | awk '/^version:/ {gsub(/"/, "", $2); print $2}')" == "$KAGENT_VERSION" ]] || die 'Unexpected chart version'
+    expected=$KAGENT_CHART_SHA256
+    [[ "$name" != kagent-crds ]] || expected=$KAGENT_CRDS_SHA256
+    [[ "$(shasum -a 256 "$chart" | awk '{print $1}')" == "$expected" ]] || die 'Chart digest mismatch'
+    shasum -a 256 "$chart"
+  done
+}
+
+create_cluster() {
+  local clusters docker_host
+  docker_host=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+  [[ "$docker_host" == unix://* ]] || die 'Only a local Docker socket is allowed'
+  clusters=$(kind get clusters)
+  if printf '%s\n' "$clusters" | grep -qx "$CLUSTER"; then
+    assert_context
+    return
+  fi
+  [[ ! -e "$RUNTIME/owner.json" && ! -e "$KUBECONFIG" ]] || die 'Stale cluster ownership/config; review it before recreating'
+  # Bootstrap exception: no context exists yet. The fixed cluster name and a new
+  # private kubeconfig prevent any use of the user's current cluster.
+  [[ "$CLUSTER" == ok-hitl-hotl-lab && "$CONTEXT" == kind-ok-hitl-hotl-lab ]] || die 'Invalid bootstrap target'
+  printf '%s\n' 'kind: Cluster' 'apiVersion: kind.x-k8s.io/v1alpha4' 'networking:' '  apiServerAddress: "127.0.0.1"' 'nodes:' '  - role: control-plane' > "$RUNTIME/kind.yaml"
+  kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" \
+    --config "$RUNTIME/kind.yaml" --kubeconfig "$KUBECONFIG" --wait 180s
+  [[ "$(kubectl --kubeconfig "$KUBECONFIG" config current-context)" == "$CONTEXT" ]] || die 'Bootstrap produced unexpected context'
+  jq -n \
+    --arg server "$(kubectl --kubeconfig "$KUBECONFIG" config view --minify -o json | jq -er '.clusters[0].cluster.server')" \
+    --arg container_id "$(docker inspect "$CLUSTER-control-plane" --format '{{.Id}}')" \
+    --arg cluster_uid "$(kubectl_read get namespace kube-system -o jsonpath='{.metadata.uid}')" \
+    '{server:$server,container_id:$container_id,cluster_uid:$cluster_uid}' > "$RUNTIME/owner.json"
+  assert_context
+}
+
+render_values() {
+  jq -n --arg host "$MODEL_CLUSTER_URL" --arg model "$MODEL_NAME" --arg ctx "$MODEL_NUM_CTX" \
+    '{registry:"ghcr.io",providers:{default:"ollama",ollama:{provider:"Ollama",model:$model,config:{host:$host,options:{num_ctx:$ctx}}}},
+      controller:{auth:{mode:"unsecure"}},database:{postgres:{vectorEnabled:false,bundled:{enabled:true,storage:"500Mi"}}},
+      "kagent-tools":{enabled:true,tools:{enabledTools:["k8s"],args:["--read-only"]},rbac:{create:false,readOnly:true,allowSecrets:false}},
+      "k8s-agent":{enabled:false},"kgateway-agent":{enabled:false},"istio-agent":{enabled:false},"promql-agent":{enabled:false},
+      "observability-agent":{enabled:false},"argo-rollouts-agent":{enabled:false},"helm-agent":{enabled:false},
+      "cilium-policy-agent":{enabled:false},"cilium-manager-agent":{enabled:false},"cilium-debug-agent":{enabled:false},
+      "grafana-mcp":{enabled:false},querydoc:{enabled:false}}' > "$RUNTIME/values.json"
+  if [[ "$MODEL_PROVIDER" == OpenAI ]]; then
+    [[ -n "$MODEL_API_KEY" ]] || die 'MODEL_API_KEY required'
+    jq '.providers.default="openAI" | .providers.openAI={provider:"OpenAI",model:env.MODEL_NAME,apiKey:env.MODEL_API_KEY,config:{baseUrl:env.MODEL_CLUSTER_URL}}' \
+      "$RUNTIME/values.json" > "$RUNTIME/values.next.json"
+    mv "$RUNTIME/values.next.json" "$RUNTIME/values.json"
+  fi
+}
+
+model_pod_check() {
+  local path
+  path=/api/tags
+  [[ "$MODEL_PROVIDER" == Ollama ]] || path=/models
+  # The probe has no Kubernetes token and never receives provider credentials.
+  jq -n --arg url "$MODEL_CLUSTER_URL$path" --arg image "$CONNECTIVITY_IMAGE" '{apiVersion:"v1",kind:"Pod",metadata:{name:"model-connectivity",namespace:"kagent-lab"},
+    spec:{automountServiceAccountToken:false,restartPolicy:"Never",securityContext:{runAsNonRoot:true,runAsUser:65532,seccompProfile:{type:"RuntimeDefault"}},
+    containers:[{name:"probe",image:$image,args:["--silent","--show-error","--output","/dev/null","--connect-timeout","5","--max-time","15",$url],
+    securityContext:{allowPrivilegeEscalation:false,readOnlyRootFilesystem:true,capabilities:{drop:["ALL"]}},resources:{requests:{cpu:"10m",memory:"16Mi"},limits:{cpu:"100m",memory:"64Mi"}}}]}}' > "$RUNTIME/model-probe.json"
+  kubectl_mutate delete pod model-connectivity -n kagent-lab --ignore-not-found --wait=true >/dev/null
+  kubectl_mutate create -f "$RUNTIME/model-probe.json"
+  local attempt phase
+  for attempt in {1..60}; do
+    phase=$(kubectl_read get pod model-connectivity -n kagent-lab -o jsonpath='{.status.phase}')
+    [[ "$phase" != Failed ]] || die 'Model is unreachable from kind; stop without switching providers'
+    if [[ "$phase" == Succeeded ]]; then printf 'PASS: model endpoint reachable from kind pod\n'; return; fi
+    sleep 2
+  done
+  die 'Model pod connectivity NOT PROVEN; probe did not complete'
+}
+
+check_permission() {
+  local expected=$1 identity=$2 verb=$3 resource=$4 namespace=$5 result rc=0
+  result=$(kubectl_read auth can-i "$verb" "$resource" --as="$identity" -n "$namespace") || rc=$?
+  [[ "$result" == "$expected" ]] || die "Permission mismatch: $identity $verb $resource in $namespace (expected $expected)"
+  [[ "$rc" == 0 || ( "$expected" == no && "$rc" == 1 ) ]] || die 'Authorization query failed'
+  printf 'PASS: %s %s %s in %s = %s\n' "$identity" "$verb" "$resource" "$namespace" "$result"
+}
+
+verify() {
+  assert_context
+  local name resource verb namespace identity
+  for name in kagent-controller kagent-ui kagent-tools kagent-postgresql; do
+    kubectl_read rollout status "deployment/$name" -n kagent --timeout=180s
+  done
+  kubectl_read get serviceaccount kagent-tools -n kagent >/dev/null
+  [[ "$(kubectl_read get deployment kagent-tools -n kagent -o jsonpath='{.spec.template.spec.serviceAccountName}')" == kagent-tools ]] || die 'Unexpected executing identity for the read tools'
+  identity=system:serviceaccount:kagent:kagent-tools
+  for resource in pods pods/log events services deployments.apps replicasets.apps ingresses.networking.k8s.io; do
+    check_permission yes "$identity" get "$resource" kagent-lab
+  done
+  for namespace in kagent-lab default kagent kube-system; do
+    for resource in pods deployments.apps ingresses.networking.k8s.io secrets serviceaccounts roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io; do
+      for verb in create update patch delete; do check_permission no "$identity" "$verb" "$resource" "$namespace"; done
+    done
+    check_permission no "$identity" get secrets "$namespace"
+    check_permission no "$identity" get serviceaccounts "$namespace"
+    check_permission no "$identity" get roles.rbac.authorization.k8s.io "$namespace"
+    check_permission no "$identity" get rolebindings.rbac.authorization.k8s.io "$namespace"
+    [[ "$namespace" == kagent-lab ]] || check_permission no "$identity" get pods "$namespace"
+  done
+  for resource in pods secrets deployments.apps ingresses.networking.k8s.io; do
+    check_permission no system:serviceaccount:kagent:lab-inspector get "$resource" kagent-lab
+  done
+  for resource in nodes namespaces clusterroles.rbac.authorization.k8s.io clusterrolebindings.rbac.authorization.k8s.io; do
+    check_permission no "$identity" get "$resource" kagent-lab
+    for verb in create update patch delete; do check_permission no "$identity" "$verb" "$resource" kagent-lab; done
+  done
+  model_pod_check
+  printf 'PASS: Phase 1 readiness, namespace scope and API authorization checks\n'
+}
+
+up() {
+  preflight
+  charts
+  create_cluster
+  kubectl_mutate apply -f "$LAB_DIR/manifests/namespaces.yaml"
+  model_pod_check
+  render_values
+  helm_mutate upgrade --install kagent-crds "$RUNTIME/charts/kagent-crds-$KAGENT_VERSION.tgz" --namespace kagent --wait --timeout 5m
+  helm_mutate upgrade --install kagent "$RUNTIME/charts/kagent-$KAGENT_VERSION.tgz" --namespace kagent --values "$RUNTIME/values.json" --wait --timeout 10m
+  kubectl_mutate apply -f "$LAB_DIR/manifests/read-rbac.yaml"
+  verify
+}
+
+clean() {
+  local clusters
+  clusters=$(kind get clusters)
+  if ! printf '%s\n' "$clusters" | grep -qx "$CLUSTER"; then
+    [[ ! -e "$RUNTIME/owner.json" ]] || die 'Cluster missing but ownership record remains; review manually'
+    printf 'PASS: lab cluster absent; no deletion needed\n'; return
+  fi
+  assert_context
+  kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG"
+  clusters=$(kind get clusters)
+  ! printf '%s\n' "$clusters" | grep -qx "$CLUSTER" || die 'Cluster still present'
+  [[ -z "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$CLUSTER")" ]] || die 'Lab containers remain'
+  rm -f "$RUNTIME/owner.json" "$KUBECONFIG"
+  printf 'PASS: owned lab cluster and node containers removed; evidence preserved\n'
+}
+
 load_env
 case "${1:-}" in
   configure)
@@ -90,6 +266,31 @@ case "${1:-}" in
     cp "$LAB_DIR/.env.example" "$LAB_DIR/.env"
     ;;
   preflight) preflight ;;
+  charts) charts ;;
+  up)
+    mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
+    trap 'rmdir "$RUNTIME/lifecycle.lock"' EXIT
+    evidence_dir
+    exec > >(tee -a "$EVIDENCE_DIR/phase1.log") 2>&1
+    date -u '+%Y-%m-%dT%H:%M:%SZ'
+    up
+    ;;
+  verify) verify ;;
+  diff) assert_context; kubectl_read diff -f "$LAB_DIR/manifests/" ;;
+  debug)
+    assert_context; evidence_dir
+    kubectl_read get pods,services,agents,modelconfigs,remotemcpservers -n kagent -o json > "$EVIDENCE_DIR/kagent.json"
+    kubectl_read get deployments,pvc,events -n kagent -o json > "$EVIDENCE_DIR/kagent-details.json"
+    kubectl_read logs deployment/kagent-controller -n kagent --tail=200 > "$EVIDENCE_DIR/controller.log"
+    kubectl_read logs deployment/kagent-postgresql -n kagent --tail=100 > "$EVIDENCE_DIR/postgresql.log"
+    printf 'Private evidence directory: %s\n' "$EVIDENCE_DIR"
+    ;;
+  dashboard) assert_context; kubectl_read -n kagent port-forward --address 127.0.0.1 service/kagent-ui "$UI_PORT:8080" ;;
+  clean)
+    mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
+    trap 'rmdir "$RUNTIME/lifecycle.lock"' EXIT
+    clean
+    ;;
   model-pull)
     [[ "$MODEL_PROVIDER" == Ollama ]] || die 'model-pull only supports Ollama'
     jq -n --arg model "$MODEL_NAME" '{model:$model,stream:false}' > "$RUNTIME/model-pull.json"
