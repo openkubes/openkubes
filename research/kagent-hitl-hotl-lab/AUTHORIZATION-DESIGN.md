@@ -1,0 +1,152 @@
+# Checkpoint 1 — authorization boundary proposal
+
+**Status: proposed, awaiting Daniel's approval. No write path is implemented.**
+Scope: the disposable kind lab only. Arash's 2026-11-23 instruction requires
+narrow, revocable standing mandates and independent authorization/evidence for
+each mutation. Agreement with Arash on the concrete test-action list remains
+outstanding; this note does not assert that agreement or authorize platform use.
+
+## Decision and smallest action set
+
+Use a small **Go MCP executor**, deployed separately for each tier, with separate
+ServiceAccounts, caller credentials and persistent authorization stores. Share
+validation code, not Kubernetes write identities. Agent runtimes retain no
+workload API permissions; the read-only tool identity remains separate.
+
+| Tier | Only executable action | RBAC outer limit in `kagent-lab` |
+|---|---|---|
+| HOTL repair | Delete one unhealthy Pod belonging to the specifically recorded `repair-once` Deployment UID; let its existing ReplicaSet recreate it. | `get/list` Pods and read owner chain; `delete` Pods. No workload-controller writes. |
+| HITL Ingress | Replace only the backend Service name on the first path of `lab-ingress`, between `healthy` and `healthy-alt`. | `get/patch` that named Ingress; read the named Services. |
+
+Both executors live outside the namespace they may modify. They expose no
+generic apply/patch, shell, arbitrary URL or arbitrary manifest tool. The Ingress
+patch includes UID/resourceVersion preconditions. Pod deletion includes a UID
+precondition and independently checked ownership/health. RBAC cannot express a
+Pod-name pattern: the executor must enforce it on every call.
+
+Deleting a permanently broken `crashloop` or `imagepull` Pod does not repair its
+specification. Phase 5 therefore needs a separate, explicitly transient
+`repair-once` fixture: a dedicated PVC remembers the first failing Pod UID, while
+the replacement becomes healthy. The two current failure fixtures stay diagnostic.
+One use counts one executor API mutation; controller-driven replacement is
+observed separately. No generic Deployment patch is introduced.
+
+## Mandates, approvals and storage
+
+Each tier has a single executor process and a private SQLite ledger on its own
+PVC. No authorization data is writable through the agent's MCP surface or RBAC.
+The human CLI reaches a loopback-only administrative listener through an
+explicit, context-checked port-forward. It requires an operator credential
+unavailable to the agent. Issuer identity comes from that credential's key ID,
+not from a model-supplied name. This is local lab authentication, not OIDC/IAM.
+
+Proposed record shape (values below are illustrative, not an issued mandate):
+
+```yaml
+schema: ok236.authorization/v1
+id: example-mandate
+mode: standing                 # one-time uses the same validator and ledger
+action: delete_unhealthy_owned_pod
+issuer_key_id: operator-daniel
+issued_at: <UTC timestamp>
+not_before: <UTC timestamp>
+expires_at: <UTC timestamp>     # required; standing default: one hour
+revoked_at: null
+revoked_by_key_id: null
+subject: {tier: repair, client_key_id: repair-agent}
+scope:
+  cluster_uid: <recorded cluster UID>
+  namespace: kagent-lab
+  verb: delete
+  api_group: ""
+  kind: Pod
+  resource: pods
+  name_pattern: '^repair-once-[a-z0-9-]+$'
+  owner_deployment_uid: <recorded Deployment UID>
+limits: {max_uses: 3, min_interval_seconds: 60, only_unhealthy: true}
+proposal_digest: null           # mandatory for one-time approval
+```
+
+One-time records have `max_uses: 1`, a short expiry (default two minutes), exact
+target UID and a digest of the canonical concrete request, including cluster,
+namespace, before-state resourceVersion and the exact patch/delete. Standing
+mandates are accepted only for the repair action; **Ingress always requires a
+fresh one-time approval**. Humans run `make mandate-grant`/`mandate-revoke` and
+the proposed `approval-show`/`approval-grant`/`approval-reject` targets. These
+targets create ledger records, never new agent RoleBindings.
+
+## One independently checked execution path
+
+Every call authenticates the tier-specific client and checks the fixed action
+schema, current target/owner, grant scope, issuer, expiry, revocation, rate,
+remaining uses, request ID and digest. No cached grant may authorize a write.
+Under one serialized execution lock, the executor rechecks authorization just
+before submission, durably reserves the use and writes an intent record, then
+issues exactly one bounded Kubernetes API mutation. A replay is denied.
+
+Revocation uses the same serialization boundary. Once `mandate-revoke` returns,
+the next mutation is denied. An already submitted API call cannot be undone:
+revocation waits for bounded in-flight work and reports its result. The stop test
+pauses a request **before its final execution check**, records revocation, then
+resumes it and proves denial. Multiple replicas are forbidden in this PoC.
+
+A crash or timeout after reservation yields **UNKNOWN**, not a retry or a success;
+a one-time approval stays consumed. Kubernetes and SQLite do not share a
+transaction. A separate verifier with a read-only identity records actual
+before/after state and expected replacement readiness. Evidence includes request
+and grant IDs, digest/diff, executing ServiceAccount, timestamps, API result and
+that independent read-back. Intent/result records remain on PVC and are exported
+outside Git. The ledger is auditable but not tamper-proof or independently signed;
+a compromised executor or operator host remains outside this lab's assurance.
+
+## Native UI and permission requests
+
+The agent first prepares a proposal containing exact YAML/diff, scope, ID and
+digest. Its execute tool is also listed in native `requireApproval`. **The native
+UI button alone cannot create our independently recorded approval.**
+
+For this PoC the human inspects the pending call in kagent, records the matching
+decision with the CLI, then selects Approve/Reject in the same native UI. The
+CLI rejection invalidates the proposal even if someone bypasses the workflow
+gate. This deliberately requires a CLI step; integrating an authenticated,
+durable UI decision would be separate work. The displayed YAML is checked against
+the stored proposal and is never accepted as arbitrary executable input.
+
+Missing authority returns structured `PERMISSION_REQUIRED` with exact verb,
+resource, target and namespace. The agent uses `ask_user` to request one-time or
+standing authority, explains the human CLI step, and never grants it itself.
+Both HITL and HOTL use this same mechanism; only the grant's lifetime and scope
+differ. A UI rejection must reach the model without an unchanged retry; that
+behavior remains a live Phase 4 acceptance test, not a security assumption.
+
+## Alternatives, prerequisites and checkpoint decision
+
+Admission-based enforcement was considered: Kyverno can independently reject
+unsafe object specifications and evaluate admission requests, but a one-use,
+revocable approval ledger still needs an authority with concurrency/replay
+handling. A ledger consulted from admission adds webhook availability and
+cross-service race concerns. The typed executor is smaller for these two actions;
+Kyverno remains defense in depth for ServiceAccount changes, Secret references,
+host access, privileged containers and image/command changes. Policy tests must
+reach admission (e.g. operator server-side dry runs), rather than merely proving
+that RBAC denied a request before admission.
+
+Before installing either write identity, verify/limit access from agent pods to
+the privileged controller management API, including the internal `kagent` token,
+and prove caller authentication and network-policy enforcement. A NetworkPolicy
+object is not evidence that the CNI enforces it. These controls are **NOT PROVEN**
+today; a failure blocks enabling write tools. Default Pod Security restrictions
+do not replace the requested Kyverno tests.
+
+Checkpoint approval is requested for this executor/store model, the two narrow
+test actions and the native-UI-plus-CLI workflow. It does not waive the outstanding
+Arash action-list alignment. Phase 4 starts only after Daniel's approval; no
+write identity is granted before that alignment and the prerequisites above.
+Checkpoint 2 still stops after the approved/rejected Ingress drills, before HOTL.
+
+References: [OK-236](https://kubernauts.atlassian.net/browse/OK-236),
+[0.x HITL tutorial](https://kagent.dev/docs/kagent/0.x/examples/human-in-the-loop/),
+[Kyverno validation](https://release-1-18-0.kyverno.io/docs/policy-types/cluster-policy/validate/),
+[Kubernetes NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+The tutorial targets 0.10.x; only the 0.9.12 schema and the read-only UI/A2A path
+have been verified here. No admission/CNI version is selected or installed yet.

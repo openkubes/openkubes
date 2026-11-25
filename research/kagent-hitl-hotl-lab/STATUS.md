@@ -76,9 +76,22 @@ inspector ServiceAccount. Reconciliation and diff now consistently use
 server-side apply with `ok236-lab`, without forcing conflicts. Runtime evidence
 remains outside Git; only these sanitized findings are committed.
 
+The final `make diff` using server-side apply completed with exit 0: **PASS**.
+Implementation commits before the design: Phase 0 `bc9fdad`, Phase 1 `401776e`,
+Phase 2 `e529879`, on the supplied base `5333d8c`.
+
+## Phase 3 — Checkpoint 1
+
+[AUTHORIZATION-DESIGN.md](AUTHORIZATION-DESIGN.md) contains the proposed schema,
+storage, independent executor and read-back, native UI/CLI decision flow, rights
+requests and an admission-based alternative. **Awaiting Daniel's approval.** No
+write executor, write Role, mandate, approval store or scheduler was implemented.
+Arash's agreement on the two concrete actions and the pre-write security checks
+remain outstanding; design approval alone does not claim them completed.
+
 ## Pending phases and checkpoints
 
-Phases 3–9 are pending. Checkpoint 1 and Checkpoint 2 require Daniel's explicit
+Phases 4–9 are pending. Checkpoint 1 and Checkpoint 2 require Daniel's explicit
 approval. The local model remains configurable; a multi-model quality/latency
 evaluation is follow-up work, with the same grounded diagnosis cases and without
 automatic changes to permissions or providers.
