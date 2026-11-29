@@ -146,6 +146,19 @@ def main():
     for expected in ('The Sovereign Kubernetes Stack', '/openkubes-self-healing-blog-post/', '/openkubes-ai-immortal-mind-manifesto/', 'Context Grounds'):
         if expected not in series:
             raise SystemExit('Missing Architecture Series reference: ' + expected)
+    context_page = SITE / "architecture/series/context-grounds/index.html"
+    context_svg = SITE / "architecture/series/context-grounds.svg"
+    if not context_page.is_file() or not context_svg.is_file():
+        raise SystemExit("Missing Context Grounds chapter or SVG")
+    context_html = context_page.read_text(encoding="utf-8")
+    for expected in ("Context Engineering", "Context as Code", "Humans Govern", "Evidence Proves", "/knowledge-graph/"):
+        if expected not in context_html:
+            raise SystemExit("Missing Context Grounds content: " + expected)
+    series_html = (SITE / "architecture/series/index.html").read_text(encoding="utf-8")
+    if 'href="/architecture/series/context-grounds/"' not in series_html:
+        raise SystemExit("Missing active chapter 08 link")
+    if "ok-series-card--08 ok-series-card--planned" in series_html:
+        raise SystemExit("Published chapter 08 still marked planned")
     # Guard the OK AI navigation and generated capability entry points.
     for ai_path in ("ai/index.html", "ai/open-webui/index.html",
                     "ai/openclaw/index.html", "ai/kagent-platform-diagnostics/index.html",
