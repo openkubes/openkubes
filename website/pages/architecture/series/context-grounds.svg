@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" role="img" aria-labelledby="title desc">
+<title id="title">Context grounds intelligence, not authority</title><desc id="desc">Technical, semantic and governance context inform AI analysis. Human-defined policy independently checks authorization before trusted execution. Evidence verifies the outcome.</desc>
+<rect width="800" height="540" rx="16" fill="#f6f9fd"/>
+<g font-family="system-ui,sans-serif" text-anchor="middle">
+<text x="400" y="38" font-size="24" font-weight="700" fill="#101c30">Context grounds intelligence</text>
+<g font-size="17" font-weight="700" fill="#101c30">
+<rect x="24" y="62" width="240" height="78" rx="10" fill="#eaf4ff" stroke="#8db7e3"/><text x="144" y="92">Technical context</text><text x="144" y="118" font-size="14" font-weight="400">What is happening?</text>
+<rect x="280" y="62" width="240" height="78" rx="10" fill="#edf9f3" stroke="#75bfa1"/><text x="400" y="92">Semantic context</text><text x="400" y="118" font-size="14" font-weight="400">What does it mean?</text>
+<rect x="536" y="62" width="240" height="78" rx="10" fill="#fff5e8" stroke="#dca35f"/><text x="656" y="92">Governance context</text><text x="656" y="118" font-size="14" font-weight="400">What rules apply?</text>
+</g>
+<g stroke="#7292b5" stroke-width="2" fill="none"><path d="M144 140V157H400V174 M400 140V174 M656 140V157H400"/><path d="M400 238V270 M400 350V380 M400 442V464"/></g>
+<rect x="190" y="174" width="420" height="64" rx="10" fill="#eaf4ff" stroke="#8db7e3"/>
+<text x="400" y="200" font-size="20" font-weight="700" fill="#101c30">AI Thinks</text><text x="400" y="222" font-size="14" fill="#385a80">Analysis and proposed action</text>
+<rect x="190" y="270" width="420" height="80" rx="10" fill="#fff5e8" stroke="#c47a23" stroke-width="2"/>
+<text x="400" y="295" font-size="20" font-weight="700" fill="#101c30">Humans Govern</text><text x="400" y="317" font-size="15" fill="#65451f">Independent authorization boundary</text><text x="400" y="337" font-size="13" fill="#65451f">Human-defined policy checks the proposal</text>
+<path d="M610 310H650" stroke="#c47a23" stroke-width="2"/><text x="707" y="304" font-size="14" font-weight="700" fill="#87501e">Denied?</text><text x="707" y="324" font-size="14" fill="#87501e">Stop.</text>
+<rect x="190" y="380" width="420" height="62" rx="10" fill="#edf9f3" stroke="#75bfa1"/>
+<text x="400" y="405" font-size="20" font-weight="700" fill="#101c30">OpenKubes Executes</text><text x="400" y="427" font-size="14" fill="#176d50">Authorized action and reconciliation</text>
+<rect x="190" y="464" width="420" height="56" rx="10" fill="#101c30"/>
+<text x="400" y="488" font-size="19" font-weight="700" fill="white">Evidence Proves</text><text x="400" y="508" font-size="13" fill="#b4e5ff">Verify the result within its tested scope</text>
+</g></svg>
