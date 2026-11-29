@@ -56,7 +56,7 @@ def main():
     # Architecture Series: stage only the explicitly published source files.
     series_target = architecture_target / "series"
     series_target.mkdir(parents=True, exist_ok=True)
-    for filename in ("index.md", "sovereign-kubernetes-stack.md", "sovereign-stack.svg"):
+    for filename in ("index.md", "sovereign-kubernetes-stack.md", "sovereign-stack.svg", "context-grounds.md", "context-grounds.svg"):
         source_page = architecture_source / "series" / filename
         if not source_page.is_file() or source_page.is_symlink():
             raise SystemExit(f"Missing Architecture Series source: {source_page}")

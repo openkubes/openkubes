@@ -53,12 +53,12 @@ A curated reading journey through the principles behind OpenKubes. The chapters 
     <p>Governed engineering agents.</p>
     <span class="ok-series-card__action">Read chapter →</span>
   </a>
-  <div class="ok-series-card ok-series-card--08 ok-series-card--planned">
+  <a href="/architecture/series/context-grounds/" class="ok-series-card ok-series-card--08">
     <span class="ok-series-card__chapter">08 · Context</span>
     <h2>Context Grounds</h2>
     <p>From context engineering to trustworthy operations.</p>
-    <span class="ok-series-card__action">Planned · Not yet published</span>
-  </div>
+    <span class="ok-series-card__action">Read chapter →</span>
+  </a>
 </div>
 
 Start with [Security First](../security-first.md), explore the [Living Knowledge Graph](/knowledge-graph/), and consult [Research & Evidence](/research/) for experimental results and their limitations.
