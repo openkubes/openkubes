@@ -44,6 +44,7 @@ nav:
       - Architecture Series:
           - Series Overview: architecture/series/index.md
           - The Sovereign Kubernetes Stack: architecture/series/sovereign-kubernetes-stack.md
+          - Context Grounds: architecture/series/context-grounds.md
       - Autonomous Software Engineering: architecture/autonomous-software-engineering.md
       - CAPI Overview: architecture/capi/index.md
       - CAPI Architecture Blueprint: architecture/capi/blueprint.md
