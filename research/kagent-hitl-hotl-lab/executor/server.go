@@ -31,6 +31,10 @@ type rpcRequest struct {
 }
 
 func (e *Engine) mcp(key string) http.Handler {
+	return mcpTransport(key, toolDefinitions, e.call, "A human must record a fresh one-time approval of this exact proposal through the independent operator CLI. Chat and UI approval alone grant no authority.")
+}
+
+func mcpTransport(key string, definitions func() []any, invoke func(*http.Request, string, json.RawMessage) (any, error), permissionHint string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !authorized(r, key) {
 			respond(w, 401, map[string]string{"error": "UNAUTHORIZED_CLIENT"})
@@ -69,7 +73,7 @@ func (e *Engine) mcp(key string) http.Handler {
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
-			result = map[string]any{"tools": toolDefinitions()}
+			result = map[string]any{"tools": definitions()}
 		case "tools/call":
 			var call struct {
 				Name      string          `json:"name"`
@@ -80,11 +84,11 @@ func (e *Engine) mcp(key string) http.Handler {
 				respond(w, 400, map[string]string{"error": "INVALID_CALL"})
 				return
 			}
-			value, err := e.call(r, call.Name, call.Arguments)
+			value, err := invoke(r, call.Name, call.Arguments)
 			if err != nil {
 				hint := "Report the exact error and stop. An UNKNOWN outcome needs independent read-back and must never be retried automatically."
 				if strings.HasPrefix(err.Error(), "PERMISSION_REQUIRED") {
-					hint = "A human must record a fresh one-time approval of this exact proposal through the independent operator CLI. Chat and UI approval alone grant no authority."
+					hint = permissionHint
 				} else if strings.HasPrefix(err.Error(), "SCOPE_DENIED") {
 					hint = "Invalid or unsupported arguments, not a missing approval. Preparing a supported proposal needs no approval. Permissions cannot widen the supported scope."
 				}
@@ -236,9 +240,21 @@ func main() {
 		gateway()
 		return
 	}
+	if mode == "repair-trigger" {
+		repairTrigger()
+		return
+	}
+	if mode == "repair-tick" {
+		repairTick()
+		return
+	}
 	api, err := inClusterAPI()
 	if err != nil {
 		log.Fatal(err)
+	}
+	if mode == "repair-executor" || mode == "repair-verifier" {
+		runRepair(api, mode)
+		return
 	}
 	if mode == "verifier" {
 		key := readKey("/keys/operator")

@@ -19,6 +19,10 @@ type KubeAPI struct {
 	tokenFile string
 }
 
+type APIStatusError struct{ Code int }
+
+func (e APIStatusError) Error() string { return fmt.Sprintf("Kubernetes API status %d", e.Code) }
+
 func inClusterAPI() (*KubeAPI, error) {
 	ca, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
 	if err != nil {
@@ -59,6 +63,8 @@ func (k *KubeAPI) request(ctx context.Context, method, path string, body any) (m
 	r.Header.Set("Accept", "application/json")
 	if method == http.MethodPatch {
 		r.Header.Set("Content-Type", "application/json-patch+json")
+	} else if body != nil {
+		r.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := k.client.Do(r)
 	if err != nil {
@@ -66,7 +72,7 @@ func (k *KubeAPI) request(ctx context.Context, method, path string, body any) (m
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("Kubernetes API status %d", resp.StatusCode)
+		return nil, APIStatusError{resp.StatusCode}
 	}
 	var result map[string]any
 	err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result)
