@@ -71,6 +71,12 @@ def main():
             raise SystemExit(f"Missing homepage branding asset: {asset}")
     # Homepage V2 final polish: one primary onboarding CTA in the hero.
     header_html = html.split("<header>", 1)[1].split("</header>", 1)[0]
+    for expected in ("The Sovereign Kubernetes Stack.", "Open Source.", "Intelligent.", "Trustworthy.", 'href="/architecture/series/sovereign-kubernetes-stack/"'):
+        if expected not in header_html:
+            raise SystemExit("Missing sovereign homepage hero content: " + expected)
+    sovereign_article = (SITE / "architecture/series/sovereign-kubernetes-stack/index.html").read_text(encoding="utf-8")
+    if sovereign_article.count('src="../sovereign-stack.svg"') != 1 or sovereign_article.index('src="../sovereign-stack.svg"') > sovereign_article.index("Kubernetes gave us an extraordinary foundation"):
+        raise SystemExit("Expected sovereign diagram once, above article introduction")
     if header_html.count('href="/getting-started/"') != 1:
         raise SystemExit("Expected one Getting Started link in the homepage header")
     secondary_cta = header_html.split('<div class="cta"', 1)[1]

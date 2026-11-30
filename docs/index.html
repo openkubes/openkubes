@@ -68,6 +68,17 @@
   .community-invite a{color:#075e88;font-weight:800;text-decoration:underline;text-underline-offset:3px;}
   .community-invite a:hover{color:#064669;}
   .community-invite a:focus-visible{outline:3px solid #0969da;outline-offset:3px;}
+  /* Sovereign brand statement: separate from the existing meta-framework hero. */
+  .sovereign-brand{box-sizing:border-box;max-width:1100px;margin:0 auto 1.25rem;padding:clamp(1rem,3vw,2rem);border:1px solid #21455a;border-radius:16px;background:#101c30;text-align:center;color:#fff;}
+  .sovereign-brand__title{margin:0 0 .45rem;font-size:clamp(1.25rem,3vw,2rem);font-weight:750;line-height:1.25;}
+  .sovereign-brand__title a{color:#fff;text-decoration:none;}
+  .sovereign-brand__title a:hover{text-decoration:underline;}
+  .sovereign-brand__title a:focus-visible{outline:2px solid #fff;outline-offset:4px;}
+  .sovereign-brand__values{margin:0;font-size:clamp(1.1rem,2.7vw,1.8rem);font-weight:700;line-height:1.4;}
+  .sovereign-brand__values span{display:inline-block;}
+  .sovereign-brand__values span:nth-child(1){color:#76d1ff;}
+  .sovereign-brand__values span:nth-child(2){color:#70decf;}
+  .sovereign-brand__values span:nth-child(3){color:#ffa52d;}
   /* Meta-framework positioning hero; independent of the platform animation. */
   .meta-hero{
     max-width:1100px;
@@ -344,6 +355,10 @@
 </div>
 
 <header>
+  <div class="sovereign-brand">
+    <p class="sovereign-brand__title"><a href="/architecture/series/sovereign-kubernetes-stack/">The Sovereign Kubernetes Stack.</a></p>
+    <p class="sovereign-brand__values"><span>Open Source.</span> <span>Intelligent.</span> <span>Trustworthy.</span></p>
+  </div>
   <div class="meta-hero">
     <p class="meta-hero__eyebrow">Open source · Kubernetes · Platform Engineering</p>
     <h1>
