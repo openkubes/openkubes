@@ -2,6 +2,8 @@
 
 *OpenKubes, the Meta-Framework — and OKP, the Architectural Unicorn.*
 
+![OpenKubes framework, official reference distribution OKP and independently assembled distributions](sovereign-stack.svg)
+
 [OpenKubes Architecture Series](index.md) · Chapter 01 · Architecture perspective
 
 Kubernetes gave us an extraordinary foundation for building platforms. It did not decide which infrastructure we must own, which storage systems we must trust, which AI models may reason about our workloads, or who may authorize changes.
@@ -23,8 +25,6 @@ The question is not whether a distribution contains enough components. It is whe
 OpenKubes approaches this problem one level above individual tools: it is a framework for building sovereign Kubernetes platform distributions. We use *meta-framework* here as an explanatory term for that architecture, not as a new product or runtime.
 
 ## OpenKubes defines the framework. OKP proves it can run.
-
-![OpenKubes framework, official reference distribution OKP and independently assembled distributions](sovereign-stack.svg)
 
 **OpenKubes** defines capability contracts, the decision method and contract tests. **OpenKubes Platform (OKP)** is the official reference distribution built with those principles. A custom distribution built with OpenKubes is not another OKP.
 
