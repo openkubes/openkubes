@@ -3,6 +3,10 @@
 An isolated research PoC. The bootstrap installs **read-only kagent**; a separate
 `make hitl-install` enables two narrowly bounded critical-change examples.
 See [STATUS.md](STATUS.md) for what actually ran.
+The measured run finished with Phase 9 teardown on 2026-11-30: the lab cluster
+and its UI port-forward are gone. Private exported evidence is retained. The
+commands below rebuild the disposable environment for a new demonstration;
+they do not describe a currently running service.
 The proposed write boundary is in [AUTHORIZATION-DESIGN.md](AUTHORIZATION-DESIGN.md);
 Daniel approved continuing on 2026-11-30, subject to the action-level
 [risk assessment](RISK-CLASSIFICATION.md). Follow the [HITL runbook](HITL-RUNBOOK.md)

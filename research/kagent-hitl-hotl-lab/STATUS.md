@@ -3,12 +3,14 @@
 Current continuation: 2026-11-30. This is a disposable local lab, not an
 OpenKubes platform feature. Daniel authorized continuation after Checkpoint 1,
 action-level risk assessment, active testing and a published feature branch.
-The 2026-11-25 records below are historical; current Phase 4–8 evidence follows.
+The 2026-11-25 records below are historical; current Phase 4–9 evidence follows.
 Both checkpoints were approved. The bounded repair, native permission choices
 and namespace admission tests have run. Model instruction following/free prose
 remains **FAIL**; general production safety remains **NOT PROVEN**. See the
 [comparison](COMPARISON.md), [implemented records](AUTHORIZATION-RECORDS.md) and
 [OpenKubes proposal](OPENKUBES-PROPOSAL.md) for the final research recommendation.
+Phase 9 removed the owned lab and ended its UI port-forward; exported evidence
+remains private outside Git. No active repair mandate or scheduler remains.
 
 ## Phase 0 — preflight
 
@@ -424,3 +426,32 @@ Ollama `gpt-oss:20b` with context 32768. Archive, node, builder and CLI digests
 are pinned in [.env.example](.env.example); the admission runbook records actual
 controller/CLI digests. Private final exports and their hash manifest preserve
 the live records independently of the cluster PVCs removed during Phase 9.
+
+## Phase 9 — owned-lab teardown, 2026-11-30
+
+Documentation and the complete measured Phase 7 implementation were published
+to the authorized feature branch at
+[`12f4199`](https://github.com/openkubes/openkubes/commit/12f4199).
+Before removal, both authority ledgers, independent observations, sessions,
+screenshots and test records were exported outside Git. Their SHA-256 manifest
+was generated and every entry checked successfully. Final provenance links the
+source commits, pinned versions and evidence files; hashes are consistency
+checks, not an independently trusted audit signature.
+
+| Property | Result | Measured evidence |
+|---|---|---|
+| Authority before removal | PASS | Ten of ten repair mandates revoked, ledger stopped, CronJob suspended; final independent receipt checker passed for eight verified repairs. |
+| Guarded `make clean` | PASS | Completed at 17:25:07 UTC after checking the owned context, server, container/label and cluster UID. Only `ok-hitl-hotl-lab` was removed. The script confirmed cluster absence and no remaining kind-labelled node containers. |
+| Idempotent cleanup | PASS | A second `make clean` reported that the lab was absent and performed no deletion. |
+| Local ownership/configuration state | PASS | Dedicated kubeconfig, owner record and HITL/HOTL/permission/isolation enabled markers absent. No default kubeconfig read or context switch was needed. |
+| UI/forward termination | PASS | Former loopback UI returned no HTTP response; process inspection found no remaining `kubectl port-forward` targeting the lab context. Verified at 17:25:41 UTC. |
+| Evidence preservation | PASS | Exported repair/HITL ledgers and native UI screenshots still present after removal. Private cleanup/verification logs join the final hash manifest. |
+| Shared local dependencies | PASS | Cleanup intentionally retains the shared Ollama model, downloaded images/chart/build caches, private configuration and evidence. These are not active lab resources; shared Docker/Ollama services were not shut down. |
+
+The native UI URL is no longer a live deliverable. Reproduction starts from the
+README bootstrap and tier-specific runbooks, with fresh independently issued
+authority. The original required checkpoints were reviewed and approved during
+this run; a new operator must review the exact proposed actions before granting.
+No Jira content, private provider repository or shared/production cluster was
+modified. Model narrative failures and the production gaps recorded above remain
+open research findings; executing all phases does not turn them into PASS.
