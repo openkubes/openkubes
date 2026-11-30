@@ -4,7 +4,9 @@ An isolated research PoC. The current bootstrap installs **read-only kagent**.
 HITL/HOTL execution is not implemented before the design checkpoint is approved.
 See [STATUS.md](STATUS.md) for what actually ran.
 The proposed write boundary is in [AUTHORIZATION-DESIGN.md](AUTHORIZATION-DESIGN.md);
-execution is paused at Checkpoint 1 until Daniel approves it.
+Daniel approved continuing on 2026-11-30, subject to the action-level
+[risk assessment](RISK-CLASSIFICATION.md). Phase 4 is in development; its write
+path is not verified by the historical read-only evidence.
 
 Run these commands from this directory:
 

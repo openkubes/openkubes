@@ -1,10 +1,14 @@
 # Checkpoint 1 — authorization boundary proposal
 
-**Status: proposed, awaiting Daniel's approval. No write path is implemented.**
+**Status: Daniel approved continuation on 2026-11-30, including a prior risk
+assessment. Phase 4 is in development; runtime claims require new evidence.**
 Scope: the disposable kind lab only. Arash's 2026-11-23 instruction requires
 narrow, revocable standing mandates and independent authorization/evidence for
 each mutation. Agreement with Arash on the concrete test-action list remains
 outstanding; this note does not assert that agreement or authorize platform use.
+Daniel explicitly authorized isolated lab development and testing. The current
+[risk classification](RISK-CLASSIFICATION.md) supersedes the earlier assumption
+that one resource kind alone determines the control tier.
 
 ## Decision and smallest action set
 
@@ -15,26 +19,32 @@ workload API permissions; the read-only tool identity remains separate.
 
 | Tier | Only executable action | RBAC outer limit in `kagent-lab` |
 |---|---|---|
-| HOTL repair | Delete one unhealthy Pod belonging to the specifically recorded `repair-once` Deployment UID; let its existing ReplicaSet recreate it. | `get/list` Pods and read owner chain; `delete` Pods. No workload-controller writes. |
-| HITL Ingress | Replace only the backend Service name on the first path of `lab-ingress`, between `healthy` and `healthy-alt`. | `get/patch` that named Ingress; read the named Services. |
+| HOTL repair candidate, Phase 5 | Evict one unhealthy Pod of an explicitly recorded test Deployment only when live owner, remaining availability and disruption protections permit it. Never fall back to direct deletion. | Read owner/health and `create` Pods/eviction. No workload-controller writes; not installed in Phase 4. |
+| HITL traffic example | Replace only the backend Service name on the first path of `lab-ingress`, between `healthy` and `healthy-alt`. | `get/patch` that named Ingress; read the named Services. |
+| HITL availability example | Set only the replica count of `healthy`, between 1 and 2, when no HPA owns it. | `get/patch` only that named Deployment's scale subresource; no template mutation. |
 
 Both executors live outside the namespace they may modify. They expose no
 generic apply/patch, shell, arbitrary URL or arbitrary manifest tool. The Ingress
-patch includes UID/resourceVersion preconditions. Pod deletion includes a UID
-precondition and independently checked ownership/health. RBAC cannot express a
-Pod-name pattern: the executor must enforce it on every call.
+patch and scale patch include UID/resourceVersion preconditions. Future eviction
+must include a UID precondition and independently checked ownership/health.
+RBAC cannot express a Pod-name pattern: the executor must enforce it on every call.
 
 Deleting a permanently broken `crashloop` or `imagepull` Pod does not repair its
 specification. Phase 5 therefore needs a separate, explicitly transient
-`repair-once` fixture: a dedicated PVC remembers the first failing Pod UID, while
-the replacement becomes healthy. The two current failure fixtures stay diagnostic.
+`repair-once` fixture: an operator-injected fault in an emptyDir persists across
+container restarts but disappears when the Pod is replaced. The current failure
+fixtures stay diagnostic. No persistent application data is part of that action.
 One use counts one executor API mutation; controller-driven replacement is
 observed separately. No generic Deployment patch is introduced.
 
 ## Mandates, approvals and storage
 
-Each tier has a single executor process and a private SQLite ledger on its own
-PVC. No authorization data is writable through the agent's MCP surface or RBAC.
+Each tier has a single executor process and a private ledger on its own PVC.
+For the small lab, the implementation uses one atomically replaced JSON state
+file, a process mutex, file/directory fsync and intent-before-submit records,
+rather than adding a SQLite driver. It fails closed on persistence errors and
+never runs multiple replicas. This is not a distributed transaction service.
+No authorization data is writable through the agent's MCP surface or RBAC.
 The human CLI reaches a loopback-only administrative listener through an
 explicit, context-checked port-forward. It requires an operator credential
 unavailable to the agent. Issuer identity comes from that credential's key ID,
@@ -91,7 +101,7 @@ pauses a request **before its final execution check**, records revocation, then
 resumes it and proves denial. Multiple replicas are forbidden in this PoC.
 
 A crash or timeout after reservation yields **UNKNOWN**, not a retry or a success;
-a one-time approval stays consumed. Kubernetes and SQLite do not share a
+a one-time approval stays consumed. Kubernetes and the ledger do not share a
 transaction. A separate verifier with a read-only identity records actual
 before/after state and expected replacement readiness. Evidence includes request
 and grant IDs, digest/diff, executing ServiceAccount, timestamps, API result and
@@ -138,11 +148,12 @@ object is not evidence that the CNI enforces it. These controls are **NOT PROVEN
 today; a failure blocks enabling write tools. Default Pod Security restrictions
 do not replace the requested Kyverno tests.
 
-Checkpoint approval is requested for this executor/store model, the two narrow
-test actions and the native-UI-plus-CLI workflow. It does not waive the outstanding
-Arash action-list alignment. Phase 4 starts only after Daniel's approval; no
-write identity is granted before that alignment and the prerequisites above.
-Checkpoint 2 still stops after the approved/rejected Ingress drills, before HOTL.
+Daniel authorized continuing this local lab and publishing its feature branch on
+2026-11-30. Phase 4 covers the two critical examples in the risk matrix and the
+native-UI-plus-CLI workflow. Arash alignment is not claimed; production remains
+unapproved. Write identities are enabled only after the independently measured
+security prerequisites above. Checkpoint 2 stops after the approved/rejected
+critical-change drills, before the periodic HOTL loop.
 
 References: [OK-236](https://kubernauts.atlassian.net/browse/OK-236),
 [0.x HITL tutorial](https://kagent.dev/docs/kagent/0.x/examples/human-in-the-loop/),
