@@ -29,7 +29,19 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 		if err := decodeStrict(bytes.NewReader(args), &v); err != nil {
 			return nil, err
 		}
-		return e.inspect(r.Context(), v.Namespace, v.Name)
+		result, err := e.inspect(r.Context(), v.Namespace, v.Name)
+		if err != nil {
+			return nil, err
+		}
+		if p, ok := result.(*RepairOperation); ok {
+			// Keep authority identifiers in the operator ledger. A generic id next
+			// to mandate_id caused the model to submit the mandate as an operation.
+			return map[string]any{"operation_id": p.ID, "digest": p.Digest,
+				"status": p.Status, "action": p.Action, "namespace": p.Namespace,
+				"target": p.Pod, "observed": p.Before, "expires_at": p.Expires,
+				"next_step": "Copy operation_id and digest exactly into execute_repair once. This inspection grants no authority."}, nil
+		}
+		return result, nil
 	case "execute_repair":
 		var v struct {
 			ID     string `json:"operation_id"`

@@ -264,7 +264,10 @@ func (e *RepairEngine) authorized(p *RepairOperation, hash string) (*RepairManda
 	if e.failed {
 		return nil, fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE")
 	}
-	if p == nil || p.Client != "repair-agent" || p.Cluster != e.state.Cluster || p.Action != repairAction || p.Namespace != namespace {
+	if p == nil {
+		return nil, fmt.Errorf("REPAIR_OPERATION_NOT_FOUND")
+	}
+	if p.Client != "repair-agent" || p.Cluster != e.state.Cluster || p.Action != repairAction || p.Namespace != namespace {
 		return nil, fmt.Errorf("REPAIR_SCOPE_DENIED")
 	}
 	if p.Digest != hash || p.Digest != repairDigest(*p) {

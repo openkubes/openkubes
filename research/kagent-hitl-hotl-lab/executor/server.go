@@ -89,7 +89,7 @@ func mcpTransport(key string, definitions func() []any, invoke func(*http.Reques
 				hint := "Report the exact error and stop. An UNKNOWN outcome needs independent read-back and must never be retried automatically."
 				if strings.HasPrefix(err.Error(), "PERMISSION_REQUIRED") {
 					hint = permissionHint
-				} else if strings.HasPrefix(err.Error(), "SCOPE_DENIED") {
+				} else if strings.HasPrefix(err.Error(), "SCOPE_DENIED") || strings.HasPrefix(err.Error(), "REPAIR_SCOPE_DENIED") || strings.HasPrefix(err.Error(), "REPAIR_OPERATION_NOT_FOUND") || strings.HasPrefix(err.Error(), "REPAIR_DIGEST_MISMATCH") {
 					hint = "Invalid or unsupported arguments, not a missing approval. Preparing a supported proposal needs no approval. Permissions cannot widen the supported scope."
 				}
 				value = map[string]string{"error": err.Error(), "next_step": hint}

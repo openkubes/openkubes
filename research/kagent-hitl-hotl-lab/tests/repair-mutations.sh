@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-for mutation in revoke capacity digest witness ttl; do
+for mutation in revoke capacity digest witness ttl wire; do
  rm -rf /tmp/repair-mutant
  cp -R /original /tmp/repair-mutant
  cd /tmp/repair-mutant
@@ -29,6 +29,11 @@ for mutation in revoke capacity digest witness ttl; do
    sed -i 's/Expires: issued.Add(ttl)/Expires: e.clock().Add(ttl)/' repair.go
    test_name=TestRepairMaximumTTLUsesOneIssuanceInstant
    reason='maximum TTL drifted'
+   ;;
+  wire)
+   sed -i 's/"operation_id":[[:space:]]*p.ID/"operation_id": p.MandateID/' repair_server.go
+   test_name=TestRepairWireExposesOnlyExplicitOperationID
+   reason='ambiguous repair operation identifier'
    ;;
  esac
  if go test -run "$test_name" . > /tmp/repair-mutation-result 2>&1;then cat /tmp/repair-mutation-result;echo "FAIL: repair $mutation mutation escaped";exit 1;fi

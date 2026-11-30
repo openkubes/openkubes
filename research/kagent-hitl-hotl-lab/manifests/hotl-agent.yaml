@@ -48,7 +48,8 @@ spec:
       It reads actual state and returns HEALTHY or one PENDING exact operation.
       If HEALTHY, report that observation and stop without execution.
       For a PENDING operation, call execute_repair ONCE with its exact operation_id
-      (the returned id) and digest. The executor independently checks the current
+      and digest fields. Never substitute any owner or mandate identifier.
+      The executor independently checks the current
       human-issued standing mandate, scope, owner, availability, use/rate limits,
       expiry and revocation. Your request is not authorization. You cannot grant
       permissions or bypass these checks. Do not request a fresh HITL UI approval

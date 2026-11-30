@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"path/filepath"
@@ -93,6 +94,34 @@ func TestRepairMaximumTTLUsesOneIssuanceInstant(t *testing.T) {
 	p := repairProposal(t, e)
 	if _, err = e.execute(context.Background(), p.ID, p.Digest); err != nil {
 		t.Fatalf("maximum-duration mandate could not repair: %v", err)
+	}
+}
+
+func TestRepairWireExposesOnlyExplicitOperationID(t *testing.T) {
+	e, f, _ := repairTestEngine(t)
+	g := repairGrant(t, e)
+	r := httptest.NewRequest("POST", "/mcp", nil)
+	v, err := e.call(r, "inspect_repair", json.RawMessage(`{"namespace":"kagent-lab","name":"repair-once"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(v)
+	var view map[string]any
+	if err = json.Unmarshal(data, &view); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := view["operation_id"].(string)
+	hash, _ := view["digest"].(string)
+	if id == "" || id == g.ID || e.state.Operations[id] == nil || view["id"] != nil || view["mandate_id"] != nil {
+		t.Fatalf("ambiguous repair operation identifier: %s", data)
+	}
+	wrong, _ := json.Marshal(map[string]string{"operation_id": g.ID, "digest": hash})
+	if _, err = e.call(r, "execute_repair", wrong); err == nil || err.Error() != "REPAIR_OPERATION_NOT_FOUND" || f.calls != 0 {
+		t.Fatalf("mandate ID confused with an executable operation: %v", err)
+	}
+	args, _ := json.Marshal(map[string]string{"operation_id": id, "digest": hash})
+	if _, err = e.call(r, "execute_repair", args); err != nil || f.calls != 1 {
+		t.Fatalf("explicit operation ID failed: %v", err)
 	}
 }
 
