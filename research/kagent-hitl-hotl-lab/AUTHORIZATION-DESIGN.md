@@ -4,6 +4,10 @@
 assessment. Phase 4's two critical examples have been exercised; Daniel approved
 Checkpoint 2 and the bounded Phase 5 repair loop on 2026-11-30. Runtime results
 and model limitations are in STATUS.md.**
+This preserves the checkpoint design rationale. The implemented record formats
+are in [AUTHORIZATION-RECORDS.md](AUTHORIZATION-RECORDS.md), measured control
+differences in [COMPARISON.md](COMPARISON.md), and production recommendations in
+[OPENKUBES-PROPOSAL.md](OPENKUBES-PROPOSAL.md).
 Scope: the disposable kind lab only. Arash's 2026-11-23 instruction requires
 narrow, revocable standing mandates and independent authorization/evidence for
 each mutation. Agreement with Arash on the concrete test-action list remains
@@ -132,9 +136,9 @@ JSON Patch and before-state for review.
 
 Phase 4 returns structured `PERMISSION_REQUIRED` for a stored exact proposal;
 the execute request carries its action, target, namespace, value and digest.
-Phase 6 must make verb/resource scope explicit in the permission request and
-demonstrate `ask_user`, one-time versus standing authority and revocation. That
-permission loop was unimplemented at Checkpoint 2. The Phase 6 continuation adds
+The Phase 6 requirement is explicit verb/resource scope in the permission request,
+`ask_user`, one-time versus standing authority and revocation. That permission
+loop was unimplemented at Checkpoint 2. The Phase 6 continuation adds
 a separate interactive agent sharing the same repair tier, with no additional
 Kubernetes authority. The native choice is followed by an independent CLI record
 and a fresh operation. See [PERMISSION-RUNBOOK.md](PERMISSION-RUNBOOK.md) and
@@ -176,7 +180,9 @@ loop; this does not authorize broader actions or production use.
 
 References: [OK-236](https://kubernauts.atlassian.net/browse/OK-236),
 [0.x HITL tutorial](https://kagent.dev/docs/kagent/0.x/examples/human-in-the-loop/),
-[Kyverno validation](https://release-1-18-0.kyverno.io/docs/policy-types/cluster-policy/validate/),
+[Kyverno validating policy](https://kyverno.io/docs/policy-types/validating-policy/),
 [Kubernetes NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
 The tutorial targets 0.10.x; live 0.9.12 behavior is recorded separately in
-STATUS.md. Cilium 1.19.8 is installed; Kyverno admission tests remain Phase 7 work.
+STATUS.md. Cilium 1.19.8 and Kyverno 1.20.0 were installed and measured in the lab;
+[ADMISSION-RUNBOOK.md](ADMISSION-RUNBOOK.md) records Phase 7's real admission
+denials, isolated policy mutation and remaining surface-coverage limits.

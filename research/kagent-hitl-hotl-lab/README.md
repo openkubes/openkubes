@@ -14,6 +14,12 @@ The [permission runbook](PERMISSION-RUNBOOK.md) covers the native `ask_user`
 choice, independent single-use/standing grants and explicit denial.
 The [admission runbook](ADMISSION-RUNBOOK.md) covers the pinned Kyverno policy,
 real server dry-runs, direct boundary drills and deliberate mutation checks.
+The [comparison matrix](COMPARISON.md) summarizes the measured HITL/HOTL boundary;
+[authorization records](AUTHORIZATION-RECORDS.md) document the implemented schema
+and lifecycle. The [OpenKubes proposal](OPENKUBES-PROPOSAL.md) recommends GO for
+isolated research, REVISE before production implementation and DEFER autonomous
+production repair. Model narrative reliability remains **FAIL**, even where the
+independent execution boundary passed its tests.
 
 Run these commands from this directory:
 
@@ -83,6 +89,12 @@ commands above on the host. No output should be invented in their place.
 make lint
 make test-mutation         # intentionally broken guard must make the suite fail
 make test                  # restored implementation must pass
+make test-executor         # Go authorization/durability regressions
+make test-executor-mutation # seven deliberate HITL enforcement failures
+make test-repair-mutation  # six deliberate repair enforcement failures
+# With admission installed; see ADMISSION-RUNBOOK.md for setup and prerequisites:
+make test-admission        # real API dry-runs, no unsafe objects persisted
+make test-admission-mutation # exact policy; local isolated Secret-guard mutant
 make diff                  # kubectl exit 1 means differences; make reports error 2
 make debug                 # private diagnostics outside Git
 make clean                 # only the owned lab cluster; keeps evidence and models
@@ -97,6 +109,10 @@ agent action.
 
 Manifest reconciliation and `diff` both use server-side apply with field manager
 `ok236-lab`, preserving controller-owned metadata. They never force conflicts.
+After approved HITL changes, baseline `diff` reports expected ownership conflicts
+for the changed replica/backend fields. The reviewed HOTL diff has matching
+policy specs and generation differences. Neither result is claimed as zero diff;
+do not reset the fixtures or force field ownership to hide approved changes.
 
 ## Versions and source provenance
 
@@ -110,6 +126,9 @@ Manifest reconciliation and `diff` both use server-side apply with field manager
 - Cilium **1.19.8**, official OCI chart with an archive SHA-256 pin; the default
   kind CNI is disabled. Local executor/gateway: standard-library Go **1.27.3**,
   built with the official digest-pinned container and run as non-root in scratch.
+- Kyverno **1.20.0**, official chart **3.10.0**, archive and CLI image digest pins
+  in `.env.example`. The namespaced validating policy is limited to `kagent-lab`;
+  [ADMISSION-RUNBOOK.md](ADMISSION-RUNBOOK.md) records its measured coverage.
 - The [upstream HITL tutorial](https://kagent.dev/docs/kagent/0.x/examples/human-in-the-loop/)
   targets 0.10.x. Its claims require live checks in 0.9.12. The downloaded 0.9.12
   CRD has `spec.declarative.tools[].mcpServer.requireApproval` as a list of tool
@@ -121,4 +140,5 @@ Manifest reconciliation and `diff` both use server-side apply with field manager
 Daniel authorized the two critical lab examples on 2026-11-30. Agreement with
 Arash on production/test adoption is not claimed. No platform or shared-cluster
 permission is established by this lab. Phase 6 permission dialogue and Phase 7
-admission tests remain separate from the Phase 5 repair demonstration.
+admission tests were exercised separately from the Phase 5 repair demonstration;
+their limitations and historical source/image cohorts remain explicit in STATUS.md.

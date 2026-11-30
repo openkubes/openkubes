@@ -3,12 +3,14 @@
 This is a disposable lab, not a production authorization service. See the
 [action risk assessment](RISK-CLASSIFICATION.md) before selecting an action.
 Ingress is one example; replica changes provide a second availability example.
-The periodic HOTL loop remains behind Checkpoint 2.
+Daniel approved Checkpoint 2 on 2026-11-30. The separately installed periodic
+repair tier is documented in [HOTL-RUNBOOK.md](HOTL-RUNBOOK.md); that approval
+does not extend the actions or authority of this critical-change tier.
 
 ## Bootstrap and enable
 
 Use `make configure` once, edit the private `.env`, and run `make preflight`.
-The host needs Docker, kind, kubectl, Helm, jq, curl, openssl and yamllint.
+The host needs Docker, kind, kubectl, Helm, jq, curl, openssl, rg and yamllint.
 No host Go installation is needed. The official Go 1.27.3 builder and Cilium
 1.19.8 chart are pinned by digest in `.env.example`; kagent remains 0.9.12.
 

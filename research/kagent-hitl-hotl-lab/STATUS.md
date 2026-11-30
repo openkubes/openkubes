@@ -3,7 +3,12 @@
 Current continuation: 2026-11-30. This is a disposable local lab, not an
 OpenKubes platform feature. Daniel authorized continuation after Checkpoint 1,
 action-level risk assessment, active testing and a published feature branch.
-The 2026-11-25 records below are historical; current Phase 4 evidence follows.
+The 2026-11-25 records below are historical; current Phase 4–8 evidence follows.
+Both checkpoints were approved. The bounded repair, native permission choices
+and namespace admission tests have run. Model instruction following/free prose
+remains **FAIL**; general production safety remains **NOT PROVEN**. See the
+[comparison](COMPARISON.md), [implemented records](AUTHORIZATION-RECORDS.md) and
+[OpenKubes proposal](OPENKUBES-PROPOSAL.md) for the final research recommendation.
 
 ## Phase 0 — preflight
 
@@ -384,3 +389,38 @@ revoked, CronJob suspended, repair fixture has two Ready replicas and no reporte
 exit-23 fault. No UNKNOWN or UNVERIFIED repair is being presented as success. Raw
 receipts, cases, errors, policy/webhook snapshots and role measurements remain
 outside Git. The model narrative limitations from Phases 4 and 6 remain **FAIL**.
+
+## Phase 8 — final research documentation, 2026-11-30
+
+The [comparison matrix](COMPARISON.md) distinguishes exact actions, identities,
+decision/expiry/revocation, consumption, uncertain outcomes and measured effects.
+[AUTHORIZATION-RECORDS.md](AUTHORIZATION-RECORDS.md) documents the implemented
+serialized schemas, lifecycle and evidence format; the checkpoint design remains
+historical rationale. The four operational runbooks give exact Make commands.
+The 788-word [OpenKubes proposal](OPENKUBES-PROPOSAL.md) separates lab GO, production
+REVISE and autonomous production repair DEFER. No normative platform contract,
+private provider repository or Jira content was changed.
+
+| Property | Result | Final evidence / limit |
+|---|---|---|
+| Final repair receipt correlation | PASS | Existing independent checker accepted all eight VERIFIED operations. Each of their exact submitted request digests was independently recomputed from the exported ledger and matched. No unfinished/UNKNOWN/unverified mutation is counted. |
+| Final authority/scheduler snapshot | PASS | Ten mandates, all revoked; ledger stopped; CronJob suspended. Separate observer saw two Ready, nonfaulty repair Pods with unchanged desired generation 1. |
+| Critical examples preserved | PASS | Final read-only capture: two desired/Ready/Available `healthy` replicas at generation 2; Ingress backend `healthy-alt`, generation 2. |
+| Admission evidence | PASS | Retained 25-case result contains 25 PASS entries; final read-only diagnostics show the admission controller Ready. Exact policy/CLI mutation evidence remains tied to Phase 7 source below. |
+| Source/document scope | PASS | Changes stay under this research lab. Live evidence, keys and endpoints remain outside Git; the supplied implementation prompt stays untracked. |
+| Model narrative and general production readiness | FAIL / NOT PROVEN | Narrative failures remain FAIL; authenticated production decisions, full workload safety, live crash reconciliation, HA and availability remain NOT PROVEN. The recommendation does not turn them into passed acceptance criteria. |
+
+### Measured source and version references
+
+| Evidence cohort | Public source reference | Version distinction |
+|---|---|---|
+| Critical HITL examples | [Phase 4 branch snapshot](https://github.com/openkubes/openkubes/commit/0c66b91) | Native approve/reject and independent read-back precede repair changes. |
+| Initial periodic repair | [repair core](https://github.com/openkubes/openkubes/commit/4541b27), [periodic operations](https://github.com/openkubes/openkubes/commit/ca136c0), [record](https://github.com/openkubes/openkubes/commit/4fc7a62) | Phase 5 image above; not relabeled as later wire source. |
+| Explicit repair IDs and native permission choices | [wire fix](https://github.com/openkubes/openkubes/commit/5d55866), [permission implementation](https://github.com/openkubes/openkubes/commit/88ee462) | Repair image `sha256:abb2f0e7928cddd324c9b00dce7fe35a5ee56791ee31fe3276d5931bf17df32a`. |
+| Final namespace admission and negative suite | [implementation](https://github.com/openkubes/openkubes/commit/766178c), [measured record](https://github.com/openkubes/openkubes/commit/09c84b5) | Kyverno 1.20.0 / chart 3.10.0; same explicit-ID repair image. |
+
+All cohorts use Kubernetes 1.34.0, kagent 0.9.12, Cilium 1.19.8 and local
+Ollama `gpt-oss:20b` with context 32768. Archive, node, builder and CLI digests
+are pinned in [.env.example](.env.example); the admission runbook records actual
+controller/CLI digests. Private final exports and their hash manifest preserve
+the live records independently of the cluster PVCs removed during Phase 9.
