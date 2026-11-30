@@ -399,7 +399,7 @@ decision/expiry/revocation, consumption, uncertain outcomes and measured effects
 [AUTHORIZATION-RECORDS.md](AUTHORIZATION-RECORDS.md) documents the implemented
 serialized schemas, lifecycle and evidence format; the checkpoint design remains
 historical rationale. The four operational runbooks give exact Make commands.
-The 788-word [OpenKubes proposal](OPENKUBES-PROPOSAL.md) separates lab GO, production
+The compact [OpenKubes proposal](OPENKUBES-PROPOSAL.md) separates lab GO, production
 REVISE and autonomous production repair DEFER. No normative platform contract,
 private provider repository or Jira content was changed.
 
@@ -465,8 +465,8 @@ The cluster remains removed. The evaluator carries no Kubernetes client or
 executor/admin credentials and never creates authority or activates a model.
 
 The initial candidates are the already installed `gpt-oss:20b` and `mistral:7b`;
-each advertised native tool support. Other aliases of the same weights are not
-counted as independent model candidates. One local alias appeared with multiple
+each advertised native tool support. Additional local gpt-oss variants are not
+counted as independent model families. One local alias appeared with multiple
 digests and is intentionally not selected: ambiguous names are refused.
 
 The implementation adds deterministic grading/transport/resume tests and a
@@ -476,3 +476,13 @@ the restored tests passed. Existing executor tests and shell/YAML checks passed.
 An initial Go vet failure on report formatting was corrected before inference.
 Comparison results are recorded below after all planned tasks complete; no model
 ranking is asserted from a partial run.
+
+The comparison binary is frozen at `73f21ef`. A subsequent transport-only
+hardening rejects reported remote/cloud models during discovery/show and remote
+inference responses. Its regressions first failed, then passed; all 49 Go tests
+and the three deliberate grader mutants passed afterward. Prompts, cases and
+grading rules were not changed during inference. The selected candidates were
+separately captured with installed multi-gigabyte weights, local runner metadata
+and no reported remote backend. This trusts the local runtime's reporting; it
+does not establish host-level egress isolation. Resume still requires the exact
+recorded source, rather than mixing the two runner revisions.

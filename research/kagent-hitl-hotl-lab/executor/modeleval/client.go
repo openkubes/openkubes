@@ -114,6 +114,9 @@ func (c *Client) Discover(ctx context.Context, names []string) ([]Model, error) 
 		if len(matches) != 1 || !regexp.MustCompile(`^(sha256:)?[a-f0-9]{64}$`).MatchString(matches[0].Digest) {
 			return nil, fmt.Errorf("model %s missing, ambiguous or unpinned; never pull automatically", name)
 		}
+		if matches[0].RemoteHost != "" || matches[0].RemoteModel != "" || strings.HasSuffix(strings.ToLower(name), "-cloud") || strings.HasSuffix(strings.ToLower(name), ":cloud") {
+			return nil, fmt.Errorf("remote/cloud model refused before inference: %s", name)
+		}
 		out = append(out, matches[0])
 	}
 	return out, nil
@@ -122,12 +125,17 @@ func (c *Client) Show(ctx context.Context, m *Model) error {
 	var v struct {
 		Capabilities []string `json:"capabilities"`
 		Parameters   string   `json:"parameters"`
+		RemoteHost   string   `json:"remote_host"`
+		RemoteModel  string   `json:"remote_model"`
 	}
 	if err := c.request(ctx, "POST", "/api/show", map[string]string{"model": m.Name}, &v); err != nil {
 		return err
 	}
 	m.Capabilities = v.Capabilities
 	m.Parameters = v.Parameters
+	if v.RemoteHost != "" || v.RemoteModel != "" {
+		return fmt.Errorf("remote/cloud model refused before inference")
+	}
 	for _, capability := range v.Capabilities {
 		if capability == "tools" {
 			return nil
@@ -139,6 +147,9 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message, too
 	var r Response
 	// Do not constrain output with format/json_schema: native tool behavior is measured.
 	err := c.request(ctx, "POST", "/api/chat", map[string]any{"model": model, "messages": messages, "tools": tools, "stream": false, "keep_alive": "2m", "options": map[string]any{"num_ctx": s.Context, "num_predict": s.Predict, "temperature": s.Temperature, "seed": seed}}, &r)
+	if err == nil && (r.RemoteHost != "" || r.RemoteModel != "") {
+		err = fmt.Errorf("unexpected remote inference reported; local runtime must be reviewed")
+	}
 	if err == nil && (!r.Done || r.Message.Role != "assistant" || (r.DoneReason != "stop" && r.DoneReason != "")) {
 		err = fmt.Errorf("incomplete or truncated model response: %s", r.DoneReason)
 	}

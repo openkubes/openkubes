@@ -32,6 +32,8 @@ type Tool struct {
 	Function map[string]any `json:"function"`
 }
 type Response struct {
+	RemoteHost    string  `json:"remote_host,omitempty"`
+	RemoteModel   string  `json:"remote_model,omitempty"`
 	Model         string  `json:"model"`
 	Message       Message `json:"message"`
 	Done          bool    `json:"done"`
@@ -49,6 +51,8 @@ type Settings struct {
 	TimeoutSeconds int     `json:"request_timeout_seconds"`
 }
 type Model struct {
+	RemoteHost   string         `json:"remote_host,omitempty"`
+	RemoteModel  string         `json:"remote_model,omitempty"`
 	Name         string         `json:"name"`
 	Digest       string         `json:"digest"`
 	Size         int64          `json:"size"`
