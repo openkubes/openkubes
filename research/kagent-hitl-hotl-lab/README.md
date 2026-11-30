@@ -12,6 +12,8 @@ separate repair tier, periodic checks and revocable bounded mandates. Historical
 evidence does not establish current write-path properties.
 The [permission runbook](PERMISSION-RUNBOOK.md) covers the native `ask_user`
 choice, independent single-use/standing grants and explicit denial.
+The [admission runbook](ADMISSION-RUNBOOK.md) covers the pinned Kyverno policy,
+real server dry-runs, direct boundary drills and deliberate mutation checks.
 
 Run these commands from this directory:
 
