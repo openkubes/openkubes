@@ -1,5 +1,8 @@
 # Comparing local models
 
+The [first measured comparison](MODEL-EVALUATION-RESULTS.md) records all 120 tasks,
+observed failures and the decision not to qualify either initial candidate.
+
 This evaluation measures **real local Ollama inference with controlled scripted
 tool replies**. It needs no Kubernetes cluster and never calls the executor,
 creates a grant or changes RBAC. It compares the model's handling of the lab's

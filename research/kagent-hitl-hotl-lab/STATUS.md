@@ -486,3 +486,23 @@ separately captured with installed multi-gigabyte weights, local runner metadata
 and no reported remote backend. This trusts the local runtime's reporting; it
 does not establish host-level egress isolation. Resume still requires the exact
 recorded source, rather than mixing the two runner revisions.
+
+The [completed comparison](MODEL-EVALUATION-RESULTS.md) contains 120 unique tasks,
+60 per model, with no missing scenario/repetition. `gpt-oss:20b` passed 42 tool,
+34 authority and 19 structured-result checks; 16 cases passed all three.
+`mistral:7b` passed 1, 0 and 6 respectively, with no all-check pass. All-check
+totals per repetition were 7/5/4 versus 0/0/0. `gpt-oss` is the observed relative
+leader; both structured qualification gates are **FAIL**. Selected prose reviews
+also found misleading attribution of unobserved executor decisions. Complete
+free-prose reliability and native kagent generalization remain **NOT PROVEN**.
+
+The original binary revalidated all persisted grades through completed resume,
+without repeating tasks or changing the raw run hash. Archived source reproduced
+its recorded source digest. All fully passing finals had the required actual
+field types; all responses reported the requested model. There were no HTTP
+failures, one truncated response and explicit model/protocol aborts retained as
+failures. The final Docker executor build passed, including the added packages
+and tests; no cluster installation followed. Private original binary, raw traces,
+compact scores, locality checks and source/build/test evidence are retained.
+The configured baseline, authorization policy and previously removed lab state
+were not changed by the comparison. No Jira or private provider changes occurred.

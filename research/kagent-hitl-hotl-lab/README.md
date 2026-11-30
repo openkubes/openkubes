@@ -30,6 +30,9 @@ on 20 controlled tool/authority/result scenarios, with repeated seeds and privat
 per-task evidence. `make model-eval` needs no cluster and never activates its
 observed leader. Its scripted replies and structured grading remain distinct
 from the live native-UI/authorization-boundary evidence above.
+The [first completed comparison](MODEL-EVALUATION-RESULTS.md) covers both installed
+candidates over 120 tasks: `gpt-oss:20b` leads the strict comparison, but neither
+candidate meets the qualification gate. The default model remains unchanged.
 
 Run these commands from this directory:
 
