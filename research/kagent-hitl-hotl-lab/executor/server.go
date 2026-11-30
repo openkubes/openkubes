@@ -134,7 +134,14 @@ func (e *Engine) call(r *http.Request, name string, args json.RawMessage) (any, 
 		if !matches {
 			return nil, fmt.Errorf("DISPLAYED_CHANGE_MISMATCH")
 		}
-		return e.execute(r.Context(), "hitl-agent", v.ID, v.Digest)
+		applied, err := e.execute(r.Context(), "hitl-agent", v.ID, v.Digest)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"proposal": applied,
+			"authorization": "The independent one-time CLI approval was validated and consumed BEFORE the API mutation. No further approval is needed or possible for this applied proposal.",
+			"verification":  "APPLIED_NOT_VERIFIED means API acknowledgement only. The separate read-only verifier must confirm actual state. This executor does not change its status after external verification.",
+			"next_step":     "Report the exact API result. Ask the operator to run make observe and make verify-evidence. Do not ask for another approval, retry execution, or invent APPLIED_VERIFIED/VERIFIED status."}, nil
 	case "get_proposal":
 		var v struct {
 			ID string `json:"proposal_id"`
