@@ -1,0 +1,285 @@
+package main
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func respond(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func authorized(r *http.Request, key string) bool {
+	return len(key) >= 32 && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+key)) == 1
+}
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+func (e *Engine) mcp(key string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(r, key) {
+			respond(w, 401, map[string]string{"error": "UNAUTHORIZED_CLIENT"})
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req rpcRequest
+		if err := decodeStrict(r.Body, &req); err != nil || req.JSONRPC != "2.0" {
+			respond(w, 400, map[string]string{"error": "INVALID_RPC"})
+			return
+		}
+		if len(req.ID) == 0 || string(req.ID) == "null" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		var result any
+		switch req.Method {
+		case "initialize":
+			var init struct {
+				Protocol     string `json:"protocolVersion"`
+				Capabilities any    `json:"capabilities"`
+				ClientInfo   any    `json:"clientInfo"`
+			}
+			if err := json.Unmarshal(req.Params, &init); err != nil {
+				respond(w, 400, map[string]string{"error": "INVALID_INITIALIZE"})
+				return
+			}
+			version := init.Protocol
+			if version != "2024-11-05" && version != "2025-03-26" && version != "2025-06-18" {
+				version = "2025-03-26"
+			}
+			result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "ok236-independent-executor", "version": "0.1.0"}}
+		case "ping":
+			result = map[string]any{}
+		case "tools/list":
+			result = map[string]any{"tools": toolDefinitions()}
+		case "tools/call":
+			var call struct {
+				Name      string          `json:"name"`
+				Arguments json.RawMessage `json:"arguments"`
+				Meta      any             `json:"_meta,omitempty"`
+			}
+			if err := decodeStrict(bytes.NewReader(req.Params), &call); err != nil {
+				respond(w, 400, map[string]string{"error": "INVALID_CALL"})
+				return
+			}
+			value, err := e.call(r, call.Name, call.Arguments)
+			if err != nil {
+				hint := "Report the exact error and stop. An UNKNOWN outcome needs independent read-back and must never be retried automatically."
+				if strings.HasPrefix(err.Error(), "PERMISSION_REQUIRED") {
+					hint = "A human must record a fresh one-time approval of this exact proposal through the independent operator CLI. Chat and UI approval alone grant no authority."
+				} else if strings.HasPrefix(err.Error(), "SCOPE_DENIED") {
+					hint = "Invalid or unsupported arguments, not a missing approval. Preparing a supported proposal needs no approval. Permissions cannot widen the supported scope."
+				}
+				value = map[string]string{"error": err.Error(), "next_step": hint}
+			}
+			text, _ := json.Marshal(value)
+			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": string(text)}}, "isError": err != nil}
+		default:
+			respond(w, 200, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32601, "message": "Method not found"}})
+			return
+		}
+		respond(w, 200, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+	})
+}
+
+func toolDefinitions() []any { return flatToolDefinitions() }
+
+func (e *Engine) call(r *http.Request, name string, args json.RawMessage) (any, error) {
+	switch name {
+	case "propose_change":
+		var input ToolChange
+		if err := decodeStrict(bytes.NewReader(args), &input); err != nil {
+			return nil, err
+		}
+		c, err := input.change()
+		if err != nil {
+			return nil, err
+		}
+		p, err := e.propose(r.Context(), "hitl-agent", c)
+		if err != nil {
+			return nil, err
+		}
+		return proposalView(p), nil
+	case "execute_change":
+		var v ExecuteArguments
+		if err := decodeStrict(bytes.NewReader(args), &v); err != nil {
+			return nil, err
+		}
+		change, err := v.ToolChange.change()
+		if err != nil {
+			return nil, err
+		}
+		e.mu.Lock()
+		p := e.state.Proposals[v.ID]
+		matches := p != nil && digest(p.Change) == digest(change)
+		e.mu.Unlock()
+		if !matches {
+			return nil, fmt.Errorf("DISPLAYED_CHANGE_MISMATCH")
+		}
+		return e.execute(r.Context(), "hitl-agent", v.ID, v.Digest)
+	case "get_proposal":
+		var v struct {
+			ID string `json:"proposal_id"`
+		}
+		if err := decodeStrict(bytes.NewReader(args), &v); err != nil {
+			return nil, err
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		p := e.state.Proposals[v.ID]
+		if p == nil || p.Client != "hitl-agent" {
+			return nil, fmt.Errorf("PROPOSAL_NOT_FOUND")
+		}
+		copy := *p
+		return proposalView(&copy), nil
+	default:
+		return nil, fmt.Errorf("UNKNOWN_TOOL")
+	}
+}
+
+func (e *Engine) admin(key string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(r, key) {
+			respond(w, 401, map[string]string{"error": "OPERATOR_AUTH_REQUIRED"})
+			return
+		}
+		if r.URL.Path == "/state" && r.Method == http.MethodGet {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			respond(w, 200, e.state)
+			return
+		}
+		if r.URL.Path != "/decision" || r.Method != http.MethodPost {
+			w.WriteHeader(404)
+			return
+		}
+		var v struct {
+			Proposal string `json:"proposal_id"`
+			Digest   string `json:"digest"`
+			Mode     string `json:"mode"`
+			Decision string `json:"decision"`
+			Reason   string `json:"reason"`
+			TTL      int    `json:"ttl_seconds"`
+			Grant    string `json:"approval_id"`
+		}
+		if err := decodeStrict(r.Body, &v); err != nil {
+			respond(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		if v.Decision == "revoke" {
+			if err := e.revoke(v.Grant, "local-operator"); err != nil {
+				respond(w, 409, map[string]string{"error": err.Error()})
+				return
+			}
+			respond(w, 200, map[string]bool{"revoked": true})
+			return
+		}
+		g, err := e.decision(v.Proposal, v.Digest, "local-operator", v.Mode, v.Decision, v.Reason, time.Duration(v.TTL)*time.Second)
+		if err != nil {
+			respond(w, 409, map[string]string{"error": err.Error()})
+			return
+		}
+		respond(w, 200, map[string]any{"decision": v.Decision, "approval": g})
+	})
+}
+
+func readKey(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil || len(bytes.TrimSpace(data)) < 32 {
+		log.Fatal("missing or invalid credential file")
+	}
+	return string(bytes.TrimSpace(data))
+}
+
+func serve(addr string, handler http.Handler) {
+	s := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	log.Fatal(s.ListenAndServe())
+}
+
+func serveStreaming(addr string, handler http.Handler) {
+	s := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 5 * time.Minute, MaxHeaderBytes: 16384}
+	log.Fatal(s.ListenAndServe())
+}
+
+func main() {
+	mode := os.Getenv("LAB_MODE")
+	if mode == "probe" {
+		probe()
+		return
+	}
+	if mode == "gateway" {
+		gateway()
+		return
+	}
+	api, err := inClusterAPI()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if mode == "verifier" {
+		key := readKey("/keys/operator")
+		serve("127.0.0.1:9090", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !authorized(r, key) {
+				w.WriteHeader(401)
+				return
+			}
+			if r.Method != "POST" || r.URL.Path != "/observe" {
+				w.WriteHeader(404)
+				return
+			}
+			var c Change
+			if err := decodeStrict(r.Body, &c); err != nil {
+				respond(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+			s, err := api.Get(r.Context(), c)
+			if err != nil {
+				respond(w, 409, map[string]string{"error": err.Error()})
+				return
+			}
+			respond(w, 200, map[string]any{"schema": "ok236.observation/v1", "identity": "system:serviceaccount:kagent-execution:lab-verifier", "at": time.Now().UTC(), "change": c, "observed": s})
+		}))
+		return
+	}
+	if mode != "executor" {
+		log.Fatal("invalid LAB_MODE")
+	}
+	cluster := os.Getenv("LAB_CLUSTER_UID")
+	if cluster == "" {
+		log.Fatal("missing lab cluster UID")
+	}
+	e, err := newEngine("/state/ledger.json", cluster, "system:serviceaccount:kagent-execution:lab-executor", api)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go serve("127.0.0.1:9090", e.admin(readKey("/keys/operator")))
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", e.mcp(readKey("/keys/client")))
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.failed {
+			w.WriteHeader(503)
+			return
+		}
+		_, _ = w.Write([]byte(strconv.Itoa(len(e.state.Proposals))))
+	})
+	serve(":8080", mux)
+}
