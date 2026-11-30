@@ -1,0 +1,28 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hitl-execute
+  namespace: kagent-lab
+rules:
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    resourceNames: [lab-ingress]
+    verbs: [patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [healthy]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hitl-execute
+  namespace: kagent-lab
+subjects:
+  - kind: ServiceAccount
+    name: lab-executor
+    namespace: kagent-execution
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hitl-execute

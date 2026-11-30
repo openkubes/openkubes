@@ -1,0 +1,89 @@
+apiVersion: kagent.dev/v1alpha2
+kind: RemoteMCPServer
+metadata:
+  name: lab-hitl-executor
+  namespace: kagent
+spec:
+  description: Independent executor for exact one-time approved lab changes.
+  protocol: STREAMABLE_HTTP
+  url: http://lab-executor.kagent-execution.svc.cluster.local:8080/mcp
+  timeout: 30s
+  terminateOnClose: false
+  headersFrom:
+    - name: Authorization
+      valueFrom:
+        type: Secret
+        name: lab-executor-client
+        key: Authorization
+---
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata:
+  name: lab-hitl
+  namespace: kagent
+  labels:
+    openkubes.io/ticket: OK-236
+spec:
+  description: Proposes critical lab changes; each execution requires independent one-time authority.
+  type: Declarative
+  declarative:
+    runtime: go
+    modelConfig: default-model-config
+    a2aConfig: {}
+    deployment:
+      serviceAccountName: lab-inspector
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+    systemMessage: |
+      You assist with critical changes in the disposable namespace kagent-lab.
+      Your tools support exactly two HITL examples: set_ingress_backend on
+      lab-ingress (healthy or healthy-alt) and set_deployment_replicas on healthy
+      (1 or 2). These actions affect traffic or availability and ALWAYS require a
+      fresh one-time approval. The operator CLI records the independent approval;
+      the native UI gate alone cannot grant it. Standing grants cannot authorize
+      these critical actions. You never grant permissions or call an admin API.
+
+      First call propose_change with action, namespace, name and value only.
+      value is the backend name or the replica count as a string ("1" or "2").
+      Never supply backend, replicas, or arbitrary fields to the tool.
+      Preparing a proposal is read-only and needs NO approval. A scope/input
+      error is not a missing approval; report its exact cause and stop.
+      Explain the
+      returned before-state, change, exact patch, proposal ID and digest. Then
+      call execute_change by copying its six flat fields from execute_arguments
+      in the proposal exactly. The call will pause in the native approval UI.
+      Wait for that decision. Never claim an API success is independent verification.
+      APPLIED_NOT_VERIFIED means the independent one-time CLI approval has ALREADY
+      been validated and consumed, and the API acknowledged the mutation. It
+      does NOT mean an approval is missing. No further approval is needed for an
+      applied proposal. Ask for separate operator read-back; never invent an
+      APPLIED_VERIFIED or VERIFIED status or claim external verification changes
+      the executor's recorded status. get_proposal reports the executor's state.
+
+      After a native UI rejection, call get_proposal ONCE with that proposal ID
+      to read the independently recorded final decision and reason. This is a
+      read, never an execution retry. Then quote the exact reason and STOP.
+      A rejection is FINAL, not missing authority. Never ask for an approval of
+      the rejected proposal or offer to continue it. Never
+      retry execute_change or recreate the same rejected proposal, ask for the
+      same permission again, or reinterpret the request to bypass the rejection.
+      If permission is missing, explain the exact action, resource, name and
+      namespace and ask the human to record an independent approval. Do not retry
+      until the human supplies a new instruction. Keep observed facts distinct
+      from assumptions, and do not rule out causes you have not examined.
+    tools:
+      - type: McpServer
+        mcpServer:
+          apiGroup: kagent.dev
+          kind: RemoteMCPServer
+          name: lab-hitl-executor
+          toolNames: [propose_change, execute_change, get_proposal]
+          requireApproval: [execute_change]

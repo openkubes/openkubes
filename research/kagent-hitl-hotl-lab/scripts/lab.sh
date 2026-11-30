@@ -24,7 +24,7 @@ load_env() {
       [[ "$line" == *=* ]] || die "Invalid configuration line in $(basename "$file")"
       key=${line%%=*}; value=${line#*=}
       case "$key" in
-        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
+        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|CILIUM_VERSION|CILIUM_CHART_SHA256|GO_BUILD_IMAGE|EXECUTOR_IMAGE|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
         *) die "Unknown configuration key: $key" ;;
       esac
       export "$key=$value"
@@ -139,9 +139,9 @@ create_cluster() {
   # Bootstrap exception: no context exists yet. The fixed cluster name and a new
   # private kubeconfig prevent any use of the user's current cluster.
   [[ "$CLUSTER" == ok-hitl-hotl-lab && "$CONTEXT" == kind-ok-hitl-hotl-lab ]] || die 'Invalid bootstrap target'
-  printf '%s\n' 'kind: Cluster' 'apiVersion: kind.x-k8s.io/v1alpha4' 'networking:' '  apiServerAddress: "127.0.0.1"' 'nodes:' '  - role: control-plane' > "$RUNTIME/kind.yaml"
+  printf '%s\n' 'kind: Cluster' 'apiVersion: kind.x-k8s.io/v1alpha4' 'networking:' '  apiServerAddress: "127.0.0.1"' '  disableDefaultCNI: true' 'nodes:' '  - role: control-plane' > "$RUNTIME/kind.yaml"
   kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" \
-    --config "$RUNTIME/kind.yaml" --kubeconfig "$KUBECONFIG" --wait 180s
+    --config "$RUNTIME/kind.yaml" --kubeconfig "$KUBECONFIG" --wait 0s
   [[ "$(kubectl --kubeconfig "$KUBECONFIG" config current-context)" == "$CONTEXT" ]] || die 'Bootstrap produced unexpected context'
   jq -n \
     --arg server "$(kubectl --kubeconfig "$KUBECONFIG" config view --minify -o json | jq -er '.clusters[0].cluster.server')" \
@@ -152,9 +152,9 @@ create_cluster() {
 }
 
 render_values() {
-  jq -n --arg host "$MODEL_CLUSTER_URL" --arg model "$MODEL_NAME" --arg ctx "$MODEL_NUM_CTX" \
+  jq -n --arg host 'http://lab-runtime-gateway.kagent.svc.cluster.local:8091' --arg model "$MODEL_NAME" --arg ctx "$MODEL_NUM_CTX" \
     '{registry:"ghcr.io",providers:{default:"ollama",ollama:{provider:"Ollama",model:$model,config:{host:$host,options:{num_ctx:$ctx}}}},
-      controller:{auth:{mode:"unsecure"}},database:{postgres:{vectorEnabled:false,bundled:{enabled:true,storage:"500Mi"}}},
+      controller:{auth:{mode:"unsecure"},env:[{name:"KAGENT_CONTROLLER_NAME",value:"lab-runtime-gateway"}]},database:{postgres:{vectorEnabled:false,bundled:{enabled:true,storage:"500Mi"}}},
       "kagent-tools":{enabled:true,tools:{enabledTools:["k8s"],args:["--read-only"]},rbac:{create:false,readOnly:true,allowSecrets:false}},
       "k8s-agent":{enabled:false},"kgateway-agent":{enabled:false},"istio-agent":{enabled:false},"promql-agent":{enabled:false},
       "observability-agent":{enabled:false},"argo-rollouts-agent":{enabled:false},"helm-agent":{enabled:false},
@@ -162,7 +162,7 @@ render_values() {
       "grafana-mcp":{enabled:false},querydoc:{enabled:false}}' > "$RUNTIME/values.json"
   if [[ "$MODEL_PROVIDER" == OpenAI ]]; then
     [[ -n "$MODEL_API_KEY" ]] || die 'MODEL_API_KEY required'
-    jq '.providers.default="openAI" | .providers.openAI={provider:"OpenAI",model:env.MODEL_NAME,apiKey:env.MODEL_API_KEY,config:{baseUrl:env.MODEL_CLUSTER_URL}}' \
+    jq '.providers.default="openAI" | .providers.openAI={provider:"OpenAI",model:env.MODEL_NAME,apiKey:env.MODEL_API_KEY,config:{baseUrl:"http://lab-runtime-gateway.kagent.svc.cluster.local:8091"}}' \
       "$RUNTIME/values.json" > "$RUNTIME/values.next.json"
     mv "$RUNTIME/values.next.json" "$RUNTIME/values.json"
   fi
@@ -202,7 +202,7 @@ verify() {
   local name resource verb namespace identity
   kubectl_read get modelconfig default-model-config -n kagent -o json | jq -e '
     .spec.provider == env.MODEL_PROVIDER and .spec.model == env.MODEL_NAME and
-    (if env.MODEL_PROVIDER == "Ollama" then .spec.ollama.host == env.MODEL_CLUSTER_URL and .spec.ollama.options.num_ctx == env.MODEL_NUM_CTX else .spec.openAI.baseUrl == env.MODEL_CLUSTER_URL end)' >/dev/null || die 'Installed model configuration does not match .env'
+    (if env.MODEL_PROVIDER == "Ollama" then .spec.ollama.host == "http://lab-runtime-gateway.kagent.svc.cluster.local:8091" and .spec.ollama.options.num_ctx == env.MODEL_NUM_CTX else .spec.openAI.baseUrl == "http://lab-runtime-gateway.kagent.svc.cluster.local:8091" end)' >/dev/null || die 'Installed model configuration does not match .env'
   for name in kagent-controller kagent-ui kagent-tools kagent-postgresql; do
     kubectl_read rollout status "deployment/$name" -n kagent --timeout=180s
   done
@@ -295,8 +295,12 @@ invoke_inspector() {
 up() {
   preflight
   charts
+  network_charts
+  build_executor
   create_cluster
+  network_setup
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/namespaces.yaml"
+  gateway_setup
   model_pod_check
   render_values
   helm_mutate upgrade --install kagent-crds "$RUNTIME/charts/kagent-crds-$KAGENT_VERSION.tgz" --namespace kagent --wait --timeout 5m
@@ -318,11 +322,14 @@ clean() {
   clusters=$(kind get clusters)
   ! printf '%s\n' "$clusters" | grep -qx "$CLUSTER" || die 'Cluster still present'
   [[ -z "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$CLUSTER")" ]] || die 'Lab containers remain'
-  rm -f "$RUNTIME/owner.json" "$KUBECONFIG"
+  rm -f "$RUNTIME/owner.json" "$KUBECONFIG" "$RUNTIME/hitl-enabled.json" "$RUNTIME/isolation-verified.json"
   printf 'PASS: owned lab cluster and node containers removed; evidence preserved\n'
 }
 
 load_env
+source "$LAB_DIR/scripts/phase4.sh"
+source "$LAB_DIR/scripts/phase4-ops.sh"
+source "$LAB_DIR/scripts/phase4-drills.sh"
 case "${1:-}" in
   configure)
     [[ ! -e "$LAB_DIR/.env" ]] || die '.env already exists; edit it explicitly'
@@ -330,6 +337,27 @@ case "${1:-}" in
     ;;
   preflight) preflight ;;
   charts) charts ;;
+  network-charts) network_charts ;;
+  builder-pull) docker pull "$GO_BUILD_IMAGE" ;;
+  build-executor) build_executor ;;
+  fmt-executor) docker run --rm --network none -v "$LAB_DIR/executor:/src" -w /src "$GO_BUILD_IMAGE" sh -c 'gofmt -w *.go' ;;
+  test-executor) test_executor ;;
+  test-executor-mutation) test_executor_mutation ;;
+  verify-isolation) verify_isolation ;;
+  hitl-install) hitl_install ;;
+  approval-show) approval_state ;;
+  approval-grant) approval_decision approve ;;
+  approval-reject) approval_decision reject ;;
+  approval-revoke) approval_decision revoke ;;
+  observe) observe_change ;;
+  mcp-request) mcp_request ;;
+  verify-evidence) verify_evidence ;;
+  capture-session) capture_session ;;
+  boundary-drills) boundary_drills ;;
+  hitl-debug) hitl_debug ;;
+  verify-hitl) verify_hitl ;;
+  verify-session) verify_session ;;
+  hitl-state) hitl_state ;;
   up)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
     trap 'rmdir "$RUNTIME/lifecycle.lock"' EXIT
@@ -343,7 +371,10 @@ case "${1:-}" in
   invoke-inspector) invoke_inspector ;;
   diff)
     assert_context
-    diff_files=(-f "$LAB_DIR/manifests/")
+    diff_files=(-f "$LAB_DIR/manifests/namespaces.yaml" -f "$LAB_DIR/manifests/read-rbac.yaml" -f "$LAB_DIR/manifests/inspector.yaml" -f "$LAB_DIR/manifests/agent-network.yaml")
+    if [[ -f "$RUNTIME/hitl-enabled.json" ]]; then
+      diff_files+=(-f "$LAB_DIR/manifests/hitl-agent.yaml" -f "$LAB_DIR/manifests/hitl-read-rbac.yaml" -f "$LAB_DIR/manifests/hitl-write-rbac.yaml")
+    fi
     [[ ! -f "$RUNTIME/fixtures.json" ]] || diff_files+=(-f "$RUNTIME/fixtures.json")
     kubectl_read diff --server-side --field-manager=ok236-lab "${diff_files[@]}"
     ;;

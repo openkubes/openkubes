@@ -56,7 +56,7 @@ Proposed record shape (values below are illustrative, not an issued mandate):
 schema: ok236.authorization/v1
 id: example-mandate
 mode: standing                 # one-time uses the same validator and ledger
-action: delete_unhealthy_owned_pod
+action: evict_unhealthy_owned_pod
 issuer_key_id: operator-daniel
 issued_at: <UTC timestamp>
 not_before: <UTC timestamp>
@@ -67,10 +67,10 @@ subject: {tier: repair, client_key_id: repair-agent}
 scope:
   cluster_uid: <recorded cluster UID>
   namespace: kagent-lab
-  verb: delete
+  verb: create
   api_group: ""
   kind: Pod
-  resource: pods
+  resource: pods/eviction       # Eviction API, never direct Pod deletion
   name_pattern: '^repair-once-[a-z0-9-]+$'
   owner_deployment_uid: <recorded Deployment UID>
 limits: {max_uses: 3, min_interval_seconds: 60, only_unhealthy: true}
@@ -79,10 +79,11 @@ proposal_digest: null           # mandatory for one-time approval
 
 One-time records have `max_uses: 1`, a short expiry (default two minutes), exact
 target UID and a digest of the canonical concrete request, including cluster,
-namespace, before-state resourceVersion and the exact patch/delete. Standing
-mandates are accepted only for the repair action; **Ingress always requires a
-fresh one-time approval**. Humans run `make mandate-grant`/`mandate-revoke` and
-the proposed `approval-show`/`approval-grant`/`approval-reject` targets. These
+namespace, before-state resourceVersion and the exact patch/eviction. Standing
+mandates are planned only for the repair action; **both critical examples require
+a fresh one-time approval**. Humans will run `make mandate-grant`/`mandate-revoke`
+in Phase 5/6. Phase 4 implements `approval-show`/`approval-grant`/`approval-reject`
+and `approval-revoke`. These
 targets create ledger records, never new agent RoleBindings.
 
 ## One independently checked execution path
@@ -119,8 +120,11 @@ For this PoC the human inspects the pending call in kagent, records the matching
 decision with the CLI, then selects Approve/Reject in the same native UI. The
 CLI rejection invalidates the proposal even if someone bypasses the workflow
 gate. This deliberately requires a CLI step; integrating an authenticated,
-durable UI decision would be separate work. The displayed YAML is checked against
-the stored proposal and is never accepted as arbitrary executable input.
+durable UI decision would be separate work. The displayed action, target and
+value are checked against the stored proposal and digest; arbitrary executable
+YAML/patches are not accepted. Flat required scalar tool arguments preserve the
+schema through the pinned Ollama adapter; the proposal also contains the exact
+JSON Patch and before-state for review.
 
 Missing authority returns structured `PERMISSION_REQUIRED` with exact verb,
 resource, target and namespace. The agent uses `ask_user` to request one-time or
@@ -144,8 +148,9 @@ that RBAC denied a request before admission.
 Before installing either write identity, verify/limit access from agent pods to
 the privileged controller management API, including the internal `kagent` token,
 and prove caller authentication and network-policy enforcement. A NetworkPolicy
-object is not evidence that the CNI enforces it. These controls are **NOT PROVEN**
-today; a failure blocks enabling write tools. Default Pod Security restrictions
+object is not evidence that the CNI enforces it. The Phase 4 positive/negative
+controls measured these paths on 2026-11-30; see [STATUS.md](STATUS.md). A failed
+gate blocks setup. Default Pod Security restrictions
 do not replace the requested Kyverno tests.
 
 Daniel authorized continuing this local lab and publishing its feature branch on
@@ -159,5 +164,5 @@ References: [OK-236](https://kubernauts.atlassian.net/browse/OK-236),
 [0.x HITL tutorial](https://kagent.dev/docs/kagent/0.x/examples/human-in-the-loop/),
 [Kyverno validation](https://release-1-18-0.kyverno.io/docs/policy-types/cluster-policy/validate/),
 [Kubernetes NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
-The tutorial targets 0.10.x; only the 0.9.12 schema and the read-only UI/A2A path
-have been verified here. No admission/CNI version is selected or installed yet.
+The tutorial targets 0.10.x; live 0.9.12 behavior is recorded separately in
+STATUS.md. Cilium 1.19.8 is installed; Kyverno admission tests remain Phase 7 work.

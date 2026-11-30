@@ -1,12 +1,14 @@
 # kagent HITL/HOTL local lab (OK-236)
 
-An isolated research PoC. The current bootstrap installs **read-only kagent**.
-HITL/HOTL execution is not implemented before the design checkpoint is approved.
+An isolated research PoC. The bootstrap installs **read-only kagent**; a separate
+`make hitl-install` enables two narrowly bounded critical-change examples.
 See [STATUS.md](STATUS.md) for what actually ran.
 The proposed write boundary is in [AUTHORIZATION-DESIGN.md](AUTHORIZATION-DESIGN.md);
 Daniel approved continuing on 2026-11-30, subject to the action-level
-[risk assessment](RISK-CLASSIFICATION.md). Phase 4 is in development; its write
-path is not verified by the historical read-only evidence.
+[risk assessment](RISK-CLASSIFICATION.md). Follow the [HITL runbook](HITL-RUNBOOK.md)
+for independent one-time CLI authority plus the native UI gate. The periodic HOTL
+loop is not installed and remains behind Checkpoint 2. Historical read-only
+evidence does not establish current write-path properties.
 
 Run these commands from this directory:
 
@@ -54,10 +56,15 @@ commands above on the host. No output should be invented in their place.
   runtime identity has no workload API permissions and disables default API token
   mounting. kagent still projects an internal token with audience `kagent`.
   The controller's infrastructure identity is distinct and remains privileged
-  enough to manage the kagent installation. This is not yet a complete isolation
-  proof against a compromised agent runtime or controller API.
-- There is no write executor, approval store, standing mandate or scheduler yet.
-  `requireApproval` alone will never authorize a mutation.
+  enough to manage the kagent installation. Cilium enforces agent network policy;
+  a fixed gateway allows only runtime session/task routes and local model calls.
+  Live positive/negative controls check direct controller/API denial and allowed
+  routes. They do not establish safety against every runtime/controller compromise.
+- The HITL executor has its own ServiceAccount, authenticated MCP endpoint and
+  durable one-time approval ledger. Its operator API is loopback-only and uses a
+  separate credential. An independent read-only verifier observes actual state.
+  `requireApproval` alone never authorizes a mutation. No standing mandate or
+  scheduler is installed in Phase 4.
 - Lifecycle commands serialize through `.runtime/lifecycle.lock`. Do not edit a
   running lifecycle script. After an interrupted bootstrap, inspect the fixed
   lab container and local ownership files rather than adopting an unknown cluster
@@ -91,6 +98,9 @@ Manifest reconciliation and `diff` both use server-side apply with field manager
 - Kubernetes node: **1.34.0**, pinned by the multi-architecture image digest from
   the official [kind 0.30.0 release](https://github.com/kubernetes-sigs/kind/releases/tag/v0.30.0).
   The installed kind client is recorded separately in the execution record.
+- Cilium **1.19.8**, official OCI chart with an archive SHA-256 pin; the default
+  kind CNI is disabled. Local executor/gateway: standard-library Go **1.27.3**,
+  built with the official digest-pinned container and run as non-root in scratch.
 - The [upstream HITL tutorial](https://kagent.dev/docs/kagent/0.x/examples/human-in-the-loop/)
   targets 0.10.x. Its claims require live checks in 0.9.12. The downloaded 0.9.12
   CRD has `spec.declarative.tools[].mcpServer.requireApproval` as a list of tool
@@ -98,6 +108,6 @@ Manifest reconciliation and `diff` both use server-side apply with field manager
 - [khook](https://github.com/kagent-dev/khook) is an event-trigger alternative;
   it is not installed. A CronJob invoking A2A is the candidate periodic trigger.
 
-All future write tools remain subject to Checkpoint 1 and the unresolved
-agreement on test actions with Arash. No platform or shared-cluster permission
-is established by this lab.
+Daniel authorized the two critical lab examples on 2026-11-30. Agreement with
+Arash on production/test adoption is not claimed. No platform or shared-cluster
+permission is established by this lab; Phase 5 requires Checkpoint 2 approval.

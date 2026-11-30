@@ -15,6 +15,9 @@ if [[ "${1:-}" == --mutation ]]; then
 fi
 mkdir -p "$TEMP/lab/scripts" "$TEMP/lab/.runtime" "$TEMP/bin"
 cp "${1:-$ROOT/scripts/lab.sh}" "$TEMP/lab/scripts/lab.sh"
+cp "$ROOT/scripts/phase4.sh" "$TEMP/lab/scripts/phase4.sh"
+cp "$ROOT/scripts/phase4-ops.sh" "$TEMP/lab/scripts/phase4-ops.sh"
+cp "$ROOT/scripts/phase4-drills.sh" "$TEMP/lab/scripts/phase4-drills.sh"
 cp "$ROOT/.env.example" "$TEMP/lab/.env.example"
 export MOCK_STATE="$TEMP/state" MOCK_LOG="$TEMP/calls"
 cat > "$TEMP/bin/kind" <<'SH'

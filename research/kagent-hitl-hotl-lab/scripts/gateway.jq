@@ -1,0 +1,14 @@
+{apiVersion:"v1",kind:"List",items:[
+  {apiVersion:"v1",kind:"ServiceAccount",metadata:{name:"lab-runtime-gateway",namespace:"kagent"},automountServiceAccountToken:false},
+  {apiVersion:"apps/v1",kind:"Deployment",metadata:{name:"lab-runtime-gateway",namespace:"kagent"},spec:{replicas:1,
+   selector:{matchLabels:{"openkubes.io/component":"runtime-gateway"}},template:{metadata:{labels:{"openkubes.io/component":"runtime-gateway"},annotations:{"openkubes.io/source-image-id":$image_id}},spec:{
+   serviceAccountName:"lab-runtime-gateway",automountServiceAccountToken:false,
+   securityContext:{runAsNonRoot:true,runAsUser:65532,runAsGroup:65532,seccompProfile:{type:"RuntimeDefault"}},
+   containers:[{name:"gateway",image:$image,imagePullPolicy:"Never",env:[{name:"LAB_MODE",value:"gateway"},{name:"LAB_MODEL_UPSTREAM",value:$model}],
+    ports:[{name:"runtime",containerPort:8083},{name:"model",containerPort:8091}],
+    readinessProbe:{httpGet:{path:"/health",port:8083},periodSeconds:3},
+    resources:{requests:{cpu:"10m",memory:"16Mi"},limits:{cpu:"200m",memory:"128Mi"}},
+    securityContext:{allowPrivilegeEscalation:false,readOnlyRootFilesystem:true,capabilities:{drop:["ALL"]}}}]}}}},
+  {apiVersion:"v1",kind:"Service",metadata:{name:"lab-runtime-gateway",namespace:"kagent"},spec:{selector:{"openkubes.io/component":"runtime-gateway"},
+   ports:[{name:"runtime",port:8083,targetPort:8083},{name:"model",port:8091,targetPort:8091}]}}
+]}

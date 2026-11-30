@@ -14,6 +14,12 @@ scope, reversibility, automation ownership and the quality of the evidence.
 An unknown fact raises the action to HITL; a forbidden action remains denied.
 The model cannot declare its own operation low risk.
 
+The lab distinguishes **changing approved intent** from **bounded restoration of
+approved intent**. A new route or declared replica count changes the baseline
+and is conservatively HITL. A narrowly reviewed repair can restore an existing
+baseline under HOTL only while all availability, data and ownership predicates
+hold. Neither "stateless" nor "rollback" alone proves that an action is safe.
+
 - **Autonomous read-only diagnosis:** explicitly allowed resources/fields in the
   test namespace. No mutation grant is needed. Secret reads, arbitrary exec,
   private-data export and unrestricted logs are not implicitly harmless reads.
