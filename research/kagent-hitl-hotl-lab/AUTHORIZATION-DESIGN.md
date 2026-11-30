@@ -1,8 +1,9 @@
 # Checkpoint 1 — authorization boundary proposal
 
 **Status: Daniel approved continuation on 2026-11-30, including a prior risk
-assessment. Phase 4's two critical examples have been exercised; Checkpoint 2
-is awaiting review. Runtime results and model limitations are in STATUS.md.**
+assessment. Phase 4's two critical examples have been exercised; Daniel approved
+Checkpoint 2 and the bounded Phase 5 repair loop on 2026-11-30. Runtime results
+and model limitations are in STATUS.md.**
 Scope: the disposable kind lab only. Arash's 2026-11-23 instruction requires
 narrow, revocable standing mandates and independent authorization/evidence for
 each mutation. Agreement with Arash on the concrete test-action list remains
@@ -20,14 +21,14 @@ workload API permissions; the read-only tool identity remains separate.
 
 | Tier | Only executable action | RBAC outer limit in `kagent-lab` |
 |---|---|---|
-| HOTL repair candidate, Phase 5 | Evict one unhealthy Pod of an explicitly recorded test Deployment only when live owner, remaining availability and disruption protections permit it. Never fall back to direct deletion. | Read owner/health and `create` Pods/eviction. No workload-controller writes; not installed in Phase 4. |
+| HOTL repair, Phase 5 | Evict one unhealthy exit-23 Pod of the pinned two-replica `repair-once` Deployment only when live owner, remaining availability and disruption protections permit it. Never fall back to direct deletion. | Read owner/health and `create` Pods/eviction. No workload-controller writes; installed separately after Checkpoint 2. |
 | HITL traffic example | Replace only the backend Service name on the first path of `lab-ingress`, between `healthy` and `healthy-alt`. | `get/patch` that named Ingress; read the named Services. |
 | HITL availability example | Set only the replica count of `healthy`, between 1 and 2, when no HPA owns it. | `get/patch` only that named Deployment's scale subresource; no template mutation. |
 
 Both executors live outside the namespace they may modify. They expose no
 generic apply/patch, shell, arbitrary URL or arbitrary manifest tool. The Ingress
-patch and scale patch include UID/resourceVersion preconditions. Future eviction
-must include a UID precondition and independently checked ownership/health.
+patch, scale patch and repair eviction include UID/resourceVersion preconditions
+and independently checked ownership/health.
 RBAC cannot express a Pod-name pattern: the executor must enforce it on every call.
 
 Deleting a permanently broken `crashloop` or `imagepull` Pod does not repair its
@@ -81,9 +82,11 @@ proposal_digest: null           # mandatory for one-time approval
 One-time records have `max_uses: 1`, a short expiry (default two minutes), exact
 target UID and a digest of the canonical concrete request, including cluster,
 namespace, before-state resourceVersion and the exact patch/eviction. Standing
-mandates are planned only for the repair action; **both critical examples require
-a fresh one-time approval**. Humans will run `make mandate-grant`/`mandate-revoke`
-in Phase 5/6. Phase 4 implements `approval-show`/`approval-grant`/`approval-reject`
+mandates apply only to the repair action; **both critical examples require
+a fresh one-time approval**. Humans run `make mandate-grant`/`mandate-revoke`
+in Phase 5. The implemented repair schema and limits are documented in
+[HOTL-RUNBOOK.md](HOTL-RUNBOOK.md); the YAML above remains a design illustration,
+not the serialized wire format. Phase 4 implements `approval-show`/`approval-grant`/`approval-reject`
 and `approval-revoke`. These
 targets create ledger records, never new agent RoleBindings.
 
@@ -133,7 +136,7 @@ Phase 6 must make verb/resource scope explicit in the permission request and
 demonstrate `ask_user`, one-time versus standing authority and revocation. That
 permission loop remains unimplemented/unproven at Checkpoint 2. The agent never
 grants authority itself.
-Both HITL and the proposed HOTL path use this mechanism; the grant's lifetime and
+Both HITL and the implemented HOTL path use this mechanism; the grant's lifetime and
 scope differ. The final Phase 4 rejection drills reached the model without an
 unchanged retry. After rejection the agent reads the terminal decision once,
 acknowledges the reason and stops. This observed behavior is not a security
@@ -164,7 +167,8 @@ Daniel authorized continuing this local lab and publishing its feature branch on
 native-UI-plus-CLI workflow. Arash alignment is not claimed; production remains
 unapproved. Write identities are enabled only after the independently measured
 security prerequisites above. Checkpoint 2 stops after the approved/rejected
-critical-change drills, before the periodic HOTL loop.
+critical-change drills. Daniel subsequently approved the separate periodic HOTL
+loop; this does not authorize broader actions or production use.
 
 References: [OK-236](https://kubernauts.atlassian.net/browse/OK-236),
 [0.x HITL tutorial](https://kagent.dev/docs/kagent/0.x/examples/human-in-the-loop/),

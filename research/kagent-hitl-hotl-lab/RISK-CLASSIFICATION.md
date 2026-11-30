@@ -39,7 +39,7 @@ hold. Neither "stateless" nor "rollback" alone proves that an action is safe.
 |---|---|---|
 | Read allowed Pod/Deployment status and Events in `kagent-lab` | Bounded diagnosis, no state change | Autonomous read-only; already implemented |
 | Read Secret values, execute a shell, export arbitrary logs | Confidentiality and execution authority | Denied; not reclassified as harmless because it is called diagnosis |
-| Evict one unhealthy replica of an explicitly owned stateless test Deployment | Can interrupt service; requires healthy remaining capacity and disruption protection | HOTL candidate only with live owner UID, health, capacity, rate and active-mandate checks; Phase 5, not enabled by Phase 4 |
+| Evict one unhealthy exit-23 replica of the explicitly owned two-replica `repair-once` Deployment | Can interrupt service; requires one remaining Ready replica and disruption protection; only disposable emptyDir data | HOTL in Phase 5 only with live owner UID, health, desired-spec/PDB pins, use/rate limits and active mandate; no direct-delete fallback |
 | Delete a random Pod, restart a singleton or replace a StatefulSet/quorum member | Availability, data and quorum may be lost | HITL in a broader system; denied by the lab's current tools |
 | Change replica count | Availability, capacity and cost; HPA/GitOps may also own it | HITL by default; Phase 4 demonstrates only `healthy` between 1 and 2 replicas, with no HPA |
 | Update image, command, environment, probes or resource limits | Changes executable behavior; may restart every replica or break availability | HITL; no generic workload patch tool in this lab |
@@ -87,8 +87,8 @@ model. A rejected request must leave the desired spec and generation unchanged,
 and its reason must reach the agent without an unchanged retry. Background
 status updates are distinguished from changes to desired state.
 
-The HOTL allocation is a documented candidate action set until Phase 5 and its
-live safety tests. No general workload mutation or production mandate is granted.
+Phase 5 implements only that fixed repair action; see [HOTL-RUNBOOK.md](HOTL-RUNBOOK.md)
+and the measured results in STATUS.md. No general workload mutation or production mandate is granted.
 Daniel's 2026-11-30 instruction authorizes these isolated lab development/drills;
-no agreement by Arash or production adoption is claimed. Checkpoint 2 remains
-after the Phase 4 drills, before the periodic HOTL repair loop.
+no agreement by Arash or production adoption is claimed. Daniel approved
+Checkpoint 2 and the narrowly bounded Phase 5 loop on 2026-11-30.
