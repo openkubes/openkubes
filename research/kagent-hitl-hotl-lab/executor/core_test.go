@@ -16,12 +16,18 @@ import (
 )
 
 type fakeAPI struct {
-	writes int
-	before Snapshot
-	err    error
+	writes   int
+	before   Snapshot
+	err      error
+	afterGet func()
 }
 
-func (f *fakeAPI) Get(context.Context, Change) (Snapshot, error)         { return f.before, nil }
+func (f *fakeAPI) Get(context.Context, Change) (Snapshot, error) {
+	if f.afterGet != nil {
+		f.afterGet()
+	}
+	return f.before, nil
+}
 func (f *fakeAPI) Patch(context.Context, Change, []map[string]any) error { f.writes++; return f.err }
 func testEngine(t *testing.T) (*Engine, *fakeAPI) {
 	t.Helper()
@@ -73,6 +79,36 @@ func TestDigestMismatch(t *testing.T) {
 	}
 	if f.writes != 0 {
 		t.Fatal("API mutated")
+	}
+}
+
+func TestApprovalExpiryWhilePreparingSubmission(t *testing.T) {
+	for _, phase := range []string{"live-read", "durable-reservation"} {
+		t.Run(phase, func(t *testing.T) {
+			e, f := testEngine(t)
+			now := time.Now().UTC()
+			e.clock = func() time.Time { return now }
+			p := proposal(t, e)
+			g := approved(t, e, p)
+			if phase == "live-read" {
+				f.afterGet = func() { now = g.Expires.Add(time.Nanosecond) }
+			} else {
+				e.write = func(path string, data []byte) error {
+					err := atomicWrite(path, data)
+					now = g.Expires.Add(time.Nanosecond)
+					return err
+				}
+			}
+			if _, err := e.execute(context.Background(), "hitl-agent", p.ID, p.Digest); err == nil {
+				t.Fatal("approval expired during preparation but API mutation succeeded")
+			}
+			if f.writes != 0 {
+				t.Fatal("expired authority reached the Kubernetes API")
+			}
+			if phase == "durable-reservation" && (!e.state.Grants[g.ID].Consumed || e.state.Proposals[p.ID].Status != "EXPIRED_BEFORE_SUBMIT") {
+				t.Fatal("expired reservation was not retained as a final non-submission")
+			}
+		})
 	}
 }
 func TestMissingExpiredRevokedAndRejected(t *testing.T) {

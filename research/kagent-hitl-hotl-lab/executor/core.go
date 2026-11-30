@@ -410,11 +410,26 @@ func (e *Engine) execute(ctx context.Context, client, id, hash string) (*Proposa
 	if current.UID != p.Before.UID || current.Version != p.Before.Version || current.SpecDigest != p.Before.SpecDigest {
 		return deny("TARGET_CHANGED")
 	}
+	// Live reads can outlast a short approval. Do not reserve expired authority.
+	if !e.clock().Before(grant.Expires) || !e.clock().Before(p.Expires) {
+		return deny("APPROVAL_EXPIRED_DURING_READ")
+	}
 	grant.Consumed = true
 	p.Status = "EXECUTING"
 	e.event("AUTHORIZED_INTENT", p, grant, e.identity, "")
 	if err = e.persist(); err != nil {
 		return nil, err
+	}
+	// A slow fsync can also cross expiry. Retain the consumed reservation and
+	// record that no API submission occurred; never restore or replay the grant.
+	if !e.clock().Before(grant.Expires) || !e.clock().Before(p.Expires) {
+		p.Status = "EXPIRED_BEFORE_SUBMIT"
+		p.Reason = "Authority expired after durable reservation; no API request submitted"
+		e.event("EXECUTION_RESULT", p, grant, e.identity, p.Status)
+		if err = e.persist(); err != nil {
+			return nil, err
+		}
+		return nil, errors.New("APPROVAL_EXPIRED_BEFORE_SUBMIT")
 	}
 	err = e.api.Patch(ctx, p.Change, p.Patch)
 	if err != nil {
