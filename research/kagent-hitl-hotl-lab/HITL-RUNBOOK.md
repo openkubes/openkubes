@@ -143,6 +143,10 @@ durably before submission. The ledger is atomically replaced with file and
 directory fsync; an OS lock rejects a second writer. A persistence failure
 poisons the executor closed. Ambiguous API/process outcomes stay `UNKNOWN` with
 the approval consumed: inspect independently, never replay automatically.
+Expiry is checked again after live reads and after durable reservation. If the
+latter crosses expiry, `EXPIRED_BEFORE_SUBMIT` records a consumed use without an
+API submission. The final authorization check precedes the bounded API call;
+expiry/revocation cannot undo a request already submitted to Kubernetes.
 The ledger is bounded (256 proposals, 4096 events) and has no pruning workflow;
 capacity exhaustion fails closed. It is not HA or tamper-proof, and the local
 operator credential identifies a key, not an OIDC-authenticated person.

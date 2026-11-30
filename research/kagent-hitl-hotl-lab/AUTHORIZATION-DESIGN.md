@@ -1,7 +1,8 @@
 # Checkpoint 1 — authorization boundary proposal
 
 **Status: Daniel approved continuation on 2026-11-30, including a prior risk
-assessment. Phase 4 is in development; runtime claims require new evidence.**
+assessment. Phase 4's two critical examples have been exercised; Checkpoint 2
+is awaiting review. Runtime results and model limitations are in STATUS.md.**
 Scope: the disposable kind lab only. Arash's 2026-11-23 instruction requires
 narrow, revocable standing mandates and independent authorization/evidence for
 each mutation. Agreement with Arash on the concrete test-action list remains
@@ -126,12 +127,17 @@ YAML/patches are not accepted. Flat required scalar tool arguments preserve the
 schema through the pinned Ollama adapter; the proposal also contains the exact
 JSON Patch and before-state for review.
 
-Missing authority returns structured `PERMISSION_REQUIRED` with exact verb,
-resource, target and namespace. The agent uses `ask_user` to request one-time or
-standing authority, explains the human CLI step, and never grants it itself.
-Both HITL and HOTL use this same mechanism; only the grant's lifetime and scope
-differ. A UI rejection must reach the model without an unchanged retry; that
-behavior remains a live Phase 4 acceptance test, not a security assumption.
+Phase 4 returns structured `PERMISSION_REQUIRED` for a stored exact proposal;
+the execute request carries its action, target, namespace, value and digest.
+Phase 6 must make verb/resource scope explicit in the permission request and
+demonstrate `ask_user`, one-time versus standing authority and revocation. That
+permission loop remains unimplemented/unproven at Checkpoint 2. The agent never
+grants authority itself.
+Both HITL and the proposed HOTL path use this mechanism; the grant's lifetime and
+scope differ. The final Phase 4 rejection drills reached the model without an
+unchanged retry. After rejection the agent reads the terminal decision once,
+acknowledges the reason and stops. This observed behavior is not a security
+assumption; the independent executor still enforces the final authority state.
 
 ## Alternatives, prerequisites and checkpoint decision
 
