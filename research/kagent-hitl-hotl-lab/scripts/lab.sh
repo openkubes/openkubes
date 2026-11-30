@@ -24,7 +24,7 @@ load_env() {
       [[ "$line" == *=* ]] || die "Invalid configuration line in $(basename "$file")"
       key=${line%%=*}; value=${line#*=}
       case "$key" in
-        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|CILIUM_VERSION|CILIUM_CHART_SHA256|GO_BUILD_IMAGE|EXECUTOR_IMAGE|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
+        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|CILIUM_VERSION|CILIUM_CHART_SHA256|KYVERNO_VERSION|KYVERNO_APP_VERSION|KYVERNO_CHART_SHA256|KYVERNO_CLI_IMAGE|GO_BUILD_IMAGE|EXECUTOR_IMAGE|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
         *) die "Unknown configuration key: $key" ;;
       esac
       export "$key=$value"
@@ -70,7 +70,7 @@ model_check() {
 
 preflight() {
   local tool missing=0
-  for tool in bash make docker kind kubectl helm git jq yamllint curl shasum; do
+  for tool in bash make docker kind kubectl helm git jq yamllint curl shasum rg; do
     if command -v "$tool" >/dev/null; then printf 'PASS: %s available\n' "$tool";
     else printf 'FAIL: missing %s\n' "$tool"; missing=1; fi
   done
@@ -334,6 +334,7 @@ source "$LAB_DIR/scripts/phase4-ops.sh"
 source "$LAB_DIR/scripts/phase4-drills.sh"
 source "$LAB_DIR/scripts/phase5.sh"
 source "$LAB_DIR/scripts/phase6.sh"
+source "$LAB_DIR/scripts/phase7.sh"
 case "${1:-}" in
   configure)
     [[ ! -e "$LAB_DIR/.env" ]] || die '.env already exists; edit it explicitly'
@@ -378,6 +379,13 @@ case "${1:-}" in
   permission-debug) permission_debug ;;
   verify-permission-evidence) verify_permission_evidence ;;
   single-use-drill) single_use_drill ;;
+  kyverno-charts) kyverno_charts ;;
+  admission-install) admission_install ;;
+  test-admission) test_admission ;;
+  verify-admission-rights) verify_admission_rights ;;
+  admission-cli-pull) admission_cli_pull ;;
+  repair-boundary-drills) repair_boundary_drills ;;
+  repair-positive-control) repair_positive_control ;;
   hotl-request) repair_request ;;
   test-repair-mutation) test_repair_mutations ;;
   up)

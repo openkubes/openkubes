@@ -148,6 +148,33 @@ verify-permission-evidence: ## Check native SESSION for explicit scope, CHOICE, 
 single-use-drill: ## After a fresh single-use verified repair, fault again and prove exhaustion before expiry
 	@bash scripts/lab.sh single-use-drill
 
+kyverno-charts: ## Fetch and inspect the pinned official admission chart without installing it
+	@bash scripts/lab.sh kyverno-charts
+
+admission-install: ## Install pinned admission-only Kyverno and the namespace-scoped workload policy
+	@bash scripts/lab.sh admission-install
+
+test-admission: ## Measure positive and negative real server dry-runs without persisting unsafe workloads
+	@bash scripts/lab.sh test-admission
+
+verify-admission-rights: ## Verify nine identities cannot change policies/CRDs; recheck repair and HITL scope
+	@bash scripts/lab.sh verify-admission-rights
+
+admission-cli-pull: ## Pull the official pinned-version CLI for isolated policy mutation tests
+	@bash scripts/lab.sh admission-cli-pull
+
+admission-debug: ## Read Kyverno installation, Pod and image-pull diagnostics privately
+	@$(MAKE) -f scripts/admission-debug.mk admission-debug
+
+test-admission-mutation: ## Remove a Secret guard only in an isolated copy; require red, then restored denial
+	@$(MAKE) -f scripts/admission-debug.mk admission-cli-inspect
+
+repair-boundary-drills: ## Measure real scope/auth/replay/stop/expiry denials and one admitted repair; ends revoked
+	@bash scripts/lab.sh repair-boundary-drills
+
+repair-positive-control: ## Fault one of two Ready replicas, authorize one repair, verify and revoke
+	@bash scripts/lab.sh repair-positive-control
+
 test-repair-mutation: ## Deliberately break revocation, capacity, digest and independent identity checks
 	@bash scripts/lab.sh test-repair-mutation
 
@@ -208,3 +235,9 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: permission-debug
 .PHONY: verify-permission-evidence
 .PHONY: single-use-drill
+.PHONY: kyverno-charts
+.PHONY: admission-install
+.PHONY: test-admission verify-admission-rights admission-cli-pull admission-debug
+.PHONY: test-admission-mutation
+.PHONY: repair-boundary-drills
+.PHONY: repair-positive-control

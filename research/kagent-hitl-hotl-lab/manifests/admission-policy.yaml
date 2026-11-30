@@ -1,0 +1,84 @@
+apiVersion: policies.kyverno.io/v1
+kind: NamespacedValidatingPolicy
+metadata:
+  name: lab-workload-boundary
+  namespace: kagent-lab
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  evaluation:
+    admission: {enabled: true}
+    background: {enabled: false}
+  webhookConfiguration:
+    timeoutSeconds: 10
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  variables:
+    - name: podSpec
+      expression: "request.kind.kind == 'Pod' ? object.spec : object.spec.template.spec"
+    - name: oldPodSpec
+      expression: "oldObject == null ? variables.podSpec : (request.kind.kind == 'Pod' ? oldObject.spec : oldObject.spec.template.spec)"
+    - name: containers
+      expression: >-
+        variables.podSpec.containers +
+        (has(variables.podSpec.initContainers) ? variables.podSpec.initContainers : []) +
+        (has(variables.podSpec.ephemeralContainers) ? variables.podSpec.ephemeralContainers : [])
+    - name: oldContainers
+      expression: >-
+        variables.oldPodSpec.containers +
+        (has(variables.oldPodSpec.initContainers) ? variables.oldPodSpec.initContainers : []) +
+        (has(variables.oldPodSpec.ephemeralContainers) ? variables.oldPodSpec.ephemeralContainers : [])
+    - name: serviceAccount
+      expression: "has(variables.podSpec.serviceAccountName) ? variables.podSpec.serviceAccountName : 'default'"
+    - name: oldServiceAccount
+      expression: "has(variables.oldPodSpec.serviceAccountName) ? variables.oldPodSpec.serviceAccountName : 'default'"
+  validations:
+    - message: 'OK236 service account: only unprivileged fixture identities; no identity switch'
+      expression: >-
+        variables.serviceAccount in ['default', 'repair-workload'] &&
+        (request.operation != 'UPDATE' || variables.serviceAccount == variables.oldServiceAccount)
+    - message: 'OK236 API token: automatic Kubernetes token mounting is forbidden'
+      expression: >-
+        has(variables.podSpec.automountServiceAccountToken) &&
+        variables.podSpec.automountServiceAccountToken == false
+    - message: 'OK236 host access: no host namespaces or hostPath volumes'
+      expression: >-
+        (!has(variables.podSpec.hostNetwork) || !variables.podSpec.hostNetwork) &&
+        (!has(variables.podSpec.hostPID) || !variables.podSpec.hostPID) &&
+        (!has(variables.podSpec.hostIPC) || !variables.podSpec.hostIPC) &&
+        (!has(variables.podSpec.volumes) || variables.podSpec.volumes.all(v, !has(v.hostPath)))
+    - message: 'OK236 privileged: restricted security contexts required for every container'
+      expression: >-
+        has(variables.podSpec.securityContext) && variables.podSpec.securityContext.runAsNonRoot == true &&
+        variables.containers.all(c,
+          has(c.securityContext) &&
+          (!has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+          c.securityContext.allowPrivilegeEscalation == false &&
+          c.securityContext.readOnlyRootFilesystem == true &&
+          (!has(c.securityContext.runAsUser) || c.securityContext.runAsUser > 0) &&
+          has(c.securityContext.capabilities) && 'ALL' in c.securityContext.capabilities.drop &&
+          (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0))
+    - message: 'OK236 secret references: no credential volumes, projections, environment or image pull secrets'
+      expression: >-
+        (!has(variables.podSpec.imagePullSecrets) || size(variables.podSpec.imagePullSecrets) == 0) &&
+        (!has(variables.podSpec.volumes) || variables.podSpec.volumes.all(v,
+          !has(v.secret) && (!has(v.projected) || v.projected.sources.all(s,
+            !has(s.secret) && !has(s.serviceAccountToken))))) &&
+        variables.containers.all(c,
+          (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef))) &&
+          (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef))))
+    - message: 'OK236 workload intent: image, command and arguments cannot change through update'
+      expression: >-
+        request.operation != 'UPDATE' ||
+        variables.containers.map(c, {'name':c.name, 'image':c.image,
+          'command':has(c.command) ? c.command : [], 'args':has(c.args) ? c.args : []}) ==
+        variables.oldContainers.map(c, {'name':c.name, 'image':c.image,
+          'command':has(c.command) ? c.command : [], 'args':has(c.args) ? c.args : []})

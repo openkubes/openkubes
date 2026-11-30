@@ -1,0 +1,28 @@
+# Disposable admission-only install. No generate, cleanup or reporting workloads.
+admissionController:
+  replicas: 1
+  container:
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+backgroundController:
+  enabled: false
+cleanupController:
+  enabled: false
+reportsController:
+  enabled: false
+reportsServer:
+  enabled: false
+features:
+  admissionReports: {enabled: false}
+  aggregateReports: {enabled: false}
+  policyReports: {enabled: false}
+  validatingAdmissionPolicyReports: {enabled: false}
+  backgroundScan: {enabled: false}
+  generateValidatingAdmissionPolicy: {enabled: false}
+config:
+  enableDefaultRegistryMutation: false
+  webhooks:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kagent-lab
