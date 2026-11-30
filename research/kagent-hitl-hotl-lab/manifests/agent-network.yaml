@@ -56,3 +56,13 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kagent-execution
+          podSelector:
+            matchLabels:
+              openkubes.io/component: lab-repair-executor
+      ports:
+        - protocol: TCP
+          port: 8080

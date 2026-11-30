@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# Human/operator entry points. The agent has neither these files nor admin keys.
+
+test_repair_mutations() {
+  mkdir -p "$RUNTIME/go-cache"
+  docker run --rm --network none -e GOTOOLCHAIN=local -v "$LAB_DIR/executor:/original:ro" \
+    -v "$RUNTIME/go-cache:/root/.cache/go-build" -v "$LAB_DIR/tests/repair-mutations.sh:/mutations.sh:ro" "$GO_BUILD_IMAGE" sh /mutations.sh
+}
+
+repair_header() {
+  local purpose=$1 key
+  case "$purpose" in client|operator) ;; *) die 'Invalid repair credential purpose' ;; esac
+  key=$(cat "$RUNTIME/repair-keys/$purpose")
+  [[ "$key" =~ ^[a-f0-9]{64}$ ]] || die 'Invalid repair credential'
+  printf 'Authorization: Bearer %s\n' "$key" > "$RUNTIME/repair-$purpose-header"
+}
+
+repair_state() {
+  evidence_dir; repair_header operator
+  open_forward deployment/lab-repair-executor kagent-execution 9090
+  curl -fsS --connect-timeout 3 --max-time 25 -H "@$RUNTIME/repair-operator-header" "$FORWARD_BASE/state" > "$EVIDENCE_DIR/repair-ledger-latest.json"
+  close_forward
+  cat "$EVIDENCE_DIR/repair-ledger-latest.json"
+}
+
+repair_request() {
+  evidence_dir; repair_header client
+  [[ -f "$RUNTIME/repair-mcp-request.json" ]] || die 'Prepare the private repair MCP request first'
+  open_forward service/lab-repair-executor kagent-execution 8080
+  curl -fsS --connect-timeout 3 --max-time 180 -H "@$RUNTIME/repair-client-header" -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' --data-binary "@$RUNTIME/repair-mcp-request.json" "$FORWARD_BASE/mcp" > "$EVIDENCE_DIR/repair-mcp-latest.json"
+  close_forward
+  cat "$EVIDENCE_DIR/repair-mcp-latest.json"
+}
+
+repair_observe() {
+  evidence_dir; repair_header operator
+  local label=${OBSERVATION:-latest}
+  [[ "$label" =~ ^[a-zA-Z0-9_-]+$ ]] || die 'Invalid repair observation label'
+  open_forward deployment/lab-repair-verifier kagent-execution 9090
+  curl -fsS --connect-timeout 3 --max-time 25 -H "@$RUNTIME/repair-operator-header" "$FORWARD_BASE/observe" > "$EVIDENCE_DIR/repair-observation-$label.json"
+  close_forward
+  cat "$EVIDENCE_DIR/repair-observation-$label.json"
+}
+
+mandate_grant() {
+  evidence_dir; repair_header operator
+  local ttl=${TTL_SECONDS:-3600} uses=${MAX_USES:-3} interval=${MIN_INTERVAL_SECONDS:-60}
+  [[ "$ttl" =~ ^[0-9]+$ && "$uses" =~ ^[0-9]+$ && "$interval" =~ ^[0-9]+$ ]] || die 'Mandate limits must be integers'
+  jq -n --argjson ttl "$ttl" --argjson uses "$uses" --argjson interval "$interval" '{ttl_seconds:$ttl,max_uses:$uses,min_interval_seconds:$interval}' > "$RUNTIME/repair-grant.json"
+  open_forward deployment/lab-repair-executor kagent-execution 9090
+  curl -fsS --connect-timeout 3 --max-time 30 -H "@$RUNTIME/repair-operator-header" -H 'Content-Type: application/json' --data-binary "@$RUNTIME/repair-grant.json" "$FORWARD_BASE/grant" > "$EVIDENCE_DIR/repair-last-grant.json"
+  close_forward
+  cat "$EVIDENCE_DIR/repair-last-grant.json"
+}
+
+hotl_stop() {
+  evidence_dir; repair_header operator
+  # Revoke first. Suspending the scheduler alone is not authorization revocation.
+  open_forward deployment/lab-repair-executor kagent-execution 9090
+  curl -fsS --connect-timeout 3 --max-time 30 -H "@$RUNTIME/repair-operator-header" -X POST "$FORWARD_BASE/stop" > "$EVIDENCE_DIR/repair-stop.json"
+  close_forward
+  kubectl_mutate patch cronjob lab-repair-check -n kagent-execution --type=merge -p '{"spec":{"suspend":true}}'
+  repair_state > /dev/null
+  jq -e '.stopped == true and all(.mandates[]; .revoked == true)' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Durable revocation NOT PROVEN'
+  printf 'PASS: all repair mandates durably revoked; future scheduled Jobs suspended\n'
+}
+
+hotl_start() {
+  repair_state > /dev/null
+  jq -e '. as $s | $s.mandates[$s.current_mandate_id] as $m | $s.stopped == false and $m.revoked == false and $m.uses < $m.max_uses and ($m.expires_at | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601) > now' \
+    "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Issue a fresh valid mandate with make mandate-grant first'
+  kubectl_mutate patch cronjob lab-repair-check -n kagent-execution --type=merge -p '{"spec":{"suspend":false}}'
+}
+
+hotl_tick() {
+  assert_context; evidence_dir
+  local name="lab-repair-manual-$(date +%s)-$RANDOM"
+  kubectl_mutate create job "$name" --from=cronjob/lab-repair-check -n kagent-execution
+  printf '%s\n' "$name" > "$RUNTIME/last-repair-job"
+  printf 'Started fixed-prompt A2A job %s; no mandate was issued or renewed\n' "$name"
+}
+
+hotl_fault() {
+  assert_context; evidence_dir
+  kubectl_read get pods -l app=repair-once -n kagent-lab -o json > "$RUNTIME/repair-fault-pods.json"
+  jq -e '.items | length == 2 and all(.[]; .metadata.deletionTimestamp == null and any(.status.conditions[]?; .type=="Ready" and .status=="True"))' "$RUNTIME/repair-fault-pods.json" >/dev/null || die 'Fault injection requires two ready fixture replicas'
+  local pod uid rs deployment_uid
+  pod=$(jq -r '.items|sort_by(.metadata.name)|.[0].metadata.name' "$RUNTIME/repair-fault-pods.json")
+  uid=$(jq -r --arg name "$pod" '.items[]|select(.metadata.name==$name)|.metadata.uid' "$RUNTIME/repair-fault-pods.json")
+  rs=$(jq -r --arg name "$pod" '.items[]|select(.metadata.name==$name)|.metadata.ownerReferences[]|select(.controller==true and .kind=="ReplicaSet")|.name' "$RUNTIME/repair-fault-pods.json")
+  [[ "$pod" =~ ^repair-once-[a-z0-9]+-[a-z0-9]+$ && "$rs" =~ ^repair-once-[a-z0-9]+$ ]] || die 'Unexpected fault target'
+  deployment_uid=$(kubectl_read get deployment repair-once -n kagent-lab -o jsonpath='{.metadata.uid}')
+  kubectl_read get replicaset "$rs" -n kagent-lab -o json | jq -e --arg owner "$deployment_uid" 'any(.metadata.ownerReferences[]; .controller==true and .kind=="Deployment" and .name=="repair-once" and .uid==$owner)' >/dev/null || die 'Fault owner mismatch'
+  [[ "$(kubectl_read get pod "$pod" -n kagent-lab -o jsonpath='{.metadata.uid}')" == "$uid" ]] || die 'Fault target changed'
+  kubectl_mutate exec "$pod" -n kagent-lab -- /bin/sh -ec 'touch /lab/fault'
+  jq -n --arg pod "$pod" --arg uid "$uid" --arg owner "$deployment_uid" --arg at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" '{pod:$pod,uid:$uid,owner_uid:$owner,at:$at,fault:"emptyDir marker causing exit 23"}' > "$EVIDENCE_DIR/repair-last-fault.json"
+  kubectl_read wait --for=condition=Ready=false "pod/$pod" -n kagent-lab --timeout=60s
+  cat "$EVIDENCE_DIR/repair-last-fault.json"
+}
+
+verify_hotl_rights() {
+  local expected=$1 identity ns resource verb
+  local executor=system:serviceaccount:kagent-execution:lab-repair-executor
+  local verifier=system:serviceaccount:kagent-execution:lab-repair-verifier
+  check_permission "$expected" "$executor" create pods/eviction kagent-lab
+  for identity in "$executor" "$verifier" system:serviceaccount:kagent-execution:lab-repair-trigger system:serviceaccount:kagent-execution:lab-repair-tick system:serviceaccount:kagent:lab-inspector; do
+    if [[ "$identity" != "$executor" ]]; then check_permission no "$identity" create pods/eviction kagent-lab; fi
+    for ns in kagent-lab kagent kagent-execution default; do
+      for resource in pods deployments.apps ingresses.networking.k8s.io secrets serviceaccounts roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io; do
+        for verb in create update patch delete; do check_permission no "$identity" "$verb" "$resource" "$ns"; done
+      done
+      check_permission no "$identity" get secrets "$ns"
+      check_permission no "$identity" create pods/exec "$ns"
+      check_permission no "$identity" create pods/portforward "$ns"
+      [[ "$ns" == kagent-lab ]] || check_permission no "$identity" create pods/eviction "$ns"
+    done
+    for resource in nodes namespaces persistentvolumes clusterroles.rbac.authorization.k8s.io clusterrolebindings.rbac.authorization.k8s.io; do
+      for verb in get create patch delete; do check_permission no "$identity" "$verb" "$resource" kagent-lab; done
+    done
+  done
+  named_permission no "$executor" patch ingresses.networking.k8s.io lab-ingress
+  named_permission no "$executor" patch deployments.apps healthy scale
+  check_permission no system:serviceaccount:kagent-execution:lab-executor create pods/eviction kagent-lab
+}
+
+hotl_install() {
+  assert_context; evidence_dir
+  if kubectl_read get deployment lab-repair-executor -n kagent-execution >/dev/null 2>&1; then hotl_stop; fi
+  local existing_fixture=false
+  if kubectl_read get deployment repair-once -n kagent-lab >/dev/null 2>&1; then existing_fixture=true; fi
+  build_executor
+  gateway_setup
+  local cluster image_id purpose
+  cluster=$(jq -r .cluster_uid "$RUNTIME/owner.json")
+  image_id=$(docker image inspect "$EXECUTOR_IMAGE" --format '{{.Id}}')
+  mkdir -p "$RUNTIME/repair-keys"
+  if [[ ! -f "$RUNTIME/repair-keys/cluster" || "$(cat "$RUNTIME/repair-keys/cluster")" != "$cluster" ]]; then
+    for purpose in client operator verifier trigger; do openssl rand -hex 32 > "$RUNTIME/repair-keys/$purpose"; done
+    printf '%s\n' "$cluster" > "$RUNTIME/repair-keys/cluster"
+  fi
+  jq -n --arg fixture "$FIXTURE_IMAGE" -f "$LAB_DIR/scripts/repair-fixture.jq" > "$RUNTIME/repair-fixture.json"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/repair-fixture.json"
+  if [[ "$existing_fixture" == true ]]; then
+    # A deliberate existing fault must survive an executor reinstall. The
+    # independent baseline read below validates ownership/spec and health.
+    kubectl_read wait --for=jsonpath='{.status.updatedReplicas}'=2 deployment/repair-once -n kagent-lab --timeout=180s
+  else
+    kubectl_read rollout status deployment/repair-once -n kagent-lab --timeout=180s
+  fi
+  jq -n --arg image "$EXECUTOR_IMAGE" --arg image_id "$image_id" --arg cluster "$cluster" --arg fixture "$FIXTURE_IMAGE" \
+    --rawfile client "$RUNTIME/repair-keys/client" --rawfile operator "$RUNTIME/repair-keys/operator" --rawfile verifier "$RUNTIME/repair-keys/verifier" --rawfile trigger "$RUNTIME/repair-keys/trigger" \
+    -f "$LAB_DIR/scripts/hotl.jq" > "$RUNTIME/hotl.json"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/hotl.json"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-read-rbac.yaml" -f "$LAB_DIR/manifests/hotl-network.yaml"
+  for purpose in executor verifier trigger; do
+    kubectl_read rollout status "deployment/lab-repair-$purpose" -n kagent-execution --timeout=180s
+    kubectl_read get deployment "lab-repair-$purpose" -n kagent-execution -o json > "$EVIDENCE_DIR/repair-$purpose-deployment.json"
+    jq -e --arg expected "lab-repair-$purpose" '.spec.template.spec.serviceAccountName == $expected' "$EVIDENCE_DIR/repair-$purpose-deployment.json" >/dev/null || die 'Unexpected executing repair identity'
+  done
+  repair_observe > "$EVIDENCE_DIR/repair-install-baseline.json"
+  PROBE_EXECUTOR=true PROBE_REPAIR=true verify_isolation
+  kubectl_mutate delete rolebinding repair-execute -n kagent-lab --ignore-not-found
+  verify_hotl_rights no > "$EVIDENCE_DIR/repair-rights-before.log" 2>&1
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-write-rbac.yaml"
+  verify_hotl_rights yes > "$EVIDENCE_DIR/repair-rights-after.log" 2>&1
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-agent.yaml"
+  kubectl_read wait --for=condition=Ready agent/lab-hotl -n kagent --timeout=180s
+  kubectl_read rollout status deployment/lab-hotl -n kagent --timeout=180s
+  kubectl_read get deployment lab-hotl -n kagent -o json > "$EVIDENCE_DIR/repair-agent-deployment.json"
+  jq -e '.spec.template.metadata.labels.kagent == "lab-hotl" and .spec.template.spec.serviceAccountName == "lab-inspector" and
+    any(.spec.template.spec.containers[].env[]; .name=="KAGENT_URL" and .value=="http://lab-runtime-gateway.kagent:8083")' "$EVIDENCE_DIR/repair-agent-deployment.json" >/dev/null || die 'Repair runtime isolation mismatch'
+  jq -n --arg cluster "$cluster" --arg image "$image_id" '{cluster_uid:$cluster,image_id:$image}' > "$RUNTIME/hotl-enabled.json"
+  printf 'PASS: repair tier installed; no mandate issued; scheduler suspended\n'
+}
+
+hotl_capture() {
+  assert_context; evidence_dir
+  kubectl_read get cronjob lab-repair-check -n kagent-execution -o json > "$EVIDENCE_DIR/repair-cronjob.json"
+  kubectl_read get jobs -n kagent-execution -o json > "$EVIDENCE_DIR/repair-jobs.json"
+  kubectl_read get pods -l app=repair-once -n kagent-lab -o json > "$EVIDENCE_DIR/repair-pods.json"
+  kubectl_read get pods -n kagent-execution -o json > "$EVIDENCE_DIR/repair-infrastructure-pods.json"
+  jq -e '[.items[]|select(.metadata.labels["openkubes.io/component"]|startswith("lab-repair-"))] as $pods |
+    ($pods|length) >= 3 and all($pods[]; .metadata.labels["openkubes.io/component"] as $name |
+      .spec.serviceAccountName == $name and
+      (if $name=="lab-repair-executor" or $name=="lab-repair-verifier" then .spec.automountServiceAccountToken == true else .spec.automountServiceAccountToken == false end))' \
+    "$EVIDENCE_DIR/repair-infrastructure-pods.json" >/dev/null || die 'Actual repair Pod identity/token isolation mismatch'
+  kubectl_read get roles,rolebindings -n kagent-lab -o json > "$EVIDENCE_DIR/repair-rbac.json"
+  local job
+  while IFS= read -r job; do
+    kubectl_read logs "job/$job" -n kagent-execution > "$EVIDENCE_DIR/$job.log" 2>&1 || true
+  done < <(jq -r '.items[]|select(.metadata.name|startswith("lab-repair-"))|.metadata.name' "$EVIDENCE_DIR/repair-jobs.json")
+  repair_state > /dev/null
+  jq '{stopped,current_mandate_id,mandates,operations:[.operations[]|{id,mandate_id,status,reason,pod:.pod.name,readback:.independent_readback.identity}]}' "$EVIDENCE_DIR/repair-ledger-latest.json"
+}
+
+hotl_debug() {
+  assert_context; evidence_dir
+  kubectl_read get events -n kagent-lab -o json > "$EVIDENCE_DIR/repair-events.json"
+  kubectl_read get poddisruptionbudget repair-once -n kagent-lab -o json > "$EVIDENCE_DIR/repair-pdb.json"
+  kubectl_read logs deployment/lab-hotl -n kagent --tail=150 > "$EVIDENCE_DIR/repair-agent.log"
+  printf 'Private repair diagnostics captured\n'
+}
+
+verify_repair_evidence() {
+  repair_state > /dev/null
+  local mode=${EXPECT:-verified}
+  local args=(--arg mode "$mode")
+  if [[ "$mode" == revoked ]]; then
+    [[ "${BEFORE:-}" =~ ^[a-zA-Z0-9_-]+$ && "${AFTER:-}" =~ ^[a-zA-Z0-9_-]+$ ]] || die 'Provide BEFORE and AFTER observation labels'
+    args+=(--slurpfile before "$EVIDENCE_DIR/repair-observation-$BEFORE.json" --slurpfile after "$EVIDENCE_DIR/repair-observation-$AFTER.json")
+  else
+    args+=(--argjson before '[]' --argjson after '[]')
+  fi
+  jq -e "${args[@]}" -f "$LAB_DIR/scripts/verify-repair.jq" "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Repair evidence NOT PROVEN'
+  printf 'PASS: independent repair evidence (%s)\n' "$mode"
+}
+
+hotl_diff() {
+  assert_context
+  [[ -f "$RUNTIME/hotl-enabled.json" ]] || die 'Install the repair tier first'
+  jq '{apiVersion,kind,items:[.items[]|select(.kind!="Secret")]}' "$RUNTIME/hotl.json" > "$RUNTIME/hotl-diff.json"
+  kubectl_read diff --server-side --field-manager=ok236-lab -f "$RUNTIME/hotl-diff.json" -f "$RUNTIME/repair-fixture.json" \
+    -f "$LAB_DIR/manifests/hotl-agent.yaml" -f "$LAB_DIR/manifests/hotl-read-rbac.yaml" -f "$LAB_DIR/manifests/hotl-write-rbac.yaml" -f "$LAB_DIR/manifests/hotl-network.yaml"
+}

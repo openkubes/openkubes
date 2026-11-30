@@ -1,0 +1,25 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: repair-execute
+  namespace: kagent-lab
+rules:
+  # Pod names are generated. Owner UID, template, target and availability are
+  # checked per mutation by the independent executor, within this outer bound.
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: repair-execute
+  namespace: kagent-lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: repair-execute
+subjects:
+  - kind: ServiceAccount
+    name: lab-repair-executor
+    namespace: kagent-execution

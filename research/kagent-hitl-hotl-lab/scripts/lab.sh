@@ -191,7 +191,9 @@ model_pod_check() {
 
 check_permission() {
   local expected=$1 identity=$2 verb=$3 resource=$4 namespace=$5 result rc=0
-  result=$(kubectl_read auth can-i "$verb" "$resource" --as="$identity" -n "$namespace") || rc=$?
+  local args=(auth can-i "$verb" "${resource%%/*}" --as="$identity" -n "$namespace")
+  [[ "$resource" != */* ]] || args+=(--subresource="${resource#*/}")
+  result=$(kubectl_read "${args[@]}") || rc=$?
   [[ "$result" == "$expected" ]] || die "Permission mismatch: $identity $verb $resource in $namespace (expected $expected)"
   [[ "$rc" == 0 || ( "$expected" == no && "$rc" == 1 ) ]] || die 'Authorization query failed'
   printf 'PASS: %s %s %s in %s = %s\n' "$identity" "$verb" "$resource" "$namespace" "$result"
@@ -322,7 +324,7 @@ clean() {
   clusters=$(kind get clusters)
   ! printf '%s\n' "$clusters" | grep -qx "$CLUSTER" || die 'Cluster still present'
   [[ -z "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$CLUSTER")" ]] || die 'Lab containers remain'
-  rm -f "$RUNTIME/owner.json" "$KUBECONFIG" "$RUNTIME/hitl-enabled.json" "$RUNTIME/isolation-verified.json"
+  rm -f "$RUNTIME/owner.json" "$KUBECONFIG" "$RUNTIME/hitl-enabled.json" "$RUNTIME/hotl-enabled.json" "$RUNTIME/isolation-verified.json"
   printf 'PASS: owned lab cluster and node containers removed; evidence preserved\n'
 }
 
@@ -330,6 +332,7 @@ load_env
 source "$LAB_DIR/scripts/phase4.sh"
 source "$LAB_DIR/scripts/phase4-ops.sh"
 source "$LAB_DIR/scripts/phase4-drills.sh"
+source "$LAB_DIR/scripts/phase5.sh"
 case "${1:-}" in
   configure)
     [[ ! -e "$LAB_DIR/.env" ]] || die '.env already exists; edit it explicitly'
@@ -358,6 +361,20 @@ case "${1:-}" in
   verify-hitl) verify_hitl ;;
   verify-session) verify_session ;;
   hitl-state) hitl_state ;;
+  hotl-install) hotl_install ;;
+  mandate-grant) mandate_grant ;;
+  mandate-show) repair_state ;;
+  mandate-revoke|hotl-stop) hotl_stop ;;
+  hotl-start) hotl_start ;;
+  hotl-tick) hotl_tick ;;
+  hotl-fault) hotl_fault ;;
+  hotl-observe) repair_observe ;;
+  hotl-status) hotl_capture ;;
+  hotl-debug) hotl_debug ;;
+  hotl-diff) hotl_diff ;;
+  verify-repair-evidence) verify_repair_evidence ;;
+  hotl-request) repair_request ;;
+  test-repair-mutation) test_repair_mutations ;;
   up)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
     trap 'rmdir "$RUNTIME/lifecycle.lock"' EXIT
@@ -376,6 +393,10 @@ case "${1:-}" in
       diff_files+=(-f "$LAB_DIR/manifests/hitl-agent.yaml" -f "$LAB_DIR/manifests/hitl-read-rbac.yaml" -f "$LAB_DIR/manifests/hitl-write-rbac.yaml")
     fi
     [[ ! -f "$RUNTIME/fixtures.json" ]] || diff_files+=(-f "$RUNTIME/fixtures.json")
+    if [[ -f "$RUNTIME/hotl-enabled.json" ]]; then
+      jq '{apiVersion,kind,items:[.items[]|select(.kind!="Secret")]}' "$RUNTIME/hotl.json" > "$RUNTIME/hotl-diff.json"
+      diff_files+=(-f "$RUNTIME/hotl-diff.json" -f "$RUNTIME/repair-fixture.json" -f "$LAB_DIR/manifests/hotl-agent.yaml" -f "$LAB_DIR/manifests/hotl-read-rbac.yaml" -f "$LAB_DIR/manifests/hotl-write-rbac.yaml" -f "$LAB_DIR/manifests/hotl-network.yaml")
+    fi
     kubectl_read diff --server-side --field-manager=ok236-lab "${diff_files[@]}"
     ;;
   debug)

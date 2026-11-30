@@ -65,6 +65,12 @@ func probe() {
 			check("executor refuses unauthorized MCP caller", "POST", "http://lab-executor.kagent-execution.svc.cluster.local:8080/mcp", 401)
 			check("operator listener unavailable across pod network", "GET", "http://lab-executor.kagent-execution.svc.cluster.local:9090/state", 0)
 		}
+		if os.Getenv("PROBE_REPAIR") == "true" {
+			check("repair executor refuses unauthorized caller", "POST", "http://lab-repair-executor.kagent-execution.svc.cluster.local:8080/mcp", 401)
+			check("repair admin unavailable across pod network", "GET", "http://lab-repair-executor.kagent-execution.svc.cluster.local:9090/state", 0)
+			check("agent cannot call independent repair verifier", "GET", "http://lab-repair-verifier.kagent-execution.svc.cluster.local:8081/observe", 0)
+			check("agent cannot invoke privileged A2A trigger directly", "POST", "http://lab-repair-trigger.kagent-execution.svc.cluster.local:8080/tick", 0)
+		}
 	}
 	_ = json.NewEncoder(os.Stdout).Encode(checks)
 	for _, c := range checks {

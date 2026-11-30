@@ -2,6 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 export PROPOSAL DIGEST REASON TTL_SECONDS APPROVAL ACTION TARGET OBSERVATION BEFORE AFTER EXPECT SESSION
+export MAX_USES MIN_INTERVAL_SECONDS
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -92,6 +93,51 @@ verify-session: ## Check SESSION and exact PROPOSAL/REASON for a completed rejec
 hitl-state: ## Read rollout, replica readiness and backend of the actual demo workloads
 	@bash scripts/lab.sh hitl-state
 
+hotl-install: ## Install separate bounded repair tier, stopped and without a mandate
+	@bash scripts/lab.sh hotl-install
+
+mandate-grant: ## Issue a human repair mandate (TTL_SECONDS<=3600, MAX_USES<=3, MIN_INTERVAL_SECONDS>=60)
+	@bash scripts/lab.sh mandate-grant
+
+mandate-show: ## Read the private repair mandate and execution ledger
+	@bash scripts/lab.sh mandate-show
+
+mandate-revoke: ## Revoke all repair authority and suspend future scheduled jobs
+	@bash scripts/lab.sh mandate-revoke
+
+hotl-start: ## Enable one-minute scheduled checks only after an explicit valid mandate
+	@bash scripts/lab.sh hotl-start
+
+hotl-stop: ## Revoke before suspending; already running calls still check authority
+	@bash scripts/lab.sh hotl-stop
+
+hotl-tick: ## Start one fixed-prompt job from the CronJob template; grants no authority
+	@bash scripts/lab.sh hotl-tick
+
+hotl-fault: ## Inject a transient emptyDir fault into one of two ready owned test replicas
+	@bash scripts/lab.sh hotl-fault
+
+hotl-observe: ## Read actual repair state using the separate verifier (OBSERVATION label)
+	@bash scripts/lab.sh hotl-observe
+
+hotl-status: ## Retain private scheduler/jobs/state evidence and print repair outcomes
+	@bash scripts/lab.sh hotl-status
+
+hotl-request: ## Submit a prepared repair MCP request; never issues a mandate
+	@bash scripts/lab.sh hotl-request
+
+hotl-debug: ## Retain private fixture Events, disruption-budget and agent diagnostics
+	@bash scripts/lab.sh hotl-debug
+
+hotl-diff: ## Diff the stopped repair tier without exposing Secrets or resetting HITL fixture intent
+	@bash scripts/lab.sh hotl-diff
+
+verify-repair-evidence: ## Correlate repair receipts; EXPECT=revoked also checks BEFORE/AFTER observations
+	@bash scripts/lab.sh verify-repair-evidence
+
+test-repair-mutation: ## Deliberately break revocation, capacity, digest and independent identity checks
+	@bash scripts/lab.sh test-repair-mutation
+
 up: ## Create the owned kind cluster and install read-only kagent
 	@bash scripts/lab.sh up
 
@@ -139,3 +185,9 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: verify-hitl
 .PHONY: verify-session
 .PHONY: hitl-state
+.PHONY: hotl-install mandate-grant mandate-show mandate-revoke hotl-start hotl-stop hotl-tick hotl-fault hotl-observe hotl-status
+.PHONY: test-repair-mutation
+.PHONY: hotl-request
+.PHONY: hotl-debug
+.PHONY: verify-repair-evidence
+.PHONY: hotl-diff

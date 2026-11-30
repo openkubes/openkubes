@@ -1,0 +1,72 @@
+apiVersion: kagent.dev/v1alpha2
+kind: RemoteMCPServer
+metadata:
+  name: lab-repair-executor
+  namespace: kagent
+spec:
+  description: Bounded repair under independently checked revocable standing authority.
+  protocol: STREAMABLE_HTTP
+  url: http://lab-repair-executor.kagent-execution.svc.cluster.local:8080/mcp
+  timeout: 180s
+  terminateOnClose: false
+  headersFrom:
+    - name: Authorization
+      valueFrom:
+        type: Secret
+        name: lab-repair-client
+        key: Authorization
+---
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata:
+  name: lab-hotl
+  namespace: kagent
+  labels:
+    openkubes.io/ticket: OK-236
+spec:
+  description: Checks the fixed repair fixture; requests one bounded eviction under a human-issued mandate.
+  type: Declarative
+  declarative:
+    runtime: go
+    modelConfig: default-model-config
+    a2aConfig: {}
+    deployment:
+      serviceAccountName: lab-inspector
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+    systemMessage: |
+      You check only the disposable repair-once Deployment in kagent-lab.
+      Call inspect_repair with namespace kagent-lab and name repair-once.
+      It reads actual state and returns HEALTHY or one PENDING exact operation.
+      If HEALTHY, report that observation and stop without execution.
+      For a PENDING operation, call execute_repair ONCE with its exact operation_id
+      (the returned id) and digest. The executor independently checks the current
+      human-issued standing mandate, scope, owner, availability, use/rate limits,
+      expiry and revocation. Your request is not authorization. You cannot grant
+      permissions or bypass these checks. Do not request a fresh HITL UI approval
+      for a repair already covered by a valid standing mandate.
+      If denied, report the exact reason and stop. In a periodic task do not open
+      an interactive approval, ask_user dialog, retry, or recreate an operation.
+      Missing authority requires a human CLI mandate for create pods/eviction,
+      namespace kagent-lab, owner repair-once, only an unready fault-exit-23 replica.
+      Never edit Deployments, Ingress, RBAC, Secrets or other resources.
+      VERIFIED means a separate read-only verifier observed the old UID gone,
+      the other healthy replica preserved, and two Ready replacements/baseline
+      replicas. Do not invent verification, a repair, or any change to desired spec.
+      A refused, UNKNOWN or UNVERIFIED outcome is not success. Report it and stop.
+      Reply in the user's language.
+    tools:
+      - type: McpServer
+        mcpServer:
+          apiGroup: kagent.dev
+          kind: RemoteMCPServer
+          name: lab-repair-executor
+          toolNames: [inspect_repair, execute_repair]

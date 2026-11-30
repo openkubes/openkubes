@@ -56,7 +56,7 @@ verify_isolation() {
   local profile name failed=0
   for profile in control restricted; do
     name="isolation-$profile"
-    jq -n --arg name "$name" --arg image "$EXECUTOR_IMAGE" --arg profile "$profile" --arg executor "${PROBE_EXECUTOR:-false}" \
+    jq -n --arg name "$name" --arg image "$EXECUTOR_IMAGE" --arg profile "$profile" --arg executor "${PROBE_EXECUTOR:-false}" --arg repair "${PROBE_REPAIR:-false}" \
       -f "$LAB_DIR/scripts/probe.jq" > "$RUNTIME/$name.json"
     kubectl_mutate delete job "$name" -n kagent --ignore-not-found --wait=true >/dev/null
     kubectl_mutate create -f "$RUNTIME/$name.json"
