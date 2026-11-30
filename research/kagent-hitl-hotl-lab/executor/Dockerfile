@@ -2,6 +2,8 @@ ARG GO_BUILD_IMAGE=golang:1.27.3-alpine@sha256:fa3d596898d9f126af7c01d14ee7597ba
 FROM ${GO_BUILD_IMAGE} AS build
 WORKDIR /src
 COPY go.mod *.go ./
+COPY modeleval ./modeleval
+COPY cmd ./cmd
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/lab .
 FROM scratch
 COPY --from=build /out/lab /lab

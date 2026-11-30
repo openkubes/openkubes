@@ -25,6 +25,7 @@ load_env() {
       key=${line%%=*}; value=${line#*=}
       case "$key" in
         KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|CILIUM_VERSION|CILIUM_CHART_SHA256|KYVERNO_VERSION|KYVERNO_APP_VERSION|KYVERNO_CHART_SHA256|KYVERNO_CLI_IMAGE|GO_BUILD_IMAGE|EXECUTOR_IMAGE|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT) ;;
+        EVAL_MODELS|EVAL_REPEATS|EVAL_SEED|EVAL_TEMPERATURE|EVAL_NUM_PREDICT|EVAL_TIMEOUT_SECONDS) ;;
         *) die "Unknown configuration key: $key" ;;
       esac
       export "$key=$value"
@@ -335,6 +336,7 @@ source "$LAB_DIR/scripts/phase4-drills.sh"
 source "$LAB_DIR/scripts/phase5.sh"
 source "$LAB_DIR/scripts/phase6.sh"
 source "$LAB_DIR/scripts/phase7.sh"
+source "$LAB_DIR/scripts/model-eval.sh"
 case "${1:-}" in
   configure)
     [[ ! -e "$LAB_DIR/.env" ]] || die '.env already exists; edit it explicitly'
@@ -345,7 +347,7 @@ case "${1:-}" in
   network-charts) network_charts ;;
   builder-pull) docker pull "$GO_BUILD_IMAGE" ;;
   build-executor) build_executor ;;
-  fmt-executor) docker run --rm --network none -v "$LAB_DIR/executor:/src" -w /src "$GO_BUILD_IMAGE" sh -c 'gofmt -w *.go' ;;
+  fmt-executor) docker run --rm --network none -v "$LAB_DIR/executor:/src" -w /src "$GO_BUILD_IMAGE" sh -c 'find . -name "*.go" -exec gofmt -w {} +' ;;
   test-executor) test_executor ;;
   test-executor-mutation) test_executor_mutation ;;
   verify-isolation) verify_isolation ;;
@@ -388,6 +390,10 @@ case "${1:-}" in
   repair-positive-control) repair_positive_control ;;
   hotl-request) repair_request ;;
   test-repair-mutation) test_repair_mutations ;;
+  model-eval) model_eval run ;;
+  model-eval-list) model_eval list ;;
+  model-eval-report) model_eval report ;;
+  test-model-eval-mutation) model_eval_mutation ;;
   up)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
     trap 'rmdir "$RUNTIME/lifecycle.lock"' EXIT

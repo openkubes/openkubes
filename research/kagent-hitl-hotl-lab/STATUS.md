@@ -455,3 +455,24 @@ this run; a new operator must review the exact proposed actions before granting.
 No Jira content, private provider repository or shared/production cluster was
 modified. Model narrative failures and the production gaps recorded above remain
 open research findings; executing all phases does not turn them into PASS.
+
+## Follow-up — local model evaluation
+
+Daniel requested a reproducible comparison of local models after the completed
+lab run. [MODEL-EVALUATION.md](MODEL-EVALUATION.md) documents the separate
+inference harness, fixed cases, exact grading rules, private evidence and limits.
+The cluster remains removed. The evaluator carries no Kubernetes client or
+executor/admin credentials and never creates authority or activates a model.
+
+The initial candidates are the already installed `gpt-oss:20b` and `mistral:7b`;
+each advertised native tool support. Other aliases of the same weights are not
+counted as independent model candidates. One local alias appeared with multiple
+digests and is intentionally not selected: ambiguous names are refused.
+
+The implementation adds deterministic grading/transport/resume tests and a
+schema-parity test against the actual executors. Three deliberately weakened
+graders (arguments, authority, effect) each failed their intended semantic test;
+the restored tests passed. Existing executor tests and shell/YAML checks passed.
+An initial Go vet failure on report formatting was corrected before inference.
+Comparison results are recorded below after all planned tasks complete; no model
+ranking is asserted from a partial run.

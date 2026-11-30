@@ -25,6 +25,12 @@ isolated research, REVISE before production implementation and DEFER autonomous
 production repair. Model narrative reliability remains **FAIL**, even where the
 independent execution boundary passed its tests.
 
+The [local model evaluation](MODEL-EVALUATION.md) compares real Ollama inference
+on 20 controlled tool/authority/result scenarios, with repeated seeds and private
+per-task evidence. `make model-eval` needs no cluster and never activates its
+observed leader. Its scripted replies and structured grading remain distinct
+from the live native-UI/authorization-boundary evidence above.
+
 Run these commands from this directory:
 
 ```sh

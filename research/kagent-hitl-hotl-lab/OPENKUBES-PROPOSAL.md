@@ -85,9 +85,11 @@ safety classification. Persistent data, quorum, singleton and externally managed
 workloads need separate contracts and remain unsupported here.
 
 Keep kagent 0.9.12 and local `gpt-oss:20b` as the measured baseline. kagent 1.x
-migration and multi-model correctness/latency evaluation are follow-ups; model
-selection must never widen authority. A grounded evaluation should score exact
-tool/ID use, terminal rejection, command accuracy and evidence-bounded claims.
+migration remains a follow-up. The [local multi-model evaluation](MODEL-EVALUATION.md)
+now scores tool/ID use, terminal rejection, command accuracy and structured
+evidence-bounded claims using real inference and scripted replies. It requires
+manual prose review and a later native kagent regression before adoption; model
+selection must never widen authority.
 
 OpenShell remains an optional comparison, not an installed component. Its
 [documented architecture](https://docs.nvidia.com/openshell/latest/about/architecture)

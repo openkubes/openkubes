@@ -4,6 +4,7 @@ SHELL := /bin/bash
 export PROPOSAL DIGEST REASON TTL_SECONDS APPROVAL ACTION TARGET OBSERVATION BEFORE AFTER EXPECT SESSION
 export MAX_USES MIN_INTERVAL_SECONDS
 export CHOICE
+export MODELS REPEATS SEED TEMPERATURE PREDICT TIMEOUT_SECONDS RESUME_DIR
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -16,6 +17,20 @@ configure: ## Create a private .env without overwriting existing configuration
 
 model-pull: ## Explicitly download the configured Ollama model (never automatic)
 	@bash scripts/lab.sh model-pull
+
+model-eval-list: ## Check exact installed evaluation candidates and native tool capabilities
+	@bash scripts/lab.sh model-eval-list
+
+model-eval: ## Compare local models using real inference and scripted replies; no cluster needed
+	@bash scripts/lab.sh model-eval
+
+model-eval-report: ## Render the latest private evaluation without new inference
+	@bash scripts/lab.sh model-eval-report
+
+test-model-eval: test-executor ## Test grading, local transport, resume and actual executor schema parity
+
+test-model-eval-mutation: ## Deliberately weaken all three grading axes and require semantic failures
+	@bash scripts/lab.sh test-model-eval-mutation
 
 charts: ## Fetch and inspect the pinned official OCI charts without cluster access
 	@bash scripts/lab.sh charts
@@ -241,3 +256,4 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: test-admission-mutation
 .PHONY: repair-boundary-drills
 .PHONY: repair-positive-control
+.PHONY: model-eval model-eval-list model-eval-report test-model-eval test-model-eval-mutation
