@@ -10,6 +10,8 @@ for independent one-time CLI authority plus the native UI gate. Daniel approved
 Checkpoint 2 on 2026-11-30. The [HOTL runbook](HOTL-RUNBOOK.md) describes the
 separate repair tier, periodic checks and revocable bounded mandates. Historical read-only
 evidence does not establish current write-path properties.
+The [permission runbook](PERMISSION-RUNBOOK.md) covers the native `ask_user`
+choice, independent single-use/standing grants and explicit denial.
 
 Run these commands from this directory:
 

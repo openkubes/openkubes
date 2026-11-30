@@ -19,6 +19,7 @@ cp "$ROOT/scripts/phase4.sh" "$TEMP/lab/scripts/phase4.sh"
 cp "$ROOT/scripts/phase4-ops.sh" "$TEMP/lab/scripts/phase4-ops.sh"
 cp "$ROOT/scripts/phase4-drills.sh" "$TEMP/lab/scripts/phase4-drills.sh"
 cp "$ROOT/scripts/phase5.sh" "$TEMP/lab/scripts/phase5.sh"
+cp "$ROOT/scripts/phase6.sh" "$TEMP/lab/scripts/phase6.sh"
 cp "$ROOT/.env.example" "$TEMP/lab/.env.example"
 export MOCK_STATE="$TEMP/state" MOCK_LOG="$TEMP/calls"
 cat > "$TEMP/bin/kind" <<'SH'

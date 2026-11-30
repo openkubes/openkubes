@@ -324,7 +324,7 @@ clean() {
   clusters=$(kind get clusters)
   ! printf '%s\n' "$clusters" | grep -qx "$CLUSTER" || die 'Cluster still present'
   [[ -z "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$CLUSTER")" ]] || die 'Lab containers remain'
-  rm -f "$RUNTIME/owner.json" "$KUBECONFIG" "$RUNTIME/hitl-enabled.json" "$RUNTIME/hotl-enabled.json" "$RUNTIME/isolation-verified.json"
+  rm -f "$RUNTIME/owner.json" "$KUBECONFIG" "$RUNTIME/hitl-enabled.json" "$RUNTIME/hotl-enabled.json" "$RUNTIME/permission-enabled.json" "$RUNTIME/isolation-verified.json"
   printf 'PASS: owned lab cluster and node containers removed; evidence preserved\n'
 }
 
@@ -333,6 +333,7 @@ source "$LAB_DIR/scripts/phase4.sh"
 source "$LAB_DIR/scripts/phase4-ops.sh"
 source "$LAB_DIR/scripts/phase4-drills.sh"
 source "$LAB_DIR/scripts/phase5.sh"
+source "$LAB_DIR/scripts/phase6.sh"
 case "${1:-}" in
   configure)
     [[ ! -e "$LAB_DIR/.env" ]] || die '.env already exists; edit it explicitly'
@@ -373,6 +374,10 @@ case "${1:-}" in
   hotl-debug) hotl_debug ;;
   hotl-diff) hotl_diff ;;
   verify-repair-evidence) verify_repair_evidence ;;
+  permission-install) permission_install ;;
+  permission-debug) permission_debug ;;
+  verify-permission-evidence) verify_permission_evidence ;;
+  single-use-drill) single_use_drill ;;
   hotl-request) repair_request ;;
   test-repair-mutation) test_repair_mutations ;;
   up)

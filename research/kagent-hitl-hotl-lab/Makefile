@@ -3,6 +3,7 @@ SHELL := /bin/bash
 .NOTPARALLEL:
 export PROPOSAL DIGEST REASON TTL_SECONDS APPROVAL ACTION TARGET OBSERVATION BEFORE AFTER EXPECT SESSION
 export MAX_USES MIN_INTERVAL_SECONDS
+export CHOICE
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -135,6 +136,18 @@ hotl-diff: ## Diff the stopped repair tier without exposing Secrets or resetting
 verify-repair-evidence: ## Correlate repair receipts; EXPECT=revoked also checks BEFORE/AFTER observations
 	@bash scripts/lab.sh verify-repair-evidence
 
+permission-install: ## Install a native ask_user workflow without granting any repair authority
+	@bash scripts/lab.sh permission-install
+
+permission-debug: ## Capture private interactive-agent logs and actual Pod state
+	@bash scripts/lab.sh permission-debug
+
+verify-permission-evidence: ## Check native SESSION for explicit scope, CHOICE, exact operation IDs and no retry
+	@bash scripts/lab.sh verify-permission-evidence
+
+single-use-drill: ## After a fresh single-use verified repair, fault again and prove exhaustion before expiry
+	@bash scripts/lab.sh single-use-drill
+
 test-repair-mutation: ## Deliberately break revocation, capacity, digest and independent identity checks
 	@bash scripts/lab.sh test-repair-mutation
 
@@ -191,3 +204,7 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: hotl-debug
 .PHONY: verify-repair-evidence
 .PHONY: hotl-diff
+.PHONY: permission-install
+.PHONY: permission-debug
+.PHONY: verify-permission-evidence
+.PHONY: single-use-drill

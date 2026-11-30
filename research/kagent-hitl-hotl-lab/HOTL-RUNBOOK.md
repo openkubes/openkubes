@@ -71,6 +71,11 @@ The durable `ok236.repair-authorization/v1` ledger records:
   UID/version, actual fresh submission target, exact Eviction body and request
   digest, status and independent witness.
 
+The MCP inspection response explicitly names `operation_id` and `digest`. It
+does not expose a competing top-level generic `id` or `mandate_id`; the full
+authorization linkage stays in the operator ledger. Unknown operation IDs and
+scope/digest errors are input errors, not a request for broader permission.
+
 Every submission rechecks live Deployment/ReplicaSet/Pod ownership, two desired
 replicas, unchanged approved specification, no controlling HPA, restricted
 fixture settings and exactly one unhealthy exit-23 Pod with one remaining Ready

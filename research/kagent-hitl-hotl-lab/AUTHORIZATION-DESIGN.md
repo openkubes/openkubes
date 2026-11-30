@@ -32,7 +32,7 @@ and independently checked ownership/health.
 RBAC cannot express a Pod-name pattern: the executor must enforce it on every call.
 
 Deleting a permanently broken `crashloop` or `imagepull` Pod does not repair its
-specification. Phase 5 therefore needs a separate, explicitly transient
+specification. Phase 5 therefore uses a separate, explicitly transient
 `repair-once` fixture: an operator-injected fault in an emptyDir persists across
 container restarts but disappears when the Pod is replaced. The current failure
 fixtures stay diagnostic. No persistent application data is part of that action.
@@ -134,7 +134,11 @@ Phase 4 returns structured `PERMISSION_REQUIRED` for a stored exact proposal;
 the execute request carries its action, target, namespace, value and digest.
 Phase 6 must make verb/resource scope explicit in the permission request and
 demonstrate `ask_user`, one-time versus standing authority and revocation. That
-permission loop remains unimplemented/unproven at Checkpoint 2. The agent never
+permission loop was unimplemented at Checkpoint 2. The Phase 6 continuation adds
+a separate interactive agent sharing the same repair tier, with no additional
+Kubernetes authority. The native choice is followed by an independent CLI record
+and a fresh operation. See [PERMISSION-RUNBOOK.md](PERMISSION-RUNBOOK.md) and
+STATUS.md for measured outcomes and failed model narratives. The agent never
 grants authority itself.
 Both HITL and the implemented HOTL path use this mechanism; the grant's lifetime and
 scope differ. The final Phase 4 rejection drills reached the model without an
