@@ -392,6 +392,7 @@ case "${1:-}" in
   test-repair-mutation) test_repair_mutations ;;
   model-eval) model_eval run ;;
   model-eval-list) model_eval list ;;
+  model-eval-pull) model_eval pull ;;
   model-eval-report) model_eval report ;;
   test-model-eval-mutation) model_eval_mutation ;;
   up)

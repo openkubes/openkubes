@@ -14,6 +14,20 @@ repair experiment or establish end-to-end kagent behavior.
 Use the existing private `.env`; new evaluation defaults come from `.env.example`.
 The default candidates are the already installed `gpt-oss:20b` and `mistral:7b`.
 No model is downloaded, renamed, deleted or activated automatically.
+Explicit downloads are available after the operator chooses candidates:
+
+```sh
+make model-eval-pull MODELS=qwen3.5:9b,ministral-3:8b,granite4:3b
+make model-eval MODELS=qwen3.5:9b,ministral-3:8b,granite4:3b
+```
+
+`model-eval-pull` requires an explicit `MODELS` list and talks only to the same
+loopback Ollama origin. It validates the whole tagged list before downloading,
+requires a terminal success event, then checks the installed digest, local
+backend and native tool capability. Its streaming download deadline is 30 minutes
+per model; this does not change the evaluation's 120-second inference deadline.
+Downloads do not run inference or change `.env`. The evaluator itself still
+refuses missing models rather than downloading them implicitly.
 
 ```sh
 make model-eval-list
@@ -160,6 +174,9 @@ checkpoint persistence, resume drift and incomplete/tied rankings. Three isolate
 mutants disable exact argument, authority and effect grading in turn; each must
 fail its specific semantic regression before the restored grader passes. No live
 policy or executor is weakened for these checks.
+Two additional isolated mutants skip download completion and weaken cloud-name
+validation. Both must fail their specific download regressions; the restored
+implementation must pass.
 
 Protocol references: [Ollama chat](https://docs.ollama.com/api/chat),
 [installed models](https://docs.ollama.com/api/tags), and the pinned

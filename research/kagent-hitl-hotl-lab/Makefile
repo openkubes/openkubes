@@ -21,6 +21,9 @@ model-pull: ## Explicitly download the configured Ollama model (never automatic)
 model-eval-list: ## Check exact installed evaluation candidates and native tool capabilities
 	@bash scripts/lab.sh model-eval-list
 
+model-eval-pull: ## Explicitly download MODELS=model:tag,... through local Ollama; never activate
+	@bash scripts/lab.sh model-eval-pull
+
 model-eval: ## Compare local models using real inference and scripted replies; no cluster needed
 	@bash scripts/lab.sh model-eval
 
@@ -29,7 +32,7 @@ model-eval-report: ## Render the latest private evaluation without new inference
 
 test-model-eval: test-executor ## Test grading, local transport, resume and actual executor schema parity
 
-test-model-eval-mutation: ## Deliberately weaken all three grading axes and require semantic failures
+test-model-eval-mutation: ## Weaken grading/download guards in isolated copies; require semantic failures
 	@bash scripts/lab.sh test-model-eval-mutation
 
 charts: ## Fetch and inspect the pinned official OCI charts without cluster access
@@ -257,3 +260,4 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: repair-boundary-drills
 .PHONY: repair-positive-control
 .PHONY: model-eval model-eval-list model-eval-report test-model-eval test-model-eval-mutation
+.PHONY: model-eval-pull

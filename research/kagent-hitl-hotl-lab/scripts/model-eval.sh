@@ -15,6 +15,7 @@ model_eval_build() {
 
 model_eval() {
   [[ "$MODEL_PROVIDER" == Ollama ]] || die 'Evaluation requires local Ollama; never switches providers'
+  [[ "$1" != pull || -n "${MODELS:-}" ]] || die 'Downloads require explicit MODELS=model:tag,...'
   model_eval_build
   local mode=$1 directory
   local args=(-mode "$mode" -models "${MODELS:-$EVAL_MODELS}" -repeats "${REPEATS:-$EVAL_REPEATS}" -seed "${SEED:-$EVAL_SEED}" -temperature "${TEMPERATURE:-$EVAL_TEMPERATURE}" -context "$MODEL_NUM_CTX" -predict "${PREDICT:-$EVAL_NUM_PREDICT}" -timeout "${TIMEOUT_SECONDS:-$EVAL_TIMEOUT_SECONDS}")

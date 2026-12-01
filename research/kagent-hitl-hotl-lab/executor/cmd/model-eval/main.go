@@ -17,7 +17,7 @@ import (
 var sourceDigest = "unversioned"
 
 func main() {
-	mode := flag.String("mode", "run", "list, run or report")
+	mode := flag.String("mode", "run", "list, explicit pull, run or report")
 	models := flag.String("models", "gpt-oss:20b,mistral:7b", "exact installed model names, comma-separated")
 	output := flag.String("output", "", "private existing empty directory; existing run with resume")
 	resume := flag.Bool("resume", false, "resume identical manifest without retrying finished failures")
@@ -38,11 +38,23 @@ func main() {
 		return
 	}
 	fatal(modeleval.ValidateSettings(s))
-	c, e := modeleval.NewClient(os.Getenv("MODEL_HOST_URL"), time.Duration(s.TimeoutSeconds)*time.Second)
+	timeout := time.Duration(s.TimeoutSeconds) * time.Second
+	if *mode == "pull" {
+		timeout = 30 * time.Minute
+	}
+	c, e := modeleval.NewClient(os.Getenv("MODEL_HOST_URL"), timeout)
 	fatal(e)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	names := strings.Split(*models, ",")
+	if *mode == "pull" {
+		m, e := c.PullModels(ctx, names, func(v string) { fmt.Fprintln(os.Stderr, v) })
+		fatal(e)
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		fatal(enc.Encode(m))
+		return
+	}
 	if *mode == "list" {
 		m, e := c.Discover(ctx, names)
 		fatal(e)
