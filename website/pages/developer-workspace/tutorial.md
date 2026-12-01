@@ -246,13 +246,14 @@ Confirm it is absent from the model list. Preserve exported work and proof recor
 
 ## Running locally?
 
-**This hands-on workflow is proven only on disposable Talos clusters.** There is **no recorded run on ok-local (K3s/Multipass on macOS), kind, or Docker Desktop**. A kind context in the harness allowlist is not evidence that this workflow works there. Talos evidence does not transfer to kind.
-
-**The enforcing profile cannot run locally in the assessed setups.** They lack the verified XFS project-quota storage and user-namespace/idmapped-mount prerequisites. ok-local is a K3s/Multipass environment, not kind; Docker Desktop is a separate reference environment.
-
-**Proposed local trial, not exercised:** an operator would need a separately reviewed observed-negative profile, an explicitly allowlisted disposable context, reachable digest-pinned images and registry trust, a reachable OpenAI-compatible endpoint with a tool-calling model, and a CNI whose egress enforcement, including `ipBlock` rules, is verified separately; the live proof samples only Kubernetes API unreachability. A bundled small chat model is insufficient. Check host kernel, runtime, storage mounts and available memory rather than assuming desktop Kubernetes provides the Talos setup.
-
-Starting from local-path would lose the persistent byte-capacity guarantee and user-namespace isolation. Network isolation remains unproven until exercised on that CNI. CPU, memory and ephemeral limits, admission guards, receipt gating, RBAC, PVC request quotas and API-server-mediated drift correction would all need a fresh local run before any local claim. This tutorial supplies no tested local installation recipe.
+The [local kind quickstart](https://github.com/openkubes/openkubes/blob/main/platform/workspace/developer-workspace/crossplane/README.md#local-kind-quickstart)
+includes `make kind-up` to start a cluster and keep an OpenCode workspace running.
+Run `make kind-down` when you are ready to remove it.
+Use `make kind-quickstart` to run the fixture, export a Git patch, and verify cleanup before
+deleting the cluster. Both targets use `local-path` with
+`hostUsers: true`. That profile has no hard PVC byte-capacity limit, and the kind run does
+not verify XFS project quotas or idmapped PVC mounts. The steps above use the enforcing
+Talos profile. ok-local (K3s/Multipass on macOS) has no recorded run.
 
 ## Technical validation & evidence
 
