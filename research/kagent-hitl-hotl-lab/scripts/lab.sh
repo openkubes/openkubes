@@ -394,6 +394,7 @@ case "${1:-}" in
   model-eval-list) model_eval list ;;
   model-eval-pull) model_eval pull ;;
   model-eval-report) model_eval report ;;
+  model-eval-regrade) model_eval regrade ;;
   test-model-eval-mutation) model_eval_mutation ;;
   up)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'

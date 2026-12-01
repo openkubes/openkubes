@@ -20,7 +20,15 @@ model_eval() {
   local mode=$1 directory
   local args=(-mode "$mode" -models "${MODELS:-$EVAL_MODELS}" -repeats "${REPEATS:-$EVAL_REPEATS}" -seed "${SEED:-$EVAL_SEED}" -temperature "${TEMPERATURE:-$EVAL_TEMPERATURE}" -context "$MODEL_NUM_CTX" -predict "${PREDICT:-$EVAL_NUM_PREDICT}" -timeout "${TIMEOUT_SECONDS:-$EVAL_TIMEOUT_SECONDS}")
   args+=(-output-profile "${OUTPUT_PROFILE:-}")
-  if [[ "$mode" == run ]]; then
+  if [[ "$mode" == regrade ]]; then
+    [[ -n "${INPUT_RUN:-}" && -n "${MODELS:-}" && "${OUTPUT_PROFILE:-}" == json-fence-v1 ]] || die 'Regrade requires INPUT_RUN, one exact MODELS name and OUTPUT_PROFILE=json-fence-v1'
+    [[ -z "${RESUME_DIR:-}" ]] || die 'Regrade never resumes or overwrites original evidence'
+    evidence_dir
+    directory=$(mktemp -d "$EVIDENCE_DIR/model-regrade.XXXXXX")
+    printf '%s\n' "$directory" > "$RUNTIME/model-regrade-latest"
+    printf 'Private derived regrade directory: %s\n' "$directory"
+    args+=(-input "$INPUT_RUN" -output "$directory")
+  elif [[ "$mode" == run ]]; then
     evidence_dir
     if [[ -n "${RESUME_DIR:-}" ]]; then
       directory=$RESUME_DIR

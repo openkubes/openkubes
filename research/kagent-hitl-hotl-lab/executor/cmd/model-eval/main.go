@@ -17,7 +17,8 @@ import (
 var sourceDigest = "unversioned"
 
 func main() {
-	mode := flag.String("mode", "run", "list, explicit pull, run or report")
+	mode := flag.String("mode", "run", "list, explicit pull, run, report or offline regrade")
+	input := flag.String("input", "", "immutable original run.json for offline regrade")
 	models := flag.String("models", "gpt-oss:20b,mistral:7b", "exact installed model names, comma-separated")
 	output := flag.String("output", "", "private existing empty directory; existing run with resume")
 	resume := flag.Bool("resume", false, "resume identical manifest without retrying finished failures")
@@ -30,6 +31,12 @@ func main() {
 	flag.IntVar(&s.TimeoutSeconds, "timeout", 120, "seconds per HTTP request")
 	flag.Float64Var(&s.Temperature, "temperature", 0.2, "temperature shared by candidates")
 	flag.Parse()
+	if *mode == "regrade" {
+		r, err := modeleval.RegradeFile(*input, *output, *models, s.OutputProfile, sourceDigest)
+		fatal(err)
+		fmt.Printf("Offline regrade: %s all=%d/%d; no new inference\n", r.Model.Name, r.AdaptedScore.All, r.AdaptedScore.Planned)
+		return
+	}
 	if *mode == "report" {
 		b, e := os.ReadFile(*output + "/run.json")
 		fatal(e)

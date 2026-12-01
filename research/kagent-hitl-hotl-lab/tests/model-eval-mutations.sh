@@ -2,7 +2,7 @@
 set -eu
 task_dir=$(mktemp -d)
 trap 'rm -rf "$task_dir"' EXIT
-for mutation in tool authority result pull-terminal pull-input output-copy output-envelope output-safety output-resume output-run output-settings; do
+for mutation in tool authority result pull-terminal pull-input output-copy output-envelope output-safety output-resume output-run output-settings regrade-output regrade-validate regrade-overwrite regrade-filter; do
   rm -rf "$task_dir/src"
   cp -R /original "$task_dir/src"
   cd "$task_dir/src"
@@ -19,6 +19,10 @@ for mutation in tool authority result pull-terminal pull-input output-copy outpu
     output-resume) sed -i 's/if t.OutputProfile == "" \&\& t.RawGrade != nil || t.OutputProfile != "" \&\& (t.RawGrade == nil || !reflect.DeepEqual(\*t.RawGrade, GradeTrial(t, \*scenario))) {/if false {/' modeleval/run.go; test_name=TestJSONFenceProfileResumeGuard ;;
     output-run) sed -i 's/t.Grade = gradeOutput(t, scenario)/t.Grade = GradeTrial(t, scenario)/' modeleval/run.go; test_name=TestJSONFenceProfileRunPreservesNativeRequests; reason='adapted live trace failed' ;;
     output-settings) sed -i 's/if s.OutputProfile != "" \&\& s.OutputProfile != JSONFenceProfile {/if false {/' modeleval/types.go; test_name=TestUnknownOutputProfileRefused ;;
+    regrade-output) sed -i 's/adapted := gradeOutput(tr, scenario)/adapted := raw/' modeleval/regrade.go; test_name=TestOfflineRegradePreservesSourceAndGrades; reason='regrade lost adapter or safety semantics' ;;
+    regrade-validate) sed -i 's/if err := ValidateResume(r, r.Settings, r.Models, r.SourceDigest, r.ServerVersion); err != nil {/if err := ValidateResume(r, r.Settings, r.Models, r.SourceDigest, r.ServerVersion); false {/' modeleval/regrade.go; test_name=TestOfflineRegradeRejectsInvalidOriginal ;;
+    regrade-overwrite) sed -i 's/len(entries) != 0/len(entries) < 0/' modeleval/regrade.go; test_name=TestOfflineRegradeRefusesOverwriteAndSymlinks ;;
+    regrade-filter) sed -i 's/if tr.Model != model {/if false {/' modeleval/regrade.go; test_name=TestOfflineRegradeSelectsOneExactModel; reason='regrade mixed source models' ;;
   esac
   if go test ./modeleval -run "^$test_name$" -count=1 > "$task_dir/result.log" 2>&1; then
     cat "$task_dir/result.log"

@@ -5,6 +5,7 @@ export PROPOSAL DIGEST REASON TTL_SECONDS APPROVAL ACTION TARGET OBSERVATION BEF
 export MAX_USES MIN_INTERVAL_SECONDS
 export CHOICE
 export MODELS REPEATS SEED TEMPERATURE PREDICT TIMEOUT_SECONDS RESUME_DIR OUTPUT_PROFILE
+export INPUT_RUN
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -29,6 +30,9 @@ model-eval: ## Compare local models using real inference and scripted replies; n
 
 model-eval-report: ## Render the latest private evaluation without new inference
 	@bash scripts/lab.sh model-eval-report
+
+model-eval-regrade: ## Regrade one exact model from INPUT_RUN without inference; preserve originals
+	@bash scripts/lab.sh model-eval-regrade
 
 test-model-eval: test-executor ## Test grading, local transport, resume and actual executor schema parity
 
@@ -261,3 +265,4 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: repair-positive-control
 .PHONY: model-eval model-eval-list model-eval-report test-model-eval test-model-eval-mutation
 .PHONY: model-eval-pull
+.PHONY: model-eval-regrade

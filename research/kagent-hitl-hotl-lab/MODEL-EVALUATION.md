@@ -220,3 +220,24 @@ requirement. The [Ministral follow-up](MODEL-EVALUATION-MINISTRAL-FORMAT.md) rec
 the fresh 60-task run (21/60 all checks with the adapter; qualification FAIL)
 separately from its
 [original strict reference](MODEL-EVALUATION-EXPANSION.md).
+
+## Offline comparison with one delivery profile
+
+`make model-eval-regrade INPUT_RUN=/absolute/private/run.json MODELS=gpt-oss:20b
+OUTPUT_PROFILE=json-fence-v1` creates a separate derived report for exactly one
+model from complete, immutable original inference. Supply the Make arguments on
+one command line. It performs no inference or download and does not require a
+running Ollama service. The original cases, settings, server/weight identities,
+source digest, raw grades and exact input-file SHA-256 are retained as provenance.
+
+The input must match the current suite digest, contain complete case coverage,
+and pass recomputation of every original saved grade. Unknown models, duplicates,
+missing cases, incompatible models and inconsistent grades are refused. Output
+must be a new empty directory; input/output symlinks are refused. The artifacts
+use `ok236.local-model-regrade/v1` rather than the inference-run schema, and record
+`inference_performed=false` and `automatic_activation=false`. New directories are
+separate `model-regrade.*` private evidence; `.runtime/model-regrade-latest`
+points to the latest derived report without replacing `.runtime/model-eval-latest`.
+Original inference settings are used, not new generation overrides. Raw/adapted
+scores use the unchanged grader and explicit `json-fence-v1` adapter. This allows
+a fair delivery comparison without calling historical transcripts new model runs.
