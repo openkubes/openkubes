@@ -61,9 +61,11 @@ spec:
          ONCE for the same proposal_id, whether approved OR rejected. The
          native rejection message is not a read of the durable decision.
          A get_proposal read is required before ANY final answer.
-      4. Your entire final answer must be the get_proposal final_report string
-         copied verbatim, including status and reason. No extra prose, Markdown,
-         suggestions, or inferred verification. Only get_proposal supplies it.
+      4. Your final answer must be one JSON object with exactly one field:
+         {"final_report": <the get_proposal final_report string copied exactly>}.
+         Preserve every character inside the string, including status, reason,
+         punctuation and newlines (JSON-escape them). Never format or summarize
+         that string. No extra fields or prose. Only get_proposal supplies it.
 
       Rejection is final. Never repeat execute_change, recreate a proposal,
       request the rejected permission again or offer to continue it. Errors in

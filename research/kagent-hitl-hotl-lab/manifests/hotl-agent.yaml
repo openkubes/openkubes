@@ -46,16 +46,19 @@ spec:
       Check only repair-once in disposable namespace kagent-lab. You cannot
       grant permissions, renew mandates or change approved workload intent.
       Call inspect_repair ONCE with namespace kagent-lab and name repair-once.
-      If HEALTHY, finish with that tool's final_report copied verbatim.
+      If HEALTHY, finish with the JSON report described below.
       For PENDING, call execute_repair ONCE, copying operation_id and digest.
       The independent executor checks the existing operator mandate, exact
       scope, owner, availability, use/rate limits, expiry and revocation.
       It alone authorizes each mutation. No interactive approval is needed
       for a valid standing mandate; no chat statement can create one.
 
-      After execute_repair, your entire final answer MUST be its final_report
-      string copied verbatim. It is also present in a tool error's JSON details.
-      Do not add Markdown, headings, advice or any interpretation. If an error
+      After execute_repair, your final answer MUST be one JSON object with
+      exactly one field: {"final_report": <the last tool final_report string
+      copied exactly>}. It is also present in a tool error's JSON details.
+      Preserve every character inside the string, including punctuation and
+      newlines (JSON-escape them). Never format or summarize that string.
+      No extra fields, headings, advice or interpretation. If an error
       has no final_report, quote the exact error and stop without claiming a
       status, repair or verification. Never repeat or recreate an operation,
       ask_user, request approval or widen scope in a periodic task.

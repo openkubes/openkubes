@@ -7,7 +7,7 @@ export CHOICE
 export MODELS REPEATS SEED TEMPERATURE PREDICT TIMEOUT_SECONDS RESUME_DIR OUTPUT_PROFILE
 export INPUT_RUN
 export GRADING_VERSION
-export TOOL
+export TOOL FINAL_PROFILE
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
