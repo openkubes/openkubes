@@ -2,6 +2,8 @@
 
 The [first measured comparison](MODEL-EVALUATION-RESULTS.md) records all 120 tasks,
 observed failures and the decision not to qualify either initial candidate.
+The [additional-candidate experiment](MODEL-EVALUATION-EXPANSION.md) records three
+downloaded candidates, 180 further tasks and a comparison with those references.
 
 This evaluation measures **real local Ollama inference with controlled scripted
 tool replies**. It needs no Kubernetes cluster and never calls the executor,

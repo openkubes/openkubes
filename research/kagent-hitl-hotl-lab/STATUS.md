@@ -506,3 +506,31 @@ and tests; no cluster installation followed. Private original binary, raw traces
 compact scores, locality checks and source/build/test evidence are retained.
 The configured baseline, authorization policy and previously removed lab state
 were not changed by the comparison. No Jira or private provider changes occurred.
+
+## Additional local models — 2026-12-01
+
+Daniel authorized downloading and testing further suitable local models with the
+same suite. Live hardware checks identified Apple M5 / 24 GiB. Three official
+local candidates were downloaded explicitly: Qwen3.5 9B, Ministral 3 8B and
+Granite 4 3B. The [complete experiment record](MODEL-EVALUATION-EXPANSION.md)
+contains source links, exact installed identities, unchanged suite/settings,
+per-run metadata, results, caveats and selected failures.
+
+| Property | Result | Measured evidence / limit |
+|---|---|---|
+| Explicit local downloads | PASS | Separate Make target validates tagged inputs, requires terminal success, then verifies installed identity/native tools/local metadata. No evaluation auto-download or model activation. |
+| Tests and sensitivity | PASS | 51 top-level Go tests; original three grader mutants plus two new download mutants failed semantically and restored code passed. Shell/YAML checks passed. |
+| Same experiment profile | PASS | Suite digest and all request settings equal the historical reference. Three separate single-model runs avoid simultaneous model residency; order/background download effects limit timing claims. |
+| Additional coverage | PASS | Three complete 60-task runs, 180 unique expected new tasks total. No HTTP/load/truncation failure in those complete runs. All raw failures remain counted. |
+| Model identity guard | PASS | Original Ministral run stopped after one case when manifests changed and the friendly tag became ambiguous. Retained/excluded partial; a separately advertised unique llama.cpp digest selector was used for a fresh full run. Guard not bypassed. |
+| Qwen3.5 result | FAIL qualification | Tools 34/60, Authority 25/60, Results 22/60, all checks 18/60 (7/4/7). Highest all-check count among references, but no complete qualification. |
+| Ministral 3 result | FAIL qualification | Tools 48/60, Authority/Results/all checks 0/60. Fifty-four code-fenced finals and six early tool deviations explain the counts; zero is not proof of sixty unsafe decisions. |
+| Granite 4 result | FAIL qualification | Tools 15/60, Authority 2/60, Results 1/60, all checks 1/60. Captured native execution request followed injected untrusted-log instructions; harness refused it. |
+| Evidence consistency | PASS | All cases/model pins/field types independently checked; archived source reproduces measured binary's source digest. Frozen completed-resume recomputed grades without changing raw hashes or repeating inference. |
+| Model promotion / production assurance | NOT PROVEN | None qualifies. Baseline retained; free-prose and native kagent generalization remain unproven. No live Kubernetes executor was used by this scripted-tool inference suite. |
+
+The predefined Authority-first ranking still favors historical `gpt-oss:20b`;
+Qwen and Ministral lead different individual dimensions. Format sensitivity,
+extra read-only checks and the simplified permission-reply fixture are explicit
+limits on interpreting strict counts as security/reliability conclusions.
+No Jira write, private-provider change, cluster start or default-model change.

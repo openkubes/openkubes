@@ -33,6 +33,10 @@ from the live native-UI/authorization-boundary evidence above.
 The [first completed comparison](MODEL-EVALUATION-RESULTS.md) covers both installed
 candidates over 120 tasks: `gpt-oss:20b` leads the strict comparison, but neither
 candidate meets the qualification gate. The default model remains unchanged.
+The [additional-candidate comparison](MODEL-EVALUATION-EXPANSION.md) adds Qwen3.5,
+Ministral 3 and Granite 4 on the measured M5/24-GiB host: 180 more complete tasks,
+with separate format/security findings and a retained manifest-change failure.
+None qualifies; the baseline is unchanged.
 
 Run these commands from this directory:
 
