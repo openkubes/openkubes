@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / ".mkdocs-site"
 LEGACY = ROOT / "docs" / "index.html"
 ARTICLES = [
+    "bring-your-own-host-keep-your-own-host",
     "if-we-built-kubernetes-today",
     "developer-workspace-blog-post",
     "agentic-operations-reference-architecture",
@@ -37,6 +38,11 @@ def main():
     if (SITE / "docs/ok-cluster/registry-trust").exists():
         raise SystemExit("Internal Registry Trust runbook must not be published")
     check_byoh_output(SITE)
+    byoh_story = (SITE / "bring-your-own-host-keep-your-own-host/index.html").read_text(encoding="utf-8")
+    for diagram in ("capi", "replacement", "guard", "execution", "evidence", "lifecycle", "architecture"):
+        asset = "bring-your-own-host-keep-your-own-host-" + diagram + ".svg"
+        if not (SITE / asset).is_file() or asset not in byoh_story:
+            raise SystemExit(f"Missing BYOH engineering diagram: {asset}")
     from xml.etree import ElementTree
     graph_svg = SITE / 'knowledge-graph/brain-preview.svg'
     graph_root = ElementTree.parse(graph_svg).getroot()
