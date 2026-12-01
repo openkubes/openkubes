@@ -12,6 +12,7 @@ ARTICLES = (
     "kubeception-v2.md",
     "nvidia-confidential-containers-agent-authority.md",
     "openkubes-byoh-controller.md",
+    "bring-your-own-host-keep-your-own-host.md",
     "if-we-built-kubernetes-today.md",
     "openshell-meets-openkubes.md",
     "developer-workspace-blog-post.md",
@@ -34,6 +35,8 @@ def main():
     with (TARGET / "openkubes-byoh-controller.md").open("a", encoding="utf-8") as article:
         article.write("\n\n**Documentation update:** See the [BYOH Advanced Guide](docs/byoh/advanced-guide/index.md) for the later lab-validated in-place upgrade results and remaining limitations.\n")
     pages = ROOT / "website" / "pages"
+    with (TARGET / "openkubes-byoh-controller.md").open("a", encoding="utf-8") as article:
+        article.write("\n\n**Engineering follow-up:** [Bring Your Own Host. Keep Your Own Host.](/bring-your-own-host-keep-your-own-host/) documents the November 24 five-host in-place upgrade and its limitations.\n")
     for section in ("features", "architecture", "blog", "community"):
         source_page = pages / section / "index.md"
         if not source_page.is_file():

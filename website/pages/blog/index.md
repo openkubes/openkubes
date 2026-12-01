@@ -4,6 +4,10 @@ Architecture decisions, platform engineering lessons and implementation stories.
 
 ## Latest articles
 
+### [Bring Your Own Host. Keep Your Own Host.](/bring-your-own-host-keep-your-own-host/)
+
+From native Cluster API hooks to the OpenKubes No-Replacement Guard, host executor and evidence-driven lifecycle: a five-host E2E upgrade with zero replacements. Historical lab result, not a GA announcement.
+
 ### [The Immortal Mind](/openkubes-ai-immortal-mind-manifesto/)
 
 Organizational intelligence that survives. Explore the [Living Knowledge Graph](/knowledge-graph/) as a concrete expression of Git-derived engineering memory.

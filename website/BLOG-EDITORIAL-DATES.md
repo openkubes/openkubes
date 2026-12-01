@@ -1,6 +1,6 @@
 # Blog editorial dates (Phase 1)
 
-This phase covers **all 12 articles listed in `website/scripts/stage-legacy.py:ARTICLES`**. Tutorials, Architecture pages and the homepage are explicitly out of scope.
+This phase covers **all articles listed in `website/scripts/stage-legacy.py:ARTICLES`**. Tutorials, Architecture pages and the homepage are explicitly out of scope.
 
 Every staged blog article receives a visible, accessible line immediately after its H1:
 

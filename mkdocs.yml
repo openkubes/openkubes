@@ -109,6 +109,7 @@ nav:
   - Blog:
       - Overview: blog/index.md
       - "Kubeception V2: Kubernetes Inside Kubernetes": kubeception-v2.md
+      - "Bring Your Own Host. Keep Your Own Host.": bring-your-own-host-keep-your-own-host.md
       - "Why We Built the OpenKubes BYOH Controller": openkubes-byoh-controller.md
       - "NVIDIA Confidential Containers: Who Controls the Agent?": nvidia-confidential-containers-agent-authority.md
       - "If We Built Kubernetes Today": if-we-built-kubernetes-today.md
