@@ -99,6 +99,12 @@ Our proposed [BYOH No-Replacement Safety Contract](https://github.com/openkubes/
 
 These are engineering components, not merely CAPI configuration.
 
+[![The OpenKubes BYOH Lifecycle Architecture: upstream CAPI, independent admission safety, OpenKubes extensions, existing hosts and evidence](bring-your-own-host-keep-your-own-host-architecture.svg)](bring-your-own-host-keep-your-own-host-architecture.svg)
+
+[Open diagram in full size](bring-your-own-host-keep-your-own-host-architecture.svg)
+
+*Conceptual overview: the Guard enforces protected API mutations independently of the Runtime Extension, not as a sequential execution step. Blue identifies upstream CAPI, green identifies OpenKubes engineering and amber identifies the independent safety boundary.*
+
 | Upstream foundation | Additional OpenKubes implementation |
 | --- | --- |
 | CAPI reconciliation | Explicit lifecycle safety contract |

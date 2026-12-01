@@ -39,7 +39,7 @@ def main():
         raise SystemExit("Internal Registry Trust runbook must not be published")
     check_byoh_output(SITE)
     byoh_story = (SITE / "bring-your-own-host-keep-your-own-host/index.html").read_text(encoding="utf-8")
-    for diagram in ("capi", "replacement", "guard", "execution", "evidence", "lifecycle"):
+    for diagram in ("capi", "replacement", "guard", "execution", "evidence", "lifecycle", "architecture"):
         asset = "bring-your-own-host-keep-your-own-host-" + diagram + ".svg"
         if not (SITE / asset).is_file() or asset not in byoh_story:
             raise SystemExit(f"Missing BYOH engineering diagram: {asset}")
