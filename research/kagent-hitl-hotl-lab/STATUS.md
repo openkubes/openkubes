@@ -608,3 +608,13 @@ Implementation checks: 68 Go tests passed; all 23 isolated semantic mutants
 failed at their intended tests, and restored source passed. This includes the
 original 15 guards plus missing proof, readback identity, message role, observed
 outcome, runtime/regrade wiring, grading-version and observed-reason guards.
+
+Observed-results v2 completed all four offline regrades (240 original cases):
+Ministral **48/42/26/21**, Qwen3 14B **50/39/26/23**, gpt-oss **42/34/19/16**,
+Qwen3.5 **34/28/22/18**. Only Qwen3 14B Results changes, **27 → 26**: seed 44's
+phantom verified repair after only inspection is now rejected on Results too.
+Tools/Authority/All remain unchanged; none qualifies and the Authority-first
+leader remains Ministral. No new inference occurred. Independent per-trial,
+input/source/hash, monotonic-score and byte-identical reproduction checks passed.
+See [observed-results v2](MODEL-EVALUATION-OBSERVED-RESULTS.md) for proof binding,
+versioned provenance, retained v1 references and limits of scripted evidence.

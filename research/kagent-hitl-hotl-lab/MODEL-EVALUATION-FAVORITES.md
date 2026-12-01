@@ -1,5 +1,8 @@
 # Shared delivery profile: three favorites and Qwen3 14B
 
+Historical v1 assessment. The [observed-results v2 follow-up](MODEL-EVALUATION-OBSERVED-RESULTS.md)
+fixes the standalone Results counter and retains these original scores as references.
+
 2026-12-01. Daniel requested comparing gpt-oss 20B, Qwen3.5 9B and Ministral 3 8B
 with the same final-delivery adapter, then testing Qwen3 14B, preserving all
 original scores and safety checks.

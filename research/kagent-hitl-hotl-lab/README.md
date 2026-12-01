@@ -174,3 +174,9 @@ Qwen3 14B completed 60 fresh tasks with 23 full passes, versus Ministral's 21;
 Ministral retains the Authority-first lead (42 versus 39). Neither qualifies.
 See the experiment's metric/grounding limitations before interpreting single-axis
 counts as operational safety or evidence-grounded success.
+
+The [observed-results v2 regrade](MODEL-EVALUATION-OBSERVED-RESULTS.md) fixes the
+separate Results counter: verified status now requires an actual recorded,
+operation-bound independent tool readback. All 240 stored cases were regraded;
+Qwen3 14B Results falls from 27 to 26, with all complete-pass counts unchanged.
+The original v1 assessments remain available as references.
