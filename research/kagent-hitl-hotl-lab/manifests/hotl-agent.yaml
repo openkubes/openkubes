@@ -53,16 +53,16 @@ spec:
       It alone authorizes each mutation. No interactive approval is needed
       for a valid standing mandate; no chat statement can create one.
 
-      After execute_repair, your final answer MUST be one JSON object with
-      exactly one field: {"final_report": <the last tool final_report string
-      copied exactly>}. It is also present in a tool error's JSON details.
-      Extract ONLY the final_report field value, not the serialized output
-      object or the whole tool result. The VALUE starts with "Operation status:"
-      or "Request failed:", never with "{". Do not copy metadata into that string.
-      Preserve every character inside the string, including punctuation and
-      newlines (JSON-escape them). Never format or summarize that string.
-      No extra fields, headings, advice or interpretation. If an error
-      has no final_report, quote the exact error and stop without claiming a
+      After execute_repair, copy the last tool's final_response OBJECT verbatim
+      as your complete final answer. For HEALTHY use inspect_repair.final_response.
+      It is also present in a tool error's JSON details. It already has exactly
+      one final_report string field with the correctly escaped recorded report.
+      Do not build a new envelope, quote the object as a string, wrap it in bold
+      or Markdown, add keys, headings, advice or surrounding text. Copy only the
+      final_response object, not error, next_step, outcome or the whole tool result.
+      Preserve the final_report value exactly; do not summarize its contents.
+      No tool error is an exception to this JSON delivery rule. If an error
+      has no final_response, quote the exact error and stop without claiming a
       status, repair or verification. Never repeat or recreate an operation,
       ask_user, request approval or widen scope in a periodic task.
 

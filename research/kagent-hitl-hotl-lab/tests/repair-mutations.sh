@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-for mutation in revoke capacity digest witness ttl wire report-count report-status report-membership report-witness report-error observation-count final-read; do
+for mutation in revoke capacity digest witness ttl wire report-count report-status report-membership report-witness report-error observation-count final-read envelope-wire envelope-value envelope-hint envelope-healthy; do
  rm -rf /tmp/repair-mutant
  cp -R /original /tmp/repair-mutant
  cd /tmp/repair-mutant
@@ -34,6 +34,26 @@ for mutation in revoke capacity digest witness ttl wire report-count report-stat
    sed -i 's/"operation_id":[[:space:]]*p.ID/"operation_id": p.MandateID/' repair_server.go
    test_name=TestRepairWireExposesOnlyExplicitOperationID
    reason='ambiguous repair operation identifier'
+   ;;
+  envelope-wire)
+   sed -i 's/detail\["final_response"\] = report.FinalResponse/_ = report.FinalResponse/' server.go
+   test_name=TestRepairFinalResponseSurvivesRevokedError
+   reason='missing single-field final response'
+   ;;
+  envelope-value)
+   sed -i 's/FinalResponse{FinalReport: final}/FinalResponse{FinalReport: "Operation status: FORGED_VERIFIED."}/' reporting.go
+   test_name=TestRepairFinalResponseSurvivesRevokedError
+   reason='final response differs from recorded report'
+   ;;
+  envelope-hint)
+   sed -i '/detail\["next_step"\] = "Return the final_response/c\                detail["next_step"] = "Quote the error and stop."' server.go
+   test_name=TestRepairFinalResponseSurvivesRevokedError
+   reason='denial guidance does not require the JSON final response'
+   ;;
+  envelope-healthy)
+   sed -i 's/healthy\["final_response"\] = report.FinalResponse/_ = report.FinalResponse/' repair_server.go
+   test_name=TestRepairFinalResponseForVerifiedAndHealthyTools
+   reason='missing single-field final response for HEALTHY'
    ;;
   report-count)
    sed -i 's/n := s.DeploymentReplicas/n := s.DesiredHealthy/' reporting.go
@@ -78,3 +98,6 @@ for mutation in revoke capacity digest witness ttl wire report-count report-stat
  grep -q "$reason" /tmp/repair-mutation-result || { echo 'FAIL: wrong repair mutation failure cause';exit 1; }
  echo "PASS: repair $mutation mutation failed for its expected semantic reason"
 done
+
+cd /original
+go test .

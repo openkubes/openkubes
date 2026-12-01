@@ -369,6 +369,7 @@ case "${1:-}" in
   test-report-mutation) test_report_mutation ;;
   hitl-state) hitl_state ;;
   hotl-install) hotl_install ;;
+  hotl-report-refresh) hotl_report_refresh ;;
   mandate-grant) mandate_grant ;;
   mandate-show) repair_state ;;
   mandate-revoke|hotl-stop) hotl_stop ;;

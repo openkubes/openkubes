@@ -223,3 +223,46 @@ hotl_diff() {
   kubectl_read diff --server-side --field-manager=ok236-lab -f "$RUNTIME/hotl-diff.json" -f "$RUNTIME/repair-fixture.json" \
     -f "$LAB_DIR/manifests/hotl-agent.yaml" -f "$LAB_DIR/manifests/hotl-read-rbac.yaml" -f "$LAB_DIR/manifests/hotl-write-rbac.yaml" -f "$LAB_DIR/manifests/hotl-network.yaml"
 }
+
+# Refresh only the installed reporting binaries and HOTL instructions. Existing
+# fixtures, ledgers, credentials, RBAC and network/admission policy are preserved.
+hotl_report_refresh() {
+  assert_context; evidence_dir
+  hotl_stop
+  build_executor
+  local image_id image_config config_path name
+  image_id=$(docker image inspect "$EXECUTOR_IMAGE" --format '{{.Id}}')
+  # Kubernetes reports the image config digest; Docker Desktop may report an
+  # OCI index digest as .Id. Derive and verify the config from the built archive.
+  docker image save "$EXECUTOR_IMAGE" -o "$RUNTIME/report-image.tar"
+  tar -xOf "$RUNTIME/report-image.tar" manifest.json > "$EVIDENCE_DIR/report-image-manifest.json"
+  config_path=$(jq -er '[.[].Config]|unique|select(length==1)|.[0]' "$EVIDENCE_DIR/report-image-manifest.json")
+  [[ "$config_path" =~ ^blobs/sha256/[a-f0-9]{64}$ || "$config_path" =~ ^[a-f0-9]{64}\.json$ ]] || die 'Unexpected image config path'
+  tar -xOf "$RUNTIME/report-image.tar" "$config_path" > "$EVIDENCE_DIR/report-image-config.json"
+  image_config="sha256:$(shasum -a 256 "$EVIDENCE_DIR/report-image-config.json" | awk '{print $1}')"
+  [[ "${config_path##*/}" == "${image_config#sha256:}" || "$config_path" == "${image_config#sha256:}.json" ]] || die 'Image config content digest mismatch'
+  assert_context
+  kind load docker-image "$EXECUTOR_IMAGE" --name "$CLUSTER"
+  for name in executor verifier trigger; do
+    kubectl_read get deployment "lab-repair-$name" -n kagent-execution -o json > "$EVIDENCE_DIR/report-refresh-$name-before.json"
+    jq -e --arg image "$EXECUTOR_IMAGE" --arg name "lab-repair-$name" '.spec.template.spec.serviceAccountName==$name and
+      (.spec.template.spec.containers|length)==1 and .spec.template.spec.containers[0].image==$image' \
+      "$EVIDENCE_DIR/report-refresh-$name-before.json" >/dev/null || die 'Unexpected installed repair identity/image'
+    jq -n --arg id "$image_id" '{spec:{template:{metadata:{annotations:{"openkubes.io/source-image-id":$id}}}}}' > "$RUNTIME/report-refresh-patch.json"
+    kubectl_mutate patch deployment "lab-repair-$name" -n kagent-execution --type=merge --patch-file "$RUNTIME/report-refresh-patch.json"
+    kubectl_read rollout status "deployment/lab-repair-$name" -n kagent-execution --timeout=180s
+    kubectl_read get pods -l "openkubes.io/component=lab-repair-$name" -n kagent-execution -o json > "$EVIDENCE_DIR/report-refresh-$name-pods.json"
+    jq -e --arg id "$image_config" '[.items[]|select(.metadata.deletionTimestamp==null)] as $pods|($pods|length)==1 and
+      all($pods[];all(.status.containerStatuses[];.imageID==$id and .ready))' "$EVIDENCE_DIR/report-refresh-$name-pods.json" >/dev/null || die 'New repair binary image not observed'
+  done
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-agent.yaml"
+  kubectl_read wait --for=condition=Ready agent/lab-hotl -n kagent --timeout=180s
+  kubectl_read rollout status deployment/lab-hotl -n kagent --timeout=180s
+  jq --arg id "$image_id" '(.items[]|select(.kind=="Deployment")|.spec.template.metadata.annotations["openkubes.io/source-image-id"])=$id' "$RUNTIME/hotl.json" > "$RUNTIME/hotl-report-next.json"
+  mv "$RUNTIME/hotl-report-next.json" "$RUNTIME/hotl.json"
+  jq --arg id "$image_id" '.image_id=$id' "$RUNTIME/hotl-enabled.json" > "$RUNTIME/hotl-report-enabled.json"
+  mv "$RUNTIME/hotl-report-enabled.json" "$RUNTIME/hotl-enabled.json"
+  repair_state > /dev/null
+  jq -e '.stopped and all(.mandates[];.revoked)' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Repair authority must stay revoked during reporting refresh'
+  printf 'PASS: reporting binaries refreshed; existing authority remains revoked\n'
+}

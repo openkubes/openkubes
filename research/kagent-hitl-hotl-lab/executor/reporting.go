@@ -7,11 +7,17 @@ import (
 	"time"
 )
 
+// FinalResponse is the complete delivery envelope, copied without Markdown or
+// re-serializing a quoted error. It contains presentation only, never authority.
+type FinalResponse struct {
+	FinalReport string `json:"final_report"`
+}
 // ModelReport is presentation of recorded facts, never mutation authority.
 // A failed request retains isError=true even when its durable state is available.
 type ModelReport struct {
-	FinalReport string        `json:"final_report"`
-	Outcome     RepairOutcome `json:"outcome"`
+	FinalResponse FinalResponse `json:"final_response"`
+	FinalReport   string        `json:"final_report"`
+	Outcome       RepairOutcome `json:"outcome"`
 }
 type RepairOutcome struct {
 	Schema             string    `json:"schema"`
@@ -82,7 +88,8 @@ func repairModelReport(p *RepairOperation, s RepairSnapshot, requestError string
 	if o.Verified {
 		lines = append(lines, fmt.Sprintf("Independent verification: VERIFIED. Preserved healthy Pods: %d. Replacement Pods: %d.", *o.PreservedPods, *o.ReplacementPods))
 	}
-	return ModelReport{FinalReport: strings.Join(lines, "\n"), Outcome: o}
+	final := strings.Join(lines, "\n")
+	return ModelReport{FinalReport: final, FinalResponse: FinalResponse{FinalReport: final}, Outcome: o}
 }
 
 // Only get_proposal returns final_report. The native decision message is not

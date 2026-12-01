@@ -288,3 +288,8 @@ test-operator-ui-mutation: ## Require red/green evidence for host operator auth,
 	@bash scripts/lab.sh test-operator-ui-mutation
 
 .PHONY: test-operator-ui-mutation
+
+hotl-report-refresh: ## Refresh installed HOTL reporting binaries/instructions; keep authority revoked
+	@bash scripts/lab.sh hotl-report-refresh
+
+.PHONY: hotl-report-refresh

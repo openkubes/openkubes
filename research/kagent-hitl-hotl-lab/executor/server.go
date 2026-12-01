@@ -98,6 +98,8 @@ func mcpTransport(key string, definitions func() []any, invoke func(*http.Reques
 				if report, ok := value.(ModelReport); ok {
 					detail["outcome"] = report.Outcome
 					detail["final_report"] = report.FinalReport
+					detail["final_response"] = report.FinalResponse
+					detail["next_step"] = "Return the final_response object verbatim as the complete final JSON answer. It has exactly one final_report string field. No Markdown, quotation around the object, extra keys or surrounding text. Stop; never retry the failed request. UNKNOWN still requires independent readback."
 				}
 				value = detail
 			}

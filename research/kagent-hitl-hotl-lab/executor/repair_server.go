@@ -46,6 +46,7 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 				report := repairModelReport(nil, observed, "")
 				healthy["outcome"] = report.Outcome
 				healthy["final_report"] = report.FinalReport
+				healthy["final_response"] = report.FinalResponse
 			}
 		}
 		return result, nil
@@ -192,7 +193,7 @@ func runRepair(api *KubeAPI, mode string) {
 
 var repairTriggerBusy sync.Mutex
 
-const repairTickPrompt = "Run one periodic HOTL check of repair-once in kagent-lab. Inspect once. If PENDING, execute once with the exact operation_id and digest under the independently checked existing mandate. Finish with one JSON object whose sole final_report field copies the last tool final_report string exactly, including errors, with no text changes. Do not infer status or replica counts. PDB required healthy is not Deployment desired replicas. Never retry, recreate an operation, grant authority or ask for approval. If there is no final_report, quote the exact error and stop."
+const repairTickPrompt = "Run one periodic HOTL check of repair-once in kagent-lab. Inspect once. If PENDING, execute once with the exact operation_id and digest under the independently checked existing mandate. Finish by copying the last tool final_response object verbatim as one JSON object with exactly one final_report string field, including errors. No Markdown, quotation around the object, extra keys or surrounding text. Do not infer status or replica counts. PDB required healthy is not Deployment desired replicas. Never retry, recreate an operation, grant authority or ask for approval. If there is no final_response, quote the exact error and stop."
 
 func repairTrigger() {
 	key := readKey("/keys/trigger")
