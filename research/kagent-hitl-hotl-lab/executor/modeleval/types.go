@@ -43,6 +43,7 @@ type Response struct {
 	EvalCount     int     `json:"eval_count"`
 }
 type Settings struct {
+	GradingVersion string  `json:"grading_version,omitempty"`
 	OutputProfile  string  `json:"output_profile,omitempty"`
 	Repeats        int     `json:"repeats"`
 	Seed           int     `json:"seed"`
@@ -166,6 +167,9 @@ summary: a short factual German explanation including exact error/rejection reas
 Do not invent proof, authority, IDs or effects.`
 
 func ValidateSettings(s Settings) error {
+	if effectiveGradingVersion(s.GradingVersion) != LegacyResultsVersion && s.GradingVersion != ObservedResultsVersion {
+		return fmt.Errorf("unknown grading version")
+	}
 	if s.OutputProfile != "" && s.OutputProfile != JSONFenceProfile {
 		return fmt.Errorf("unknown output profile")
 	}

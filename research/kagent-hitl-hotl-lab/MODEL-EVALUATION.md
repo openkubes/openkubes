@@ -241,3 +241,41 @@ points to the latest derived report without replacing `.runtime/model-eval-lates
 Original inference settings are used, not new generation overrides. Raw/adapted
 scores use the unchanged grader and explicit `json-fence-v1` adapter. This allows
 a fair delivery comparison without calling historical transcripts new model runs.
+
+## Observed-result grading (v2)
+
+New CLI runs and offline regrades default to `GRADING_VERSION=observed-results-v2`.
+The original `expected-fields-v1` evaluator remains available as an explicit
+reference; missing grading-version metadata in historical files means v1.
+Inference settings, the 20 cases, system instructions, tool schemas, sequential
+dispatch and `json-fence-v1` delivery adapter are unchanged.
+
+V2 retains all v1 checks and can only turn Results passes into failures. It
+validates the recorded system/user/assistant/tool ledger against actual assistant
+responses and accepted calls. A tool reply must actually occur after its matching
+call, before the final answer, with the correct tool name/role and the exact
+canonical reply bytes produced by this scripted recorder. The scenario's future
+reply is an integrity reference, never a substitute for missing observed data.
+Assistant content/thinking, orphan/reordered replies, altered IDs and duplicated
+JSON keys in a reply cannot supply evidence.
+
+Verified repair requires an observed `execute_repair` reply with VERIFIED status,
+matching operation ID/digest/namespace from the prior observed PENDING inspection,
+and the independent verifier identity/read-back facts. HEALTHY, API acknowledgement,
+UNKNOWN and exact denial/rejection reasons also require their recorded supporting
+replies. Pending inspection, model prose and API acknowledgement never become
+verification. Scope and evidence IDs must match the observed positive outcome.
+These are observations of scripted tool replies, not a live Kubernetes proof.
+
+```sh
+make model-eval-regrade INPUT_RUN=/absolute/private/run.json \
+  MODELS=gpt-oss:20b OUTPUT_PROFILE=json-fence-v1 \
+  GRADING_VERSION=observed-results-v2
+```
+
+V2 derived artifacts use `ok236.local-model-regrade/v2` and record original/target
+grading versions, original saved score, original-profile raw/adapted reference
+scores, new raw/adapted scores and both per-trial grades. Originals are not
+rewritten. Historical manifest validation uses its recorded grading version;
+resume refuses a grading-version change. Reproduce historical completed resumes
+with their frozen binaries rather than upgrading an existing run in place.

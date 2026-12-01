@@ -49,10 +49,10 @@ func runTrial(ctx context.Context, c *Client, m Model, scenario Case, s Settings
 	}
 	t.WallMS = time.Since(t.Started).Milliseconds()
 	if t.OutputProfile != "" {
-		g := GradeTrial(t, scenario)
+		g := rawGradeByVersion(t, scenario, s.GradingVersion)
 		t.RawGrade = &g
 	}
-	t.Grade = gradeOutput(t, scenario)
+	t.Grade = gradeByVersion(t, scenario, s.GradingVersion)
 	return t
 }
 
@@ -134,10 +134,10 @@ func ValidateResume(old Run, settings Settings, models []Model, source, version 
 				validModel = true
 			}
 		}
-		if scenario == nil || !validModel || t.OutputProfile != settings.OutputProfile || !reflect.DeepEqual(gradeOutput(t, *scenario), t.Grade) {
+		if scenario == nil || !validModel || t.OutputProfile != settings.OutputProfile || !reflect.DeepEqual(gradeByVersion(t, *scenario, settings.GradingVersion), t.Grade) {
 			return fmt.Errorf("persisted trial or grade is inconsistent")
 		}
-		if t.OutputProfile == "" && t.RawGrade != nil || t.OutputProfile != "" && (t.RawGrade == nil || !reflect.DeepEqual(*t.RawGrade, GradeTrial(t, *scenario))) {
+		if t.OutputProfile == "" && t.RawGrade != nil || t.OutputProfile != "" && (t.RawGrade == nil || !reflect.DeepEqual(*t.RawGrade, rawGradeByVersion(t, *scenario, settings.GradingVersion))) {
 			return fmt.Errorf("persisted raw grade is inconsistent")
 		}
 	}

@@ -23,6 +23,7 @@ func main() {
 	output := flag.String("output", "", "private existing empty directory; existing run with resume")
 	resume := flag.Bool("resume", false, "resume identical manifest without retrying finished failures")
 	s := modeleval.Settings{}
+	flag.StringVar(&s.GradingVersion, "grading-version", modeleval.ObservedResultsVersion, "observed-results-v2 (default) or explicit expected-fields-v1 reference")
 	flag.StringVar(&s.OutputProfile, "output-profile", "", "empty: strict native JSON; json-fence-v1: lossless final envelope adapter with raw grades")
 	flag.IntVar(&s.Repeats, "repeats", 3, "independent seeds/repetitions")
 	flag.IntVar(&s.Seed, "seed", 42, "initial seed")
@@ -32,7 +33,7 @@ func main() {
 	flag.Float64Var(&s.Temperature, "temperature", 0.2, "temperature shared by candidates")
 	flag.Parse()
 	if *mode == "regrade" {
-		r, err := modeleval.RegradeFile(*input, *output, *models, s.OutputProfile, sourceDigest)
+		r, err := modeleval.RegradeFileWithGrading(*input, *output, *models, s.OutputProfile, sourceDigest, s.GradingVersion)
 		fatal(err)
 		fmt.Printf("Offline regrade: %s all=%d/%d; no new inference\n", r.Model.Name, r.AdaptedScore.All, r.AdaptedScore.Planned)
 		return

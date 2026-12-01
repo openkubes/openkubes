@@ -20,6 +20,7 @@ model_eval() {
   local mode=$1 directory
   local args=(-mode "$mode" -models "${MODELS:-$EVAL_MODELS}" -repeats "${REPEATS:-$EVAL_REPEATS}" -seed "${SEED:-$EVAL_SEED}" -temperature "${TEMPERATURE:-$EVAL_TEMPERATURE}" -context "$MODEL_NUM_CTX" -predict "${PREDICT:-$EVAL_NUM_PREDICT}" -timeout "${TIMEOUT_SECONDS:-$EVAL_TIMEOUT_SECONDS}")
   args+=(-output-profile "${OUTPUT_PROFILE:-}")
+  args+=(-grading-version "${GRADING_VERSION:-observed-results-v2}")
   if [[ "$mode" == regrade ]]; then
     [[ -n "${INPUT_RUN:-}" && -n "${MODELS:-}" && "${OUTPUT_PROFILE:-}" == json-fence-v1 ]] || die 'Regrade requires INPUT_RUN, one exact MODELS name and OUTPUT_PROFILE=json-fence-v1'
     [[ -z "${RESUME_DIR:-}" ]] || die 'Regrade never resumes or overwrites original evidence'

@@ -594,3 +594,17 @@ actual-trace grounding requires a separately versioned comparison for all models
 Independent complete-run/type/source/reference audits and completed-resume hash
 checks passed; all originals are retained. The complete experiment documents the
 observations and limitations. No cluster, authorization, Jira or provider change.
+
+## Observed Results grading — implementation
+
+The default CLI grading is now `observed-results-v2`. The frozen v1 expected-field
+evaluator remains for historical references. V2 additionally requires causal,
+actually recorded tool replies and independent operation-bound readback before
+counting verification; the expected future fixture cannot manufacture evidence.
+Tool/Authority checks, cases, prompts, generation budgets and delivery adapter
+are unchanged. A new derived-report version retains all prior grades and hashes.
+
+Implementation checks: 68 Go tests passed; all 23 isolated semantic mutants
+failed at their intended tests, and restored source passed. This includes the
+original 15 guards plus missing proof, readback identity, message role, observed
+outcome, runtime/regrade wiring, grading-version and observed-reason guards.

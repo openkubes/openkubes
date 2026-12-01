@@ -93,6 +93,7 @@ func Leaders(r Run) []string {
 }
 func Report(r Run) string {
 	var b strings.Builder
+	fmt.Fprintf(&b, "Grading: **%s**.\n\n", effectiveGradingVersion(r.Settings.GradingVersion))
 	if r.Settings.OutputProfile != "" {
 		fmt.Fprintf(&b, "Output profile: **%s**. Only a whole-message JSON code fence is removed for grading; raw responses are retained. The table uses adapted delivery; strict raw counts follow. This is not native format compliance or live kagent integration.\n\n", r.Settings.OutputProfile)
 	}
