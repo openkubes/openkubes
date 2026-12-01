@@ -105,3 +105,6 @@ The first new HOTL denial kept the correct status/counts but failed the strict
 final JSON format check. A later browser denial passed it. Both originals are
 retained; the checker was not relaxed. Use the independent operator records for
 authority/state decisions, and treat model delivery as fallible.
+
+The [December 2 HOTL JSON follow-up](MINISTRAL-HOTL-JSON-FIX.md) addresses that
+error-specific delivery ambiguity; the older results remain references.

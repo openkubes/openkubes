@@ -718,3 +718,25 @@ Implementation commit: `3dec740` (`feat/ok-236-risk-based-hitl-hotl`). The prior
 740-file sealed reporting reference was rechecked successfully after these
 changes. The current lab remains available with all mandates revoked, the
 CronJob suspended and zero active Jobs.
+
+## HOTL JSON error-delivery correction — 2026-12-02
+
+Implementation `4583df4` supplies the exact source-grounded one-field
+`final_response` object and removes conflicting “quote the error” guidance for
+persisted repair outcomes. MCP errors remain errors; unknown/badly bound requests
+receive no final envelope. The executor predicates, strict existing report
+profile, exact-source checker and independent readback gates are unchanged.
+
+A separate [measured follow-up](MINISTRAL-HOTL-JSON-FIX.md) retained the earlier
+failed denial and all historical evaluations. 82 Go tests, all 32 targeted
+semantic mutations and the refreshed-image network/caller suite passed. One
+fresh repair and three new revocation tasks passed the unchanged strict JSON
+profile and exact tool-response checks. Every denial occurred before expiry
+with one unused mandate use; original independent before/after checks passed
+without new authorized intent. Rights and policy UIDs/contents stayed unchanged.
+
+All four new answers used complete JSON code fences, permitted by the established
+profile. An additional bare-only diagnostic failed 0/4 and remains recorded;
+this is not a guarantee of JSON without fences. No grader was loosened to accept
+the earlier bold/quoted error. All mandates are revoked, checks suspended and
+repair Jobs inactive; the deliberately faulted fixture remains available.

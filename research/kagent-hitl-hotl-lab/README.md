@@ -190,3 +190,7 @@ native status read and separates Deployment desired replicas from PDB capacity.
 The current native profile returns a single JSON `final_report` string, checked
 against the exact actual tool report. Current HITL and HOTL re-tests passed;
 earlier delivery failures and original benchmarks remain retained references.
+
+The [HOTL JSON delivery follow-up](MINISTRAL-HOTL-JSON-FIX.md) provides the complete
+source-grounded final response to Ministral and removes contradictory error
+guidance. Historical failures and the original strict grading profile remain.

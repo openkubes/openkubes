@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Supply canonical HOTL final JSON objects and consistent error guidance while
+  retaining MCP error flags, exact source grounding and independent authority.
+
 - Add a host-only paired operator console alongside the separate-origin native
   kagent UI: exact HITL approval/rejection/revocation, independent before/after
   checks and bounded HOTL grant/start/stop/fault/check controls.
