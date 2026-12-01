@@ -547,4 +547,12 @@ kagent integration is fixed. The original measurements remain reference evidence
 Implementation verification: 57 top-level Go tests passed. Eleven isolated
 semantic mutations (the five existing guards and six adapter/profile guards)
 failed at the intended tests; restored code passed. Shell/YAML lint passed.
-A separate fresh 60-task Ministral run will record measured adapted/raw results.
+A separate fresh 60-task Ministral run completed: adapted Tools 48/60, Authority
+42/60, Results 26/60, all checks 21/60 (6/8/7); qualification remains FAIL.
+Strict raw scores remain 48/0/0/0. All 60 raw response-message sequences and raw
+grades match the original reference; all 54 finals still use fences. This is
+delivery compatibility, not improved native model behavior. Independent manifest,
+completed-resume and SHA-256 reference checks passed. See the
+[complete format follow-up](MODEL-EVALUATION-MINISTRAL-FORMAT.md) for retained
+failures, profile limitations and evidence receipts. No automatic promotion,
+default-model change, cluster start, Jira write or private-provider change.

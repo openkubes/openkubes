@@ -216,5 +216,7 @@ the same delivery profile; no automatic activation follows either score.
 
 This adapter currently belongs to the standalone evaluation harness. It does not
 establish delivery behavior in native kagent, which remains a separate integration
-requirement. A Ministral follow-up records the fresh run separately from its
+requirement. The [Ministral follow-up](MODEL-EVALUATION-MINISTRAL-FORMAT.md) records
+the fresh 60-task run (21/60 all checks with the adapter; qualification FAIL)
+separately from its
 [original strict reference](MODEL-EVALUATION-EXPANSION.md).

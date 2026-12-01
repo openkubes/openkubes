@@ -164,3 +164,5 @@ For Ministral's final JSON code fences, the standalone evaluator offers the
 explicit `OUTPUT_PROFILE=json-fence-v1` delivery adapter. It retains raw strict
 scores and uses the original security grader; see
 [profile details](MODEL-EVALUATION.md#optional-final-delivery-adapter).
+The [fresh 60-task repeat](MODEL-EVALUATION-MINISTRAL-FORMAT.md) passes all checks
+in 21/60 tasks with that adapter, versus 0/60 strict raw; qualification still fails.
