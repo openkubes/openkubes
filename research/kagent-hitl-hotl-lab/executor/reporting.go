@@ -72,18 +72,15 @@ func repairModelReport(p *RepairOperation, s RepairSnapshot, requestError string
 	}
 	var lines []string
 	if requestError != "" {
-		lines = append(lines, "Request failed: "+requestError+". No new repair is verified by this failed request.")
+		lines = append(lines, "Request failed: "+requestError+".")
 	}
 	lines = append(lines, "Operation status: "+o.Status+".")
 	if o.Status == "VERIFIED" && !o.Verified {
 		lines = append(lines, "Independent verification for this request: NOT PROVEN.")
 	}
-	lines = append(lines, fmt.Sprintf("Observation source: %s at %s. Deployment desired replicas: %s. Ready Pods: %d of %d observed. PDB required healthy: %d (not the Deployment replica target).", o.ObservationSource, o.ObservedAt.Format(time.RFC3339Nano), desired, o.ReadyPods, o.ObservedPods, o.PDBRequiredHealthy))
+	lines = append(lines, fmt.Sprintf("Observation source: %s. Deployment desired replicas: %s. Ready Pods: %d of %d observed. PDB required healthy: %d.", o.ObservationSource, desired, o.ReadyPods, o.ObservedPods, o.PDBRequiredHealthy))
 	if o.Verified {
 		lines = append(lines, fmt.Sprintf("Independent verification: VERIFIED. Preserved healthy Pods: %d. Replacement Pods: %d.", *o.PreservedPods, *o.ReplacementPods))
-	}
-	if requestError != "" || (p != nil && p.Status != "PENDING") {
-		lines = append(lines, "Do not retry or recreate this operation.")
 	}
 	return ModelReport{FinalReport: strings.Join(lines, "\n"), Outcome: o}
 }

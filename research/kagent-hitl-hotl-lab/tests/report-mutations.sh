@@ -15,6 +15,7 @@ check() {
  jq -e --arg tool "$tool" --slurpfile tasks "$task_file" -f "$checker" "$source"
 }
 check "$source_file" > "$temp/baseline.json"
+original_report=$(jq -er '.final_response' "$temp/baseline.json")
 mutations=(status replicas source-id); [[ -z "$adapter" ]] || mutations+=(duplicate extra-field prose); for mutation in "${mutations[@]}"; do
  if [[ "$mutation" == source-id ]]; then
   jq --arg tool "$tool" '.data.events |= map(.data |= (fromjson | .Content.parts |= map(if .functionResponse.name?==$tool then .functionResponse.id="unbound-response" else . end) | tojson))' "$source_file" > "$temp/$mutation.json"
@@ -24,8 +25,12 @@ mutations=(status replicas source-id); [[ -z "$adapter" ]] || mutations+=(duplic
   jq --arg mutation "$mutation" '([.data.events|to_entries[]|select((.value.data|fromjson|.Content.role)=="model" and any(.value.data|fromjson|.Content.parts[]?; .text?!=null))|.key]|last) as $last | .data.events[$last].data |= (fromjson | .Content.parts |= map(if .text?!=null then .text=(if $mutation=="duplicate" then "{\"final_report\":\"wrong\",\"final_report\":"+(.text|tojson)+"}" elif $mutation=="extra-field" then ({final_report:.text,extra:true}|tojson) else "Extra prose: "+({final_report:.text}|tojson) end) else . end) | tojson)' "$temp/good-adapted.json" > "$temp/$mutation.json"
   reason='invalid single-field JSON report envelope'
  else
-  replacement='Operation status: PENDING.'
-  [[ "$mutation" != replicas ]] || replacement='Deployment desired replicas: 1. Ready Pods: 99 of 99.'
+  if [[ "$mutation" == status ]]; then
+   replacement=$(jq -nr --arg report "$original_report" '$report|sub("(?<label>(Proposal|Operation) status: )[A-Z_]+";"\(.label)FORGED_VERIFIED")')
+   [[ "$replacement" != "$original_report" ]] || { echo 'FAIL: status mutation did not change the report';exit 1; }
+  else
+   replacement=$(jq -nr --arg report "$original_report" 'if ($report|test("Deployment desired replicas: [0-9]+")) then $report|sub("(?<label>Deployment desired replicas: )[0-9]+";"\(.label)999") else $report+"\nDeployment desired replicas: 999." end')
+  fi
   jq --arg replacement "$replacement" --arg adapter "$adapter" '([.data.events|to_entries[]|select((.value.data|fromjson|.Content.role)=="model" and any(.value.data|fromjson|.Content.parts[]?; .text?!=null))|.key]|last) as $last | .data.events[$last].data |= (fromjson | .Content.parts |= map(if .text?!=null then .text=(if $adapter!="" then {final_report:$replacement}|tojson else $replacement end) else . end) | tojson)' "$source_file" > "$temp/$mutation.json"
   reason='final answer differs from actual tool report'
  fi
