@@ -156,7 +156,7 @@ Failed operations are diagnosed and recovered forward, with separately authorize
 
 ## 7. Five hosts. Zero replacements.
 
-On November 24, 2026, our isolated Scaleway E2E cluster ran a CAPI-driven Kubernetes upgrade from v1.36.6 to v1.37.2. The cluster comprised three stacked-etcd control planes and two workers on existing hosts.
+On November 24, 2026, our isolated Scaleway E2E cluster ran a CAPI-driven Kubernetes upgrade from v1.36.6 to v1.37.2. The cluster comprised three stacked-etcd control planes and two workers on existing hosts. <!-- provider-neutrality: allow (historical E2E lab evidence) -->
 
 The actual sequence was control plane 1, control plane 3, control plane 2, worker 1, worker 2. Each host was approved and verified before the next.
 
@@ -170,7 +170,7 @@ The actual sequence was control plane 1, control plane 3, control plane 2, worke
 | Connectivity and NetworkPolicy checks | 70 / 70 |
 | Final Kubernetes version | v1.37.2 |
 
-The [public E2E protocol](https://github.com/openkubes/ok-baremetal-byoh/blob/main/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md) records component revisions, evidence, deviations and limitations.
+The [public E2E protocol](https://github.com/openkubes/ok-baremetal-byoh/blob/main/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md) records component revisions, evidence, deviations and limitations. <!-- provider-neutrality: allow (historical E2E lab evidence) -->
 
 ## 8. The 54-minute safety test we did not plan
 
@@ -228,8 +228,8 @@ Your infrastructure. Your lifecycle. Your rules.
 
 - [OpenKubes BYOH source](https://github.com/openkubes/ok-baremetal-byoh)
 - [In-place upgrade runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/main/docs/inplace-upgrade.md)
-- [Executed rollout plan](https://github.com/openkubes/ok-baremetal-byoh/blob/main/docs/scaleway-kubeadm-e2e/inplace-upgrade-ha1-rollout.md)
-- [E2E test protocol](https://github.com/openkubes/ok-baremetal-byoh/blob/main/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md)
+- [Executed rollout plan](https://github.com/openkubes/ok-baremetal-byoh/blob/main/docs/scaleway-kubeadm-e2e/inplace-upgrade-ha1-rollout.md) <!-- provider-neutrality: allow (historical E2E lab evidence) -->
+- [E2E test protocol](https://github.com/openkubes/ok-baremetal-byoh/blob/main/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md) <!-- provider-neutrality: allow (historical E2E lab evidence) -->
 - [BYOH Advanced Guide](/docs/byoh/advanced-guide/)
 - [The Contract Is the Guardrail](/the-contract-is-the-guardrail-blog-post/)
 - [The Sovereign Kubernetes Stack](/architecture/series/sovereign-kubernetes-stack/)
