@@ -149,3 +149,16 @@ clock reads. The evidence checker must reject a self-issued verifier witness.
 These tests supplement live evidence; they do not replace later Phase 7 Kyverno
 admission tests or the Phase 6 interactive permission dialogue. Model prose is
 not an authorization or verification receipt.
+
+## Current status and replica reports
+
+The selected Ministral integration returns the actual tool `final_report` as
+one JSON string field. `deployment_desired_replicas` comes from the actual
+validated Deployment spec; PDB required-healthy is a separate capacity field.
+The model must not derive a replica denominator from it. Preserved healthy Pods
+and replacement Pods come from the independent old/new UID comparison.
+MCP denials keep their error flag and supply the actual persisted terminal status.
+Use `make verify-final-report SESSION=<uuid> TOOL=execute_repair
+FINAL_PROFILE=json-report-v1` in addition to the existing repair evidence check;
+healthy-only checks use `TOOL=inspect_repair`. The same arguments work with
+`make test-report-mutation`. See [the measured follow-up](MINISTRAL-REPORTING-FIX.md).

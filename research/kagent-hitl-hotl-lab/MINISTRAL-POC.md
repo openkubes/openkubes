@@ -1,5 +1,8 @@
 # Local HITL/HOTL PoC with Ministral 3 8B
 
+Historical first live cohort. The [reporting follow-up](MINISTRAL-REPORTING-FIX.md)
+retains these failures and records the corrected status read and factual reports.
+
 2026-12-01. Daniel selected Ministral 3 8B for further local PoC work after the
 [observed-results comparison](MODEL-EVALUATION-OBSERVED-RESULTS.md). This is an
 explicit operator selection for the disposable lab. Historical model evaluations

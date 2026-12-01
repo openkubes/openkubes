@@ -158,3 +158,13 @@ remain outside Git or in the ignored `.runtime`. Never publish live logs.
 `make clean` removes only the owned cluster and preserves private evidence and
 the shared local model. Keep the lab running at Checkpoint 2 for Daniel's review;
 do not start a periodic repair loop until he approves continuing.
+
+## Current final-report profile
+
+The selected Ministral integration calls `get_proposal` once after either native
+decision before its final answer. The final JSON has exactly one `final_report`
+string containing the tool's report; only a complete JSON fence may wrap it.
+Use `make verify-final-report SESSION=<uuid> TOOL=get_proposal
+FINAL_PROFILE=json-report-v1` after the independent state/session checks.
+`test-report-mutation` with the same arguments deliberately corrupts copies,
+never the original session. See [the measured follow-up](MINISTRAL-REPORTING-FIX.md).

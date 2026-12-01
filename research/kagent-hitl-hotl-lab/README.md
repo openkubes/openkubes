@@ -183,3 +183,9 @@ separate Results counter: verified status now requires an actual recorded,
 operation-bound independent tool readback. All 240 stored cases were regraded;
 Qwen3 14B Results falls from 27 to 26, with all complete-pass counts unchanged.
 The original v1 assessments remain available as references.
+
+The [Ministral reporting follow-up](MINISTRAL-REPORTING-FIX.md) fixes the final
+native status read and separates Deployment desired replicas from PDB capacity.
+The current native profile returns a single JSON `final_report` string, checked
+against the exact actual tool report. Current HITL and HOTL re-tests passed;
+earlier delivery failures and original benchmarks remain retained references.

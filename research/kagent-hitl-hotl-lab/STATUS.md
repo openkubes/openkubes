@@ -646,3 +646,32 @@ mutants and the restored cleanup tests plus their guard mutant. The cleanup test
 copy now includes its new source dependency and checks actual denial reasons;
 startup errors cannot count as negative-test success. No enforcement was relaxed.
 The local lab/dashboard remain available with HOTL stopped. No Jira/provider edits.
+
+## Ministral status/replica correction — 2026-12-01
+
+The [complete reporting follow-up](MINISTRAL-REPORTING-FIX.md) records the source
+cohorts, failed intermediate delivery trials and final actual native tests.
+HITL now requires a final `get_proposal` for both decisions; current two fresh
+rejections and the fresh 1→2 approval pass with exactly one read each. Replay
+still fails without another authorized intent or desired-state change.
+
+HOTL now exposes the persisted error status without clearing the MCP error flag.
+Reports distinguish actual Deployment desired replicas, Pod readiness and PDB
+required-healthy; preserved/replacement counts come from independent UID sets.
+PASS: denied before a fresh grant; real scheduled VERIFIED repair (desired 2,
+Ready 2/2, PDB 1, one preserved peer, one replacement); healthy read-only tick;
+and the next DENIED attempt after revocation (desired 2, Ready 1/2, PDB 1).
+All decoded final reports exactly match their real tool source. Each current
+trace passed six deliberate report/envelope corruptions and restored pass.
+
+The actual grant remained 600 seconds / max two uses / min interval 60 seconds,
+used once, then revoked before its remaining unexpired use. RBAC is unchanged
+by grant/revoke. Final state is stopped/suspended, no active repair Job, with
+the deliberate revoked-fault control visible. No automatic renewal is installed.
+
+PASS: 73 Go tests, all 20 executor/repair semantic mutants, cleanup safety plus
+its guard mutant, lint/build, network controls, 25 admission dry-runs and actual
+684 policy/CRD + 743 repair + 333 HITL API rights checks. Authority predicates,
+RBAC/admission policy and original evidence guards were not weakened. Previous
+raw/derived evaluations and sealed live-PoC evidence remain reference artifacts.
+No Jira or private-provider change.
