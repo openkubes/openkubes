@@ -31,9 +31,9 @@ A management cluster runs the controllers and stores the desired state. A worklo
 | Infrastructure Machine | Provider-specific infrastructure representation |
 | Bootstrap configuration | Supplies node initialization or join configuration |
 
-[![Management cluster, CAPI controllers, infrastructure and bootstrap providers, and workload cluster](/bring-your-own-host-keep-your-own-host-capi.svg)](/bring-your-own-host-keep-your-own-host-capi.svg)
+[![Management cluster, CAPI controllers, infrastructure and bootstrap providers, and workload cluster](bring-your-own-host-keep-your-own-host-capi.svg)](bring-your-own-host-keep-your-own-host-capi.svg)
 
-[Open diagram in full size](/bring-your-own-host-keep-your-own-host-capi.svg)
+[Open diagram in full size](bring-your-own-host-keep-your-own-host-capi.svg)
 
 
 Providers include CAPD for Docker-based development, CAPA for AWS, CAPZ for Azure, CAPV for vSphere, CAPK for KubeVirt, and CAPM3 for Metal3. BYOH connects existing Linux hosts. See our [CAPD tutorial](/tutorials/capd-local-dev-environment/) and [Kubernetes Anywhere](/openkubes-blog-post/) for related introductions.
@@ -44,9 +44,9 @@ Traditional CAPI rollouts may replace outdated Machines with new ones. This is u
 
 A new Machine does not magically create a new physical server. Even with spare hosts, replacement may trigger reset and reprovisioning rather than an update of the existing Kubernetes installation.
 
-[![Machine replacement changes the Machine UID; in-place update preserves the original Machine UID](/bring-your-own-host-keep-your-own-host-replacement.svg)](/bring-your-own-host-keep-your-own-host-replacement.svg)
+[![Machine replacement changes the Machine UID; in-place update preserves the original Machine UID](bring-your-own-host-keep-your-own-host-replacement.svg)](bring-your-own-host-keep-your-own-host-replacement.svg)
 
-[Open diagram in full size](/bring-your-own-host-keep-your-own-host-replacement.svg)
+[Open diagram in full size](bring-your-own-host-keep-your-own-host-replacement.svg)
 
 
 The question is not whether immutable infrastructure is good or bad. It is whether replacement is appropriate and authorized for the environment.
@@ -118,9 +118,9 @@ The [No-Replacement Guard](https://github.com/openkubes/ok-baremetal-byoh/tree/m
 
 It rejects unauthorized Machine creation and deletion, relevant identity-changing transitions and unauthorized controller intent changes. It also checks relevant BYOH transitions. A version upgrade is not permission to scale or replace a protected Machine.
 
-[![Independent Kubernetes API admission boundary rejecting replacement while allowing authorized transitions](/bring-your-own-host-keep-your-own-host-guard.svg)](/bring-your-own-host-keep-your-own-host-guard.svg)
+[![Independent Kubernetes API admission boundary rejecting replacement while allowing authorized transitions](bring-your-own-host-keep-your-own-host-guard.svg)](bring-your-own-host-keep-your-own-host-guard.svg)
 
-[Open diagram in full size](/bring-your-own-host-keep-your-own-host-guard.svg)
+[Open diagram in full size](bring-your-own-host-keep-your-own-host-guard.svg)
 
 
 The guard is not a universal host security mechanism. Privileged administrative bypass, direct host access and external infrastructure control planes require separate protections.
@@ -143,9 +143,9 @@ The [Host Upgrade Executor](https://github.com/openkubes/ok-baremetal-byoh/tree/
 
 It verifies prerequisites and repository key material, downloads pinned packages and checks SHA-256 values, upgrades kubeadm, runs the appropriate kubeadm upgrade operation, updates kubelet and kubectl, and verifies the host and Node. The first control plane uses kubeadm upgrade apply; subsequent control planes and workers use kubeadm upgrade node. The executor does not invoke kubeadm reset during the upgrade.
 
-[![Native hooks, OpenKubes grant and approval gates, runtime extension, ByoHost request, host executor and verification](/bring-your-own-host-keep-your-own-host-execution.svg)](/bring-your-own-host-keep-your-own-host-execution.svg)
+[![Native hooks, OpenKubes grant and approval gates, runtime extension, ByoHost request, host executor and verification](bring-your-own-host-keep-your-own-host-execution.svg)](bring-your-own-host-keep-your-own-host-execution.svg)
 
-[Open diagram in full size](/bring-your-own-host-keep-your-own-host-execution.svg)
+[Open diagram in full size](bring-your-own-host-keep-your-own-host-execution.svg)
 
 
 ### Controlled forward recovery
@@ -176,9 +176,9 @@ The [public E2E protocol](https://github.com/openkubes/ok-baremetal-byoh/blob/ma
 
 During the worker rollout, an extension defect caused CanUpdateMachineSet to decline the transition. CAPI attempted to replace an existing worker Machine. From 17:08:51 UTC to 18:02:26 UTC, the guard rejected the recorded DELETE attempts.
 
-[![Observed 54-minute replacement-denial window and final identity preservation results](/bring-your-own-host-keep-your-own-host-evidence.svg)](/bring-your-own-host-keep-your-own-host-evidence.svg)
+[![Observed 54-minute replacement-denial window and final identity preservation results](bring-your-own-host-keep-your-own-host-evidence.svg)](bring-your-own-host-keep-your-own-host-evidence.svg)
 
-[Open diagram in full size](/bring-your-own-host-keep-your-own-host-evidence.svg)
+[Open diagram in full size](bring-your-own-host-keep-your-own-host-evidence.svg)
 
 
 The independent safety boundary held even though the extension made an incorrect eligibility decision. We corrected the extension, addressed a guard defect affecting legitimate MachineSet-related metadata changes, and completed the authorized operation.
@@ -197,9 +197,9 @@ The experiment recorded independently rebuilt artifacts compared byte for byte w
 
 ## 10. Beyond upgrades: a sovereign host lifecycle
 
-[![Registration, provisioning, operation, authorized upgrade, separate reset and cleanup, and host reuse](/bring-your-own-host-keep-your-own-host-lifecycle.svg)](/bring-your-own-host-keep-your-own-host-lifecycle.svg)
+[![Registration, provisioning, operation, authorized upgrade, separate reset and cleanup, and host reuse](bring-your-own-host-keep-your-own-host-lifecycle.svg)](bring-your-own-host-keep-your-own-host-lifecycle.svg)
 
-[Open diagram in full size](/bring-your-own-host-keep-your-own-host-lifecycle.svg)
+[Open diagram in full size](bring-your-own-host-keep-your-own-host-lifecycle.svg)
 
 
 Our broader engineering covers container runtime upgrades, native BYOH reset, network and runtime cleanup, host reuse, reprovisioning, decommissioning and reproducible artifact delivery. Each operation has its own qualification scope.
