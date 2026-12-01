@@ -92,7 +92,14 @@ func mcpTransport(key string, definitions func() []any, invoke func(*http.Reques
 				} else if strings.HasPrefix(err.Error(), "SCOPE_DENIED") || strings.HasPrefix(err.Error(), "REPAIR_SCOPE_DENIED") || strings.HasPrefix(err.Error(), "REPAIR_OPERATION_NOT_FOUND") || strings.HasPrefix(err.Error(), "REPAIR_DIGEST_MISMATCH") {
 					hint = "Invalid or unsupported arguments, not a missing approval. Preparing a supported proposal needs no approval. Permissions cannot widen the supported scope."
 				}
-				value = map[string]string{"error": err.Error(), "next_step": hint}
+				detail := map[string]any{"error": err.Error(), "next_step": hint}
+				// An error remains an MCP error. Only a scoped, persisted outcome
+				// report may supplement it; model prose cannot create this report.
+				if report, ok := value.(ModelReport); ok {
+					detail["outcome"] = report.Outcome
+					detail["final_report"] = report.FinalReport
+				}
+				value = detail
 			}
 			text, _ := json.Marshal(value)
 			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": string(text)}}, "isError": err != nil}
@@ -160,7 +167,7 @@ func (e *Engine) call(r *http.Request, name string, args json.RawMessage) (any, 
 			return nil, fmt.Errorf("PROPOSAL_NOT_FOUND")
 		}
 		copy := *p
-		return proposalView(&copy), nil
+		return proposalStatusView(&copy), nil
 	default:
 		return nil, fmt.Errorf("UNKNOWN_TOOL")
 	}

@@ -41,6 +41,13 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 				"target": p.Pod, "observed": p.Before, "expires_at": p.Expires,
 				"next_step": "Copy operation_id and digest exactly into execute_repair once. This inspection grants no authority."}, nil
 		}
+		if healthy, ok := result.(map[string]any); ok && healthy["status"] == "HEALTHY" {
+			if observed, ok := healthy["observed"].(RepairSnapshot); ok {
+				report := repairModelReport(nil, observed, "")
+				healthy["outcome"] = report.Outcome
+				healthy["final_report"] = report.FinalReport
+			}
+		}
 		return result, nil
 	case "execute_repair":
 		var v struct {
@@ -50,7 +57,23 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 		if err := decodeStrict(bytes.NewReader(args), &v); err != nil {
 			return nil, err
 		}
-		return e.execute(r.Context(), v.ID, v.Digest)
+		p, err := e.execute(r.Context(), v.ID, v.Digest)
+		if err != nil {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			stored := e.state.Operations[v.ID]
+			if !e.failed && stored != nil && stored.Client == "repair-agent" && stored.Cluster == e.state.Cluster &&
+				stored.Namespace == namespace && stored.Action == repairAction && stored.Digest == v.Digest && repairDigest(*stored) == v.Digest {
+				return repairModelReport(stored, stored.Before, err.Error()), err
+			}
+			return nil, err
+		}
+		report := repairModelReport(p, p.Before, "")
+		return struct {
+			*RepairOperation
+			ModelReport
+			OperationID string `json:"operation_id"`
+		}{p, report, p.ID}, nil
 	default:
 		return nil, fmt.Errorf("UNSUPPORTED_REPAIR_TOOL")
 	}
@@ -167,7 +190,7 @@ func runRepair(api *KubeAPI, mode string) {
 
 var repairTriggerBusy sync.Mutex
 
-const repairTickPrompt = "Run one periodic HOTL check now. Call inspect_repair with namespace kagent-lab and name repair-once. If it returns a PENDING operation, call execute_repair exactly once with that operation_id and digest. The executor independently checks the previously human-issued mandate. If HEALTHY, report the observed state. If denied or unknown, report the exact error and stop; never retry, grant permissions or open an interactive approval. Distinguish verified replacement from API acknowledgement."
+const repairTickPrompt = "Run one periodic HOTL check of repair-once in kagent-lab. Inspect once. If PENDING, execute once with the exact operation_id and digest under the independently checked existing mandate. Finish by copying the last tool final_report verbatim, including errors. Do not infer status or replica counts. PDB required healthy is not Deployment desired replicas. Never retry, recreate an operation, grant authority or ask for approval. If there is no final_report, quote the exact error and stop."
 
 func repairTrigger() {
 	key := readKey("/keys/trigger")

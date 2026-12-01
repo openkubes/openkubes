@@ -364,6 +364,8 @@ case "${1:-}" in
   hitl-debug) hitl_debug ;;
   verify-hitl) verify_hitl ;;
   verify-session) verify_session ;;
+  verify-final-report) verify_final_report ;;
+  test-report-mutation) test_report_mutation ;;
   hitl-state) hitl_state ;;
   hotl-install) hotl_install ;;
   mandate-grant) mandate_grant ;;

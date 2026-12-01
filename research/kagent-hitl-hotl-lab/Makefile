@@ -7,6 +7,7 @@ export CHOICE
 export MODELS REPEATS SEED TEMPERATURE PREDICT TIMEOUT_SECONDS RESUME_DIR OUTPUT_PROFILE
 export INPUT_RUN
 export GRADING_VERSION
+export TOOL
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -113,6 +114,12 @@ verify-hitl: ## Measure named, namespace and cluster-scope rights of HITL identi
 
 verify-session: ## Check SESSION and exact PROPOSAL/REASON for a completed rejection without retry
 	@bash scripts/lab.sh verify-session
+
+verify-final-report: ## Require the completed native answer to copy its actual final tool report exactly
+	@bash scripts/lab.sh verify-final-report
+
+test-report-mutation: ## Corrupt a private captured final/source; require semantic rejection and restored pass
+	@bash scripts/lab.sh test-report-mutation
 
 hitl-state: ## Read rollout, replica readiness and backend of the actual demo workloads
 	@bash scripts/lab.sh hitl-state
@@ -267,3 +274,4 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: model-eval model-eval-list model-eval-report test-model-eval test-model-eval-mutation
 .PHONY: model-eval-pull
 .PHONY: model-eval-regrade
+.PHONY: verify-final-report test-report-mutation

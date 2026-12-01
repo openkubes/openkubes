@@ -61,16 +61,17 @@ type RepairPod struct {
 	Phase    string `json:"phase"`
 }
 type RepairSnapshot struct {
-	At             time.Time   `json:"at"`
-	DeploymentUID  string      `json:"deployment_uid"`
-	Generation     int64       `json:"generation"`
-	SpecDigest     string      `json:"spec_digest"`
-	TemplateDigest string      `json:"template_digest"`
-	PDBUID         string      `json:"pdb_uid"`
-	PDBDigest      string      `json:"pdb_digest"`
-	CurrentHealthy int         `json:"current_healthy"`
-	DesiredHealthy int         `json:"desired_healthy"`
-	Pods           []RepairPod `json:"pods"`
+	At                 time.Time   `json:"at"`
+	DeploymentUID      string      `json:"deployment_uid"`
+	Generation         int64       `json:"generation"`
+	SpecDigest         string      `json:"spec_digest"`
+	TemplateDigest     string      `json:"template_digest"`
+	PDBUID             string      `json:"pdb_uid"`
+	PDBDigest          string      `json:"pdb_digest"`
+	DeploymentReplicas int         `json:"deployment_desired_replicas,omitempty"`
+	CurrentHealthy     int         `json:"current_healthy"`
+	DesiredHealthy     int         `json:"desired_healthy"`
+	Pods               []RepairPod `json:"pods"`
 }
 type RepairAPI interface {
 	Observe(context.Context) (RepairSnapshot, error)
@@ -150,7 +151,7 @@ func (k *RepairKube) Observe(ctx context.Context) (RepairSnapshot, error) {
 		digest(d.Spec["selector"]) != digest(map[string]any{"matchLabels": map[string]string{"app": repairName}}) || !safeRepairSpec(mapped(template["spec"]), k.image) {
 		return s, fmt.Errorf("UNSAFE_REPAIR_BASELINE")
 	}
-	s = RepairSnapshot{At: time.Now().UTC(), DeploymentUID: d.Metadata.UID, Generation: d.Metadata.Generation, SpecDigest: digest(d.Spec), TemplateDigest: digest(template)}
+	s = RepairSnapshot{At: time.Now().UTC(), DeploymentUID: d.Metadata.UID, Generation: d.Metadata.Generation, SpecDigest: digest(d.Spec), TemplateDigest: digest(template), DeploymentReplicas: int(d.Spec["replicas"].(float64))}
 	raw, err = k.request(ctx, "GET", "/apis/autoscaling/v2/namespaces/"+namespace+"/horizontalpodautoscalers", nil)
 	if err != nil {
 		return s, err

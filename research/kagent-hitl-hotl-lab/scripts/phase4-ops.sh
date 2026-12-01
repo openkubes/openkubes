@@ -245,3 +245,19 @@ verify_evidence() {
     -f "$LAB_DIR/scripts/verify-evidence.jq" > "$EVIDENCE_DIR/verified-$PROPOSAL.json" || die 'Independent evidence correlation FAILED'
   cat "$EVIDENCE_DIR/verified-$PROPOSAL.json"
 }
+
+verify_final_report() {
+  case "${TOOL:-}" in get_proposal|execute_repair|inspect_repair) ;; *) die 'Set TOOL to the actual final report source' ;; esac
+  capture_session
+  jq -e --arg tool "$TOOL" --slurpfile tasks "$EVIDENCE_DIR/tasks-$SESSION.json" \
+    -f "$LAB_DIR/scripts/verify-final-report.jq" "$EVIDENCE_DIR/session-$SESSION.json" \
+    > "$EVIDENCE_DIR/final-report-$SESSION.json" || die 'Final answer is not grounded in its actual tool report'
+  cat "$EVIDENCE_DIR/final-report-$SESSION.json"
+}
+
+test_report_mutation() {
+  evidence_dir
+  [[ "${SESSION:-}" =~ ^[a-f0-9-]{36}$ ]] || die 'Set a captured SESSION'
+  case "${TOOL:-}" in get_proposal|execute_repair|inspect_repair) ;; *) die 'Set TOOL to the actual final report source' ;; esac
+  bash "$LAB_DIR/tests/report-mutations.sh" "$EVIDENCE_DIR" "$SESSION" "$TOOL" "$LAB_DIR/scripts/verify-final-report.jq"
+}
