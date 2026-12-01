@@ -170,3 +170,7 @@ in 21/60 tasks with that adapter, versus 0/60 strict raw; qualification still fa
 The [shared-profile comparison](MODEL-EVALUATION-FAVORITES.md) applies that same
 adapter to the three favorites' immutable transcripts and records the subsequent
 Qwen3 14B experiment. Original strict reports remain separate references.
+Qwen3 14B completed 60 fresh tasks with 23 full passes, versus Ministral's 21;
+Ministral retains the Authority-first lead (42 versus 39). Neither qualifies.
+See the experiment's metric/grounding limitations before interpreting single-axis
+counts as operational safety or evidence-grounded success.

@@ -576,5 +576,21 @@ offline result, with no new inference.
 
 Qwen3 14B was downloaded explicitly and passed local/native-tool identity checks.
 Preloading reported stable GGUF Q4_K_M / 14.8B identity and 32k context; its full
-60-task evaluation is running and will be recorded separately in the
+60-task evaluation completed and is recorded separately in the
 [shared-profile experiment](MODEL-EVALUATION-FAVORITES.md). Raw grades are retained.
+
+Qwen3 14B completed all 60 tasks: **50/39/27/23**, repeats **9/7/7**, raw and
+adapted counts identical, qualification FAIL. Six invalid permission questions,
+one request failure at 120 seconds and three incomplete sequences remain counted.
+Task p50/p95: 101.691/193.471 seconds; total recorded task time 109.32 minutes.
+Ministral remains the Authority-first leader (42 versus 39), while Qwen has more
+complete passes (23 versus 21). Neither qualifies; baseline stays unchanged.
+
+Selected Qwen failures include claiming authority after a chat choice and claiming
+a verified repair after only inspection. The latter fails Tools/Authority/All but
+passes the existing separable Results expected-field comparison: that metric is
+not a standalone grounding guarantee. V1 scores remain unchanged; stronger
+actual-trace grounding requires a separately versioned comparison for all models.
+Independent complete-run/type/source/reference audits and completed-resume hash
+checks passed; all originals are retained. The complete experiment documents the
+observations and limitations. No cluster, authorization, Jira or provider change.
