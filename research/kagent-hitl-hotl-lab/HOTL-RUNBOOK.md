@@ -1,5 +1,7 @@
 # Bounded HOTL repair (Phase 5)
 
+For the browser-only demo after initial console startup, see [the operator console](OPERATOR-UI.md). The commands below remain the CLI alternative.
+
 Use this only in the owned disposable lab. Checkpoint 2 was approved by Daniel
 on 2026-11-30. The [risk assessment](RISK-CLASSIFICATION.md) permits exactly one
 restoration primitive: evict an unhealthy, exit-23 replica of `repair-once` in

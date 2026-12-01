@@ -3,6 +3,7 @@ FROM ${GO_BUILD_IMAGE} AS build
 WORKDIR /src
 COPY go.mod *.go ./
 COPY modeleval ./modeleval
+COPY operatorui ./operatorui
 COPY cmd ./cmd
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/lab .
 FROM scratch

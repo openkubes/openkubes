@@ -337,6 +337,7 @@ source "$LAB_DIR/scripts/phase5.sh"
 source "$LAB_DIR/scripts/phase6.sh"
 source "$LAB_DIR/scripts/phase7.sh"
 source "$LAB_DIR/scripts/model-eval.sh"
+source "$LAB_DIR/scripts/operator-ui.sh"
 case "${1:-}" in
   configure)
     [[ ! -e "$LAB_DIR/.env" ]] || die '.env already exists; edit it explicitly'
@@ -430,7 +431,10 @@ case "${1:-}" in
     kubectl_read logs deployment/kagent-postgresql -n kagent --tail=100 > "$EVIDENCE_DIR/postgresql.log"
     printf 'Private evidence directory: %s\n' "$EVIDENCE_DIR"
     ;;
-  dashboard) assert_context; exec kubectl --kubeconfig "$KUBECONFIG" --context "$CONTEXT" -n kagent port-forward --address 127.0.0.1 service/kagent-ui "$UI_PORT:8080" ;;
+  dashboard) operator_ui ;;
+  operator-ui-build) operator_ui_build ;;
+  operator-ui-action) operator_ui_action ;;
+  test-operator-ui-mutation) operator_ui_mutations ;;
   clean)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
     trap 'rmdir "$RUNTIME/lifecycle.lock"' EXIT

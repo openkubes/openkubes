@@ -3,14 +3,15 @@
 An isolated research PoC. The bootstrap installs **read-only kagent**; a separate
 `make hitl-install` enables two narrowly bounded critical-change examples.
 See [STATUS.md](STATUS.md) for what actually ran.
-The measured run finished with Phase 9 teardown on 2026-11-30: the lab cluster
-and its UI port-forward are gone. Private exported evidence is retained. The
-commands below rebuild the disposable environment for a new demonstration;
-they do not describe a currently running service.
+The November 30 run ended with Phase 9 teardown; that evidence remains historical.
+The December 1 continuation rebuilt the local lab with Ministral 3 8B. The new
+[operator console](OPERATOR-UI.md) embeds the native kagent UI alongside independent
+approval, rejection and bounded mandate controls. Once connected, these demos
+need no terminal.
 The proposed write boundary is in [AUTHORIZATION-DESIGN.md](AUTHORIZATION-DESIGN.md);
 Daniel approved continuing on 2026-11-30, subject to the action-level
 [risk assessment](RISK-CLASSIFICATION.md). Follow the [HITL runbook](HITL-RUNBOOK.md)
-for independent one-time CLI authority plus the native UI gate. Daniel approved
+for the CLI alternative to independent operator controls plus the native UI gate. Daniel approved
 Checkpoint 2 on 2026-11-30. The [HOTL runbook](HOTL-RUNBOOK.md) describes the
 separate repair tier, periodic checks and revocable bounded mandates. Historical read-only
 evidence does not establish current write-path properties.
@@ -48,7 +49,7 @@ make preflight
 make model-pull            # explicit, only if the selected Ollama model is absent
 make up
 make verify
-make dashboard             # http://localhost:8086; foreground, Ctrl-C to stop
+make dashboard             # http://127.0.0.1:8086; private one-time pairing link
 # Use the native UI for the first diagnosis, then an optional A2A smoke test:
 make invoke-inspector
 ```

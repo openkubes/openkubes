@@ -1,5 +1,7 @@
 # Phase 4: critical changes through independent one-time authority
 
+For the browser-only demo after initial console startup, see [the operator console](OPERATOR-UI.md). The commands below remain the CLI alternative.
+
 This is a disposable lab, not a production authorization service. See the
 [action risk assessment](RISK-CLASSIFICATION.md) before selecting an action.
 Ingress is one example; replica changes provide a second availability example.
@@ -17,7 +19,7 @@ No host Go installation is needed. The official Go 1.27.3 builder and Cilium
 ```sh
 make up                    # owned kind cluster; read-only agents and tools
 make hitl-install          # build/test; network proof; narrow executor and verifier
-make dashboard             # keep running; native UI at http://localhost:8086
+make dashboard             # keep running; paired console at http://127.0.0.1:8086
 ```
 
 The CNI must enforce NetworkPolicy. `make up` disables kind's default CNI and

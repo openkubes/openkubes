@@ -7,7 +7,7 @@ export CHOICE
 export MODELS REPEATS SEED TEMPERATURE PREDICT TIMEOUT_SECONDS RESUME_DIR OUTPUT_PROFILE
 export INPUT_RUN
 export GRADING_VERSION
-export TOOL FINAL_PROFILE
+export TOOL FINAL_PROFILE UI_REQUEST_ID
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -230,7 +230,7 @@ diff: ## Show read-only differences for the lab manifests
 debug: ## Capture private diagnostic output outside the repository
 	@bash scripts/lab.sh debug
 
-dashboard: ## Forward the native kagent UI to loopback only (Ctrl-C to stop)
+dashboard: ## Serve the paired local operator console with isolated native kagent UI
 	@bash scripts/lab.sh dashboard
 
 clean: ## Remove only the owned disposable cluster; preserve evidence and models
@@ -275,3 +275,16 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: model-eval-pull
 .PHONY: model-eval-regrade
 .PHONY: verify-final-report test-report-mutation
+
+operator-ui-build: ## Build the host-only operator console with the pinned Go builder
+	@bash scripts/lab.sh operator-ui-build
+
+operator-ui-action: ## Internal fixed JSON-file operator action; never accepts shell text
+	@bash scripts/lab.sh operator-ui-action
+
+.PHONY: operator-ui-build operator-ui-action
+
+test-operator-ui-mutation: ## Require red/green evidence for host operator auth, isolation and scope guards
+	@bash scripts/lab.sh test-operator-ui-mutation
+
+.PHONY: test-operator-ui-mutation

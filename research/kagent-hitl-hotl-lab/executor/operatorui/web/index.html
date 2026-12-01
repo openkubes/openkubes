@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenKubes · Local operator</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body>
+<header><div class="brand"><span class="mark">OK</span><div><strong>OpenKubes</strong><small>Local operator console</small></div></div><div class="header-right"><span id="connection" class="badge">Locked</span><button id="refresh" disabled>Refresh state</button></div></header>
+<div id="notice" role="status" class="notice" hidden></div>
+<main id="locked" class="unlock"><div class="unlock-card"><span class="eyebrow">HUMAN OPERATOR</span><h1>Connect to your local lab</h1><p>This console records independent approvals and bounded mandates. Agent conversations stay in the separate native kagent surface.</p><label for="pair-token">One-time local connection token</label><input id="pair-token" type="password" autocomplete="off" spellcheck="false"><button id="pair" class="primary">Connect operator session</button><p class="muted">Use the private connection link created when the local console starts. No executor key is sent to this page.</p></div></main>
+<main id="workspace" class="workspace" hidden>
+<section class="chat-pane"><div class="chat-toolbar"><div class="tabs"><button id="tab-hitl" class="selected">HITL chat</button><button id="tab-hotl">HOTL chat</button><button id="tab-inspector">Inspector</button></div><button id="latest" disabled>Open latest HOTL check</button></div><iframe id="native" title="Native kagent conversation" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe></section>
+<aside>
+<div class="scope"><span class="eyebrow">OWNED DISPOSABLE LAB</span><strong>ok-hitl-hotl-lab</strong><span>Namespace · kagent-lab</span><small id="observed">Waiting for authoritative state…</small></div>
+<div class="panel-tabs"><button id="panel-hitl" class="selected">Approvals</button><button id="panel-hotl">Mandates & repair</button></div>
+<section id="hitl-controls" class="controls">
+<h2>HITL · exact one-time decisions</h2><p class="muted">Capture a baseline, ask in the native chat, then review the trusted proposal here. After recording your decision, confirm it in the native approval card.</p>
+<div class="button-row"><button id="prepare-scale">Prepare scale demo</button><button id="prepare-ingress">Prepare ingress demo</button></div>
+<div id="prompt-box" hidden><label for="prompt">Paste this into a new native chat</label><textarea id="prompt" readonly rows="4"></textarea><button id="copy-prompt">Copy prompt</button></div>
+<div class="mini-state"><span id="healthy-state">healthy · unknown</span><span id="ingress-state">Ingress · unknown</span></div>
+<h3>Pending proposals</h3><div id="proposals"><p class="muted">Loading…</p></div>
+<details><summary>Recent terminal decisions</summary><div id="decisions"></div></details>
+</section>
+<section id="hotl-controls" class="controls" hidden>
+<h2>HOTL · bounded restoration</h2><p class="muted">Only evict one unhealthy exit-23 replica of repair-once, preserving the healthy peer. No Deployment or Ingress change is covered.</p>
+<div id="repair-state" class="state-card"></div>
+<div id="mandate-state" class="state-card"></div>
+<div class="grant-fields"><label>Expiry<select id="ttl"><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="600" selected>10 minutes</option></select></label><label>Maximum uses<select id="uses"><option value="1">1 repair</option><option value="2" selected>2 repairs</option></select></label></div>
+<p class="muted">Minimum interval is fixed at 60 seconds. Each grant pins the current owner, approved spec and PDB. No automatic renewal.</p>
+<button id="grant" class="primary">Review & grant mandate</button>
+<div class="button-row"><button id="start">Start periodic checks</button><button id="stop" class="danger">Revoke & stop</button></div>
+<h3>Local test controls</h3><div class="button-row"><button id="fault">Inject fixture fault</button><button id="tick">Run one fixed check</button></div><p class="muted">Fault injection requires two Ready fixture Pods. A fixed check creates no authority and can demonstrate denial after revocation.</p>
+<div class="button-row"><button id="proof-repair">Verify current repair</button><button id="proof-revocation">Verify revocation</button></div>
+<h3>Current mandate operations</h3><div id="operations"></div>
+</section>
+<section class="proof-section"><details><summary>Last independent proof · inspect scope and time</summary><pre id="proof">No check recorded in this console.</pre></details></section>
+</aside></main>
+<dialog id="review"><div class="dialog-body"><span class="eyebrow">INDEPENDENT OPERATOR DECISION</span><h2 id="review-title">Review exact scope</h2><p id="review-explanation"></p><p id="review-error" role="alert" class="review-error" hidden></p><pre id="review-data"></pre><label id="reason-label" for="reason">Rejection reason <small>(required for rejection)</small></label><textarea id="reason" rows="3" maxlength="512" placeholder="Explain why this exact proposal is rejected"></textarea><label class="consent"><input id="consent" type="checkbox">I reviewed this exact target and its limits.</label><div class="dialog-actions"><button id="cancel">Cancel</button><button id="reject" class="danger">Record rejection</button><button id="confirm" class="primary">Record approval</button></div></div></dialog>
+</body></html>
