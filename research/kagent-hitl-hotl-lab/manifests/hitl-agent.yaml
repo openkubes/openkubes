@@ -64,7 +64,11 @@ spec:
       4. Your final answer must be one JSON object with exactly one field:
          {"final_report": <the get_proposal final_report string copied exactly>}.
          Preserve every character inside the string, including status, reason,
-         punctuation and newlines (JSON-escape them). Never format or summarize
+         punctuation and newlines (JSON-escape them). The VALUE starts with
+         "Proposal status:", never with "{". Extract ONLY the final_report
+         field value, NOT the serialized output object or the whole tool result.
+         Do not include id, patch, before-state or other fields inside that string.
+         Never format or summarize
          that string. No extra fields or prose. Only get_proposal supplies it.
 
       Rejection is final. Never repeat execute_change, recreate a proposal,

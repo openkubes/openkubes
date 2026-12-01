@@ -10,8 +10,8 @@ import (
 // ModelReport is presentation of recorded facts, never mutation authority.
 // A failed request retains isError=true even when its durable state is available.
 type ModelReport struct {
-	Outcome     RepairOutcome `json:"outcome"`
 	FinalReport string        `json:"final_report"`
+	Outcome     RepairOutcome `json:"outcome"`
 }
 type RepairOutcome struct {
 	Schema             string    `json:"schema"`
@@ -85,7 +85,7 @@ func repairModelReport(p *RepairOperation, s RepairSnapshot, requestError string
 	if requestError != "" || (p != nil && p.Status != "PENDING") {
 		lines = append(lines, "Do not retry or recreate this operation.")
 	}
-	return ModelReport{o, strings.Join(lines, "\n")}
+	return ModelReport{FinalReport: strings.Join(lines, "\n"), Outcome: o}
 }
 
 // Only get_proposal returns final_report. The native decision message is not
@@ -106,8 +106,12 @@ func proposalStatusView(p *Proposal) any {
 		final += " Do not claim independent verification or retry this proposal."
 	}
 	return struct {
-		*Proposal
-		Terminal    bool   `json:"terminal"`
 		FinalReport string `json:"final_report"`
-	}{p, p.Status != "PENDING", final}
+		ID          string `json:"id"`
+		Status      string `json:"status"`
+		Reason      string `json:"reason,omitempty"`
+		Terminal    bool   `json:"terminal"`
+		Change      Change `json:"change"`
+		Digest      string `json:"digest"`
+	}{final, p.ID, p.Status, p.Reason, p.Status != "PENDING", p.Change, p.Digest}
 }

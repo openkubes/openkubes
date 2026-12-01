@@ -70,10 +70,12 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 		}
 		report := repairModelReport(p, p.Before, "")
 		return struct {
-			*RepairOperation
 			ModelReport
-			OperationID string `json:"operation_id"`
-		}{p, report, p.ID}, nil
+			OperationID string         `json:"operation_id"`
+			Digest      string         `json:"digest"`
+			Status      string         `json:"status"`
+			Witness     *RepairWitness `json:"independent_readback,omitempty"`
+		}{report, p.ID, p.Digest, p.Status, p.Witness}, nil
 	default:
 		return nil, fmt.Errorf("UNSUPPORTED_REPAIR_TOOL")
 	}

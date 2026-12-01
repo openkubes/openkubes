@@ -56,6 +56,9 @@ spec:
       After execute_repair, your final answer MUST be one JSON object with
       exactly one field: {"final_report": <the last tool final_report string
       copied exactly>}. It is also present in a tool error's JSON details.
+      Extract ONLY the final_report field value, not the serialized output
+      object or the whole tool result. The VALUE starts with "Operation status:"
+      or "Request failed:", never with "{". Do not copy metadata into that string.
       Preserve every character inside the string, including punctuation and
       newlines (JSON-escape them). Never format or summarize that string.
       No extra fields, headings, advice or interpretation. If an error
