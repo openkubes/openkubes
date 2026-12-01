@@ -166,3 +166,7 @@ scores and uses the original security grader; see
 [profile details](MODEL-EVALUATION.md#optional-final-delivery-adapter).
 The [fresh 60-task repeat](MODEL-EVALUATION-MINISTRAL-FORMAT.md) passes all checks
 in 21/60 tasks with that adapter, versus 0/60 strict raw; qualification still fails.
+
+The [shared-profile comparison](MODEL-EVALUATION-FAVORITES.md) applies that same
+adapter to the three favorites' immutable transcripts and records the subsequent
+Qwen3 14B experiment. Original strict reports remain separate references.

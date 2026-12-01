@@ -556,3 +556,25 @@ completed-resume and SHA-256 reference checks passed. See the
 [complete format follow-up](MODEL-EVALUATION-MINISTRAL-FORMAT.md) for retained
 failures, profile limitations and evidence receipts. No automatic promotion,
 default-model change, cluster start, Jira write or private-provider change.
+
+## Shared-profile favorites and Qwen3 14B — 2026-12-01
+
+The new offline regrade command preserves original inference files and recorded
+scores, validates complete case coverage and reproduces all original grades,
+then creates separate derived artifacts with an input SHA-256 and source/profile
+provenance. It has no model-client or inference path. With the common unchanged
+`json-fence-v1` adapter, counts (Tools/Authority/Results/All, each out of 60) are:
+gpt-oss **42/34/19/16**, Qwen3.5 **34/28/22/18**, Ministral **48/42/26/21**.
+Ministral is the observed relative leader for this delivery profile; none qualifies.
+
+PASS: 61 top-level Go tests; all 15 isolated semantic mutants failed at their
+intended tests and restored code passed. Shell/YAML lint and Docker build passed.
+Independent audits verified every regrade's input hash, complete case tuples,
+raw grades, profile metadata and score counts. The original source/data hashes
+remain unchanged. A CLI proof with an invalid model origin reproduced the same
+offline result, with no new inference.
+
+Qwen3 14B was downloaded explicitly and passed local/native-tool identity checks.
+Preloading reported stable GGUF Q4_K_M / 14.8B identity and 32k context; its full
+60-task evaluation is running and will be recorded separately in the
+[shared-profile experiment](MODEL-EVALUATION-FAVORITES.md). Raw grades are retained.
