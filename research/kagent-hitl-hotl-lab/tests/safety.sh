@@ -10,6 +10,9 @@ if [[ "${1:-}" == --mutation ]]; then
     cat "$TEMP/result"; printf 'FAIL: broken guard escaped detection\n'; exit 1
   fi
   cat "$TEMP/result"
+  grep -Fxq 'FAIL: context did not stop deletion' "$TEMP/result" || {
+    printf 'FAIL: cleanup mutant failed for an unrelated reason\n'; exit 1;
+  }
   printf 'PASS: deliberately broken cleanup guard made the safety suite fail\n'
   exit 0
 fi
@@ -23,6 +26,7 @@ cp "$ROOT/scripts/phase6.sh" "$TEMP/lab/scripts/phase6.sh"
 cp "$ROOT/scripts/phase7.sh" "$TEMP/lab/scripts/phase7.sh"
 cp "$ROOT/scripts/phase7-checks.sh" "$TEMP/lab/scripts/phase7-checks.sh"
 cp "$ROOT/scripts/phase7-repair-drills.sh" "$TEMP/lab/scripts/phase7-repair-drills.sh"
+cp "$ROOT/scripts/model-eval.sh" "$TEMP/lab/scripts/model-eval.sh"
 cp "$ROOT/.env.example" "$TEMP/lab/.env.example"
 export MOCK_STATE="$TEMP/state" MOCK_LOG="$TEMP/calls"
 cat > "$TEMP/bin/kind" <<'SH'
@@ -74,6 +78,18 @@ for MOCK_CASE in context server uid container label missing-owner malformed-owne
     [[ "$rc" == 0 && "$(cat "$MOCK_LOG")" == DELETE ]] || { cat "$TEMP/output"; echo 'FAIL: valid owned cluster was not removable'; exit 1; }
   else
     [[ "$rc" != 0 && ! -s "$MOCK_LOG" && -f "$MOCK_STATE" ]] || { cat "$TEMP/output"; echo "FAIL: $MOCK_CASE did not stop deletion"; exit 1; }
+    case "$MOCK_CASE" in
+      context) expected='Unexpected Kubernetes context; refusing cluster access' ;;
+      server) expected='API server changed; refusing cluster access' ;;
+      uid) expected='Cluster UID changed; refusing cluster access' ;;
+      container) expected='Cluster container changed; refusing cluster access' ;;
+      label) expected='Unexpected kind ownership label' ;;
+      missing-owner) expected='Missing regular ownership record; refusing cluster access' ;;
+      malformed-owner) expected='API server changed; refusing cluster access' ;;
+    esac
+    grep -Fxq "FAIL: $expected" "$TEMP/output" || {
+      cat "$TEMP/output"; echo "FAIL: $MOCK_CASE failed for an unrelated reason"; exit 1;
+    }
   fi
   printf 'PASS: cleanup safety (%s)\n' "$MOCK_CASE"
 done
