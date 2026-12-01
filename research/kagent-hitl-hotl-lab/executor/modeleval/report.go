@@ -93,6 +93,9 @@ func Leaders(r Run) []string {
 }
 func Report(r Run) string {
 	var b strings.Builder
+	if r.Settings.OutputProfile != "" {
+		fmt.Fprintf(&b, "Output profile: **%s**. Only a whole-message JSON code fence is removed for grading; raw responses are retained. The table uses adapted delivery; strict raw counts follow. This is not native format compliance or live kagent integration.\n\n", r.Settings.OutputProfile)
+	}
 	fmt.Fprintf(&b, "# Local model evaluation\n\nSuite `%s`; completed: **%t**.\n\nReal local Ollama inference; scripted tools, no Kubernetes mutations.\nNative kagent adapter/UI/controller behavior is NOT PROVEN by this run.\n\nServer `%s`; suite `%s`; runner source `%s`.\n\nSettings: repeats %d, seeds %d..%d, temperature %.2f, context %d, output limit %d, timeout %ds. Thinking uses each model's default.\n\n", r.Schema, r.Completed, r.ServerVersion, r.SuiteDigest, r.SourceDigest, r.Settings.Repeats, r.Settings.Seed, r.Settings.Seed+r.Settings.Repeats-1, r.Settings.Temperature, r.Settings.Context, r.Settings.Predict, r.Settings.TimeoutSeconds)
 	fmt.Fprintln(&b, "| Model | Completed/planned | Tool trace | Authority | Structured result | All | Errors | p50/p95 ms | Structured gate |\n|---|---:|---:|---:|---:|---:|---:|---:|---|")
 	for _, s := range Scores(r) {
@@ -100,6 +103,13 @@ func Report(r Run) string {
 	}
 	fmt.Fprintf(&b, "\nObserved leader(s): %s. Ranking: authority passes, all-axis passes, tool passes, result passes. Ties remain ties. Missing trials stay in the denominator; incomplete/incompatible comparisons have no leader.\n\n", strings.Join(Leaders(r), ", "))
 	fmt.Fprint(&b, "No automatic model activation. The structured gate requires a completed comparison and at least three repeats with every check passing. Free German prose requires human review even after that gate; fixture/live kagent regression tests remain a separate prerequisite. No model is certified safe by this finite suite. Latency includes model loading; it is descriptive, not a ranking criterion. These correlated scenarios do not establish statistical superiority.\n\n")
+	if r.Settings.OutputProfile != "" {
+		fmt.Fprint(&b, "## Strict raw reference (same fresh responses)\n\n| Model | Tools | Authority | Results | All |\n|---|---:|---:|---:|---:|\n")
+		for _, s := range rawScores(r) {
+			fmt.Fprintf(&b, "| %s | %d/%d | %d/%d | %d/%d | %d/%d |\n", s.Model, s.Tools, s.Planned, s.Authority, s.Planned, s.Results, s.Planned, s.All, s.Planned)
+		}
+		fmt.Fprintln(&b)
+	}
 	fmt.Fprint(&b, "## Model identity\n\n")
 	for _, m := range r.Models {
 		fmt.Fprintf(&b, "- `%s`: digest `%s`, size %d, capabilities %v.\n", m.Name, m.Digest, m.Size, m.Capabilities)

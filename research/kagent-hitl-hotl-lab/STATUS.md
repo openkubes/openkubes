@@ -534,3 +534,17 @@ Qwen and Ministral lead different individual dimensions. Format sensitivity,
 extra read-only checks and the simplified permission-reply fixture are explicit
 limits on interpreting strict counts as security/reliability conclusions.
 No Jira write, private-provider change, cluster start or default-model change.
+
+## Ministral final-delivery follow-up — 2026-12-01
+
+The optional `json-fence-v1` evaluation delivery adapter removes only a complete
+Markdown JSON envelope. The default strict profile, model requests, cases and
+security grader are unchanged. Raw responses and strict grades are preserved
+alongside adapted grades; profile drift and inconsistent raw grades block resume.
+This is a harness delivery fix, not a claim that the model's native formatting or
+kagent integration is fixed. The original measurements remain reference evidence.
+
+Implementation verification: 57 top-level Go tests passed. Eleven isolated
+semantic mutations (the five existing guards and six adapter/profile guards)
+failed at the intended tests; restored code passed. Shell/YAML lint passed.
+A separate fresh 60-task Ministral run will record measured adapted/raw results.

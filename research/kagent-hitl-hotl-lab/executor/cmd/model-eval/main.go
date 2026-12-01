@@ -22,6 +22,7 @@ func main() {
 	output := flag.String("output", "", "private existing empty directory; existing run with resume")
 	resume := flag.Bool("resume", false, "resume identical manifest without retrying finished failures")
 	s := modeleval.Settings{}
+	flag.StringVar(&s.OutputProfile, "output-profile", "", "empty: strict native JSON; json-fence-v1: lossless final envelope adapter with raw grades")
 	flag.IntVar(&s.Repeats, "repeats", 3, "independent seeds/repetitions")
 	flag.IntVar(&s.Seed, "seed", 42, "initial seed")
 	flag.IntVar(&s.Context, "context", 32768, "context size shared by candidates")

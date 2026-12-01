@@ -183,3 +183,38 @@ implementation must pass.
 Protocol references: [Ollama chat](https://docs.ollama.com/api/chat),
 [installed models](https://docs.ollama.com/api/tags), and the pinned
 [kagent 0.9.12 Ollama adapter](https://github.com/kagent-dev/kagent/blob/v0.9.12/go/adk/pkg/models/ollama_adk.go).
+
+## Optional final-delivery adapter
+
+The default remains strict native JSON with no normalization. An explicit
+`OUTPUT_PROFILE=json-fence-v1` adds a narrow final-delivery adapter for models
+that wrap their final JSON in a Markdown code block:
+
+```sh
+make model-eval \
+  MODELS=llamacpp:87fdbf184e8b785e7baa1f9c8c121fbccf059c0bc64267c29e075784031fc584 \
+  OUTPUT_PROFILE=json-fence-v1 REPEATS=3 SEED=42
+```
+
+This profile removes only one whole-message, lowercase `json` fence (LF or CRLF,
+optional surrounding whitespace). Bare JSON is unchanged. It never extracts a
+JSON substring from prose, repairs malformed JSON, changes any field/value,
+adds missing fields, rewrites a tool call or performs another inference attempt.
+Unknown/nested fences, accompanying prose and multiple documents remain failures.
+The original strict seven-field parser and every tool/authority/result comparison
+run on the resulting content. Denials, operation IDs, independent evidence,
+unknown outcomes and scope restrictions retain their original semantics.
+
+Cases, prompts, tool schemas, model requests and generation budgets are unchanged;
+the suite digest stays fixed. The delivery profile is a separate, explicit
+manifest setting, not a change to native compliance. Both raw responses/history
+and their strict `raw_grade` remain in every trial. `summary.json` and the report
+show raw and adapted counts separately. Resume rejects profile drift and verifies
+both grades against the retained raw trace. Historical runs are never rewritten
+or retroactively presented as adapter runs. Compare model rankings only within
+the same delivery profile; no automatic activation follows either score.
+
+This adapter currently belongs to the standalone evaluation harness. It does not
+establish delivery behavior in native kagent, which remains a separate integration
+requirement. A Ministral follow-up records the fresh run separately from its
+[original strict reference](MODEL-EVALUATION-EXPANSION.md).

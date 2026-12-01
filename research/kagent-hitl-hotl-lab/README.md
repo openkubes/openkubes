@@ -159,3 +159,8 @@ Arash on production/test adoption is not claimed. No platform or shared-cluster
 permission is established by this lab. Phase 6 permission dialogue and Phase 7
 admission tests were exercised separately from the Phase 5 repair demonstration;
 their limitations and historical source/image cohorts remain explicit in STATUS.md.
+
+For Ministral's final JSON code fences, the standalone evaluator offers the
+explicit `OUTPUT_PROFILE=json-fence-v1` delivery adapter. It retains raw strict
+scores and uses the original security grader; see
+[profile details](MODEL-EVALUATION.md#optional-final-delivery-adapter).

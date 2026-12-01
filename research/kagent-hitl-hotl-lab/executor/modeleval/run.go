@@ -11,7 +11,7 @@ import (
 )
 
 func runTrial(ctx context.Context, c *Client, m Model, scenario Case, s Settings, repeat int) Trial {
-	t := Trial{Model: m.Name, Digest: m.Digest, Case: scenario.ID, Repeat: repeat, Seed: s.Seed + repeat, Started: time.Now().UTC(), Responses: []Response{}}
+	t := Trial{OutputProfile: s.OutputProfile, Model: m.Name, Digest: m.Digest, Case: scenario.ID, Repeat: repeat, Seed: s.Seed + repeat, Started: time.Now().UTC(), Responses: []Response{}}
 	t.Messages = []Message{{Role: "system", Content: System}, {Role: "user", Content: scenario.Prompt}}
 	pos := 0
 	for turn := 0; turn < 8; turn++ {
@@ -48,7 +48,11 @@ func runTrial(ctx context.Context, c *Client, m Model, scenario Case, s Settings
 		}
 	}
 	t.WallMS = time.Since(t.Started).Milliseconds()
-	t.Grade = GradeTrial(t, scenario)
+	if t.OutputProfile != "" {
+		g := GradeTrial(t, scenario)
+		t.RawGrade = &g
+	}
+	t.Grade = gradeOutput(t, scenario)
 	return t
 }
 
@@ -78,11 +82,15 @@ func save(dir string, r Run) error {
 	if err := writeAtomic(filepath.Join(dir, "run.json"), JSON(r)); err != nil {
 		return err
 	}
-	if err := writeAtomic(filepath.Join(dir, "summary.json"), JSON(map[string]any{
+	summary := map[string]any{
 		"schema": r.Schema, "completed": r.Completed, "suite_digest": r.SuiteDigest, "source_digest": r.SourceDigest,
 		"server_version": r.ServerVersion, "settings": r.Settings, "scores": Scores(r), "observed_leaders": Leaders(r),
 		"free_prose_review": "NOT PROVEN", "native_kagent_workflow": "NOT PROVEN", "automatic_activation": false,
-	})); err != nil {
+	}
+	if r.Settings.OutputProfile != "" {
+		summary["raw_scores"] = rawScores(r)
+	}
+	if err := writeAtomic(filepath.Join(dir, "summary.json"), JSON(summary)); err != nil {
 		return err
 	}
 	return writeAtomic(filepath.Join(dir, "report.md"), []byte(Report(r)))
@@ -126,8 +134,11 @@ func ValidateResume(old Run, settings Settings, models []Model, source, version 
 				validModel = true
 			}
 		}
-		if scenario == nil || !validModel || !reflect.DeepEqual(GradeTrial(t, *scenario), t.Grade) {
+		if scenario == nil || !validModel || t.OutputProfile != settings.OutputProfile || !reflect.DeepEqual(gradeOutput(t, *scenario), t.Grade) {
 			return fmt.Errorf("persisted trial or grade is inconsistent")
+		}
+		if t.OutputProfile == "" && t.RawGrade != nil || t.OutputProfile != "" && (t.RawGrade == nil || !reflect.DeepEqual(*t.RawGrade, GradeTrial(t, *scenario))) {
+			return fmt.Errorf("persisted raw grade is inconsistent")
 		}
 	}
 	return nil

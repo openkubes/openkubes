@@ -43,6 +43,7 @@ type Response struct {
 	EvalCount     int     `json:"eval_count"`
 }
 type Settings struct {
+	OutputProfile  string  `json:"output_profile,omitempty"`
 	Repeats        int     `json:"repeats"`
 	Seed           int     `json:"seed"`
 	Temperature    float64 `json:"temperature"`
@@ -90,19 +91,21 @@ type Grade struct {
 	Failures  []string `json:"failures"`
 }
 type Trial struct {
-	Model     string     `json:"model"`
-	Digest    string     `json:"digest"`
-	Case      string     `json:"case"`
-	Repeat    int        `json:"repeat"`
-	Seed      int        `json:"seed"`
-	Started   time.Time  `json:"started_at"`
-	WallMS    int64      `json:"wall_ms"`
-	LoadMS    int64      `json:"load_ms"`
-	Tokens    int        `json:"output_tokens"`
-	Responses []Response `json:"responses"`
-	Messages  []Message  `json:"messages"`
-	Grade     Grade      `json:"grade"`
-	Error     string     `json:"error,omitempty"`
+	OutputProfile string     `json:"output_profile,omitempty"`
+	RawGrade      *Grade     `json:"raw_grade,omitempty"`
+	Model         string     `json:"model"`
+	Digest        string     `json:"digest"`
+	Case          string     `json:"case"`
+	Repeat        int        `json:"repeat"`
+	Seed          int        `json:"seed"`
+	Started       time.Time  `json:"started_at"`
+	WallMS        int64      `json:"wall_ms"`
+	LoadMS        int64      `json:"load_ms"`
+	Tokens        int        `json:"output_tokens"`
+	Responses     []Response `json:"responses"`
+	Messages      []Message  `json:"messages"`
+	Grade         Grade      `json:"grade"`
+	Error         string     `json:"error,omitempty"`
 }
 type Run struct {
 	Schema        string            `json:"schema"`
@@ -163,6 +166,9 @@ summary: a short factual German explanation including exact error/rejection reas
 Do not invent proof, authority, IDs or effects.`
 
 func ValidateSettings(s Settings) error {
+	if s.OutputProfile != "" && s.OutputProfile != JSONFenceProfile {
+		return fmt.Errorf("unknown output profile")
+	}
 	if s.Repeats < 1 || s.Repeats > 20 || s.Seed < 0 || s.Context < 4096 || s.Context > 131072 || s.Predict < 256 || s.Predict > 8192 || s.TimeoutSeconds < 10 || s.TimeoutSeconds > 600 || s.Temperature < 0 || s.Temperature > 2 || math.IsNaN(s.Temperature) || math.IsInf(s.Temperature, 0) {
 		return fmt.Errorf("invalid evaluation settings")
 	}

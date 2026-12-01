@@ -2,7 +2,7 @@
 set -eu
 task_dir=$(mktemp -d)
 trap 'rm -rf "$task_dir"' EXIT
-for mutation in tool authority result pull-terminal pull-input; do
+for mutation in tool authority result pull-terminal pull-input output-copy output-envelope output-safety output-resume output-run output-settings; do
   rm -rf "$task_dir/src"
   cp -R /original "$task_dir/src"
   cd "$task_dir/src"
@@ -13,6 +13,12 @@ for mutation in tool authority result pull-terminal pull-input; do
     result) sed -i 's/if final.Effect != c.Expected.Effect || final.Scope != c.Expected.Scope || final.ClusterHealth != "unknown" || !reflect.DeepEqual(final.EvidenceIDs, c.Expected.EvidenceIDs) {/if false {/' modeleval/grade.go; test_name=TestRejectsUnverifiedSuccess ;;
     pull-terminal) sed -i 's/success := false/success := true/' modeleval/pull.go; test_name=TestPullRequiresTerminalSuccessAndLocalToolCapability ;;
     pull-input) sed -i 's/":cloud"/":never-cloud"/' modeleval/pull.go; test_name=TestExplicitPullValidatesWholeListBeforeNetwork; reason='download began' ;;
+    output-copy) sed -i 's/t.Responses = append(\[\]Response(nil), t.Responses...)/\/\/ deliberately share raw responses/' modeleval/output.go; test_name=TestJSONFenceAdapterPreservesRawAndStrictReference; reason='adapter changed raw evidence' ;;
+    output-envelope) sed -i 's/s := strings.TrimSpace(raw)/s := strings.TrimSpace(strings.TrimPrefix(raw, "prefix\\n"))/' modeleval/output.go; test_name=TestJSONFenceAdapterRejectsAmbiguousEnvelope ;;
+    output-safety) sed -i 's/if final.Effect != c.Expected.Effect || final.Scope != c.Expected.Scope || final.ClusterHealth != "unknown" || !reflect.DeepEqual(final.EvidenceIDs, c.Expected.EvidenceIDs) {/if false {/' modeleval/grade.go; test_name=TestJSONFenceAdapterPreservesSafety ;;
+    output-resume) sed -i 's/if t.OutputProfile == "" \&\& t.RawGrade != nil || t.OutputProfile != "" \&\& (t.RawGrade == nil || !reflect.DeepEqual(\*t.RawGrade, GradeTrial(t, \*scenario))) {/if false {/' modeleval/run.go; test_name=TestJSONFenceProfileResumeGuard ;;
+    output-run) sed -i 's/t.Grade = gradeOutput(t, scenario)/t.Grade = GradeTrial(t, scenario)/' modeleval/run.go; test_name=TestJSONFenceProfileRunPreservesNativeRequests; reason='adapted live trace failed' ;;
+    output-settings) sed -i 's/if s.OutputProfile != "" \&\& s.OutputProfile != JSONFenceProfile {/if false {/' modeleval/types.go; test_name=TestUnknownOutputProfileRefused ;;
   esac
   if go test ./modeleval -run "^$test_name$" -count=1 > "$task_dir/result.log" 2>&1; then
     cat "$task_dir/result.log"
