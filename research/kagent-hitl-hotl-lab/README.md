@@ -63,7 +63,10 @@ initially select the same healthy control.
 reachable from a kind pod. On Docker Desktop the example uses
 `host.docker.internal`. A pod connectivity failure stops installation; the
 scripts never substitute another model or provider. Ollama `gpt-oss:20b`,
-`num_ctx=32768`, is the selected baseline. The OpenAI-compatible configuration
+`num_ctx=32768`, is the historical baseline in the generic example. Daniel has
+selected digest-pinned Ministral 3 8B for the current local PoC; the private
+`.env` records that choice. See [the live model profile](MINISTRAL-POC.md).
+The OpenAI-compatible configuration
 path is available but **NOT PROVEN** and has not been used in this run.
 
 On this machine Docker and localhost networking require execution outside the

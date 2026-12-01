@@ -9,8 +9,10 @@ in [STATUS.md](STATUS.md); this runbook does not establish production authority.
 
 ## Components and trust boundary
 
-The pinned kagent 0.9.12 Go runtime uses local Ollama `gpt-oss:20b` with
-`num_ctx=32768`. The separate repair executor, read-only verifier, fixed-prompt
+The pinned kagent 0.9.12 Go runtime uses the local model selected in the private
+`.env`, with `num_ctx=32768`. Daniel selected digest-pinned Ministral 3 8B for
+the [current local PoC](MINISTRAL-POC.md); earlier Phase 5 evidence used
+`gpt-oss:20b`. The separate repair executor, read-only verifier, fixed-prompt
 A2A trigger and tick Job use the common local Go image. Its builder, Cilium and
 Kubernetes pins are unchanged from the [main runbook](README.md).
 

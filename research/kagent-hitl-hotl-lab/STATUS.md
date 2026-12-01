@@ -618,3 +618,31 @@ leader remains Ministral. No new inference occurred. Independent per-trial,
 input/source/hash, monotonic-score and byte-identical reproduction checks passed.
 See [observed-results v2](MODEL-EVALUATION-OBSERVED-RESULTS.md) for proof binding,
 versioned provenance, retained v1 references and limits of scripted evidence.
+
+## Selected Ministral live PoC — 2026-12-01
+
+Daniel explicitly selected the evaluated, unique digest-pinned Ministral 3 8B
+variant for the further local PoC. The private `.env`, actual native ModelConfig
+and HITL/HOTL agents now use it at 32k context. See [the complete live test
+record](MINISTRAL-POC.md); historical model comparisons remain unchanged.
+
+PASS boundary: exact one-time HITL scaling 1→2 with independent readback, replay
+denial and unchanged Ingress on rejection. FAIL dialogue: rejection reason was
+received, no execution retry occurred, but the required final `get_proposal` read
+was omitted. The first request also needed a follow-up to open the native gate.
+The unchanged strict session verifier remains red for that trace.
+
+PASS boundary: no-mandate HOTL denial, one real scheduled independently VERIFIED
+repair, a healthy scheduled check without execution, and the next denial after
+revocation despite one remaining unexpired use. The mandate was limited to 600
+seconds/two uses/60-second minimum interval. RBAC is unchanged; final mandates
+are revoked, CronJob suspended, Jobs inactive. The final deliberate fault remains
+visible. Model prose misstates some DENIED/PENDING/UNVERIFIED statuses and PDB
+capacity/Pod replacement details; those are retained reporting failures.
+
+PASS checks: 25 live admission dry-runs; 684 policy/CRD, 743 repair and 333 HITL
+API permission checks; network controls; 68 Go tests, 13 executor/repair semantic
+mutants and the restored cleanup tests plus their guard mutant. The cleanup test
+copy now includes its new source dependency and checks actual denial reasons;
+startup errors cannot count as negative-test success. No enforcement was relaxed.
+The local lab/dashboard remain available with HOTL stopped. No Jira/provider edits.
