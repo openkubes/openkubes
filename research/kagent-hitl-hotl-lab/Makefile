@@ -8,9 +8,47 @@ export MODELS REPEATS SEED TEMPERATURE PREDICT TIMEOUT_SECONDS RESUME_DIR OUTPUT
 export INPUT_RUN
 export GRADING_VERSION
 export TOOL FINAL_PROFILE UI_REQUEST_ID
+export CONNECT_FILE
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+local-deps: ## Install CLI prerequisites with existing Homebrew; Docker Desktop/Ollama stay operator-managed
+	@command -v brew >/dev/null || { echo 'Install Homebrew first: https://brew.sh'; exit 1; }
+	@brew install kind kubernetes-cli helm jq yamllint ripgrep
+
+local-configure: ## Create the selected private Ministral profile; preserve an existing .env
+	@bash scripts/lab.sh local-configure
+
+local-install: ## Install/resume the complete local PoC; never grant authority or start automation
+	@bash scripts/lab.sh local-install
+
+local-verify: ## Read stack/model/policy readiness and demo state; does not reset fixtures
+	@bash scripts/lab.sh local-verify
+
+local-ui: dashboard ## Start the paired operator console in the foreground
+
+local-open: ## Open the printed private pairing file on macOS (CONNECT_FILE=connect-<id>.url)
+	@bash scripts/lab.sh local-open
+
+local-test: ## Run local syntax, workflow, lifecycle and Go regression checks; no cluster changes
+	@$(MAKE) lint test-local-workflow test-local-workflow-mutation test test-executor
+
+local-test-admission: ## Revoke HOTL and run 25 real Kyverno dry-runs in a new private evidence cohort
+	@bash scripts/lab.sh local-test-admission
+
+local-stop: hotl-stop ## Revoke HOTL and suspend periodic checks; leave cluster/UI available
+
+local-clean: ## Revoke HOTL if installed, then delete only the owned lab; preserve models/evidence
+	@bash scripts/lab.sh local-clean
+
+test-local-workflow: ## Check aggregate ordering, refusal, failure handling and private configuration
+	@bash tests/local-workflow.sh
+
+test-local-workflow-mutation: ## Require a failed readiness assertion when the fail-closed check is removed
+	@bash tests/local-workflow.sh --mutation
+
+.PHONY: local-deps local-configure local-install local-verify local-ui local-open local-test local-test-admission local-stop local-clean test-local-workflow test-local-workflow-mutation
 
 preflight: ## Check tools, Docker and the explicitly configured model
 	@bash scripts/lab.sh preflight

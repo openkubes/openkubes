@@ -2,6 +2,10 @@
 
 An isolated research PoC. The bootstrap installs **read-only kagent**; a separate
 `make hitl-install` enables two narrowly bounded critical-change examples.
+For the complete local PoC, start with the [installation and self-test guide](LOCAL-QUICKSTART.md):
+`make local-configure`, `make local-install`, then `make local-ui`. It includes
+browser cases for approval, rejection, repair and revocation, plus aggregate
+readiness, regression, Kyverno dry-run and cleanup targets.
 See [STATUS.md](STATUS.md) for what actually ran.
 The November 30 run ended with Phase 9 teardown; that evidence remains historical.
 The December 1 continuation rebuilt the local lab with Ministral 3 8B. The new

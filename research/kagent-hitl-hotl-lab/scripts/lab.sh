@@ -338,7 +338,14 @@ source "$LAB_DIR/scripts/phase6.sh"
 source "$LAB_DIR/scripts/phase7.sh"
 source "$LAB_DIR/scripts/model-eval.sh"
 source "$LAB_DIR/scripts/operator-ui.sh"
+source "$LAB_DIR/scripts/local-demo.sh"
 case "${1:-}" in
+  local-configure) local_demo_configure ;;
+  local-install) local_demo_install ;;
+  local-verify) local_demo_verify ;;
+  local-open) local_demo_open ;;
+  local-test-admission) local_demo_admission ;;
+  local-clean) local_demo_clean ;;
   configure)
     [[ ! -e "$LAB_DIR/.env" ]] || die '.env already exists; edit it explicitly'
     cp "$LAB_DIR/.env.example" "$LAB_DIR/.env"

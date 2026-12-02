@@ -12,8 +12,46 @@ remains **FAIL**; general production safety remains **NOT PROVEN**. See the
 The November 30 Phase 9 teardown is historical. The December 1-2 continuation
 runs a rebuilt local lab and the paired [operator console](OPERATOR-UI.md).
 All repair mandates are revoked and the periodic scheduler is suspended; the
-cluster and browser remain available for the local demo. Exported evidence stays
-private outside Git.
+cluster remains available for the local demo. Start `make local-ui` for a new
+browser operator session. Exported evidence stays private outside Git.
+
+## Complete local self-test entry points — 2026-12-02
+
+The [short installation/self-test guide](LOCAL-QUICKSTART.md) now connects the
+existing guarded commands through `make local-install`, `local-verify`,
+`local-ui`, `local-open`, `local-test`, `local-test-admission`, `local-stop` and
+`local-clean`. Installation never grants authority or starts periodic checks.
+
+Measured on the existing owned lab:
+
+- `local-install` kept the exact Ministral `.env`, fixtures and authorization
+  records. It detected and installed the missing `lab-permissions` agent, then
+  passed real network/caller isolation positive and negative controls. All
+  required deployments, Cilium and the Deny/Fail admission policy were ready.
+- `local-test` passed syntax, lifecycle and workflow checks plus 85 top-level
+  Go tests (unchanged Go sources used the test cache). Removing the fail-closed
+  readiness assertion in an isolated copy caused the intended semantic failure;
+  the restored implementation passed. Pairing-opener checks also rejected a
+  foreign URL and symlink without launching the browser.
+- `local-test-admission` passed all 25 real server dry-runs with the existing
+  unchanged policy and checker: 22 specific denials, two local positive controls
+  and one foreign-namespace operator dry-run control. Independent before/after
+  observations showed unchanged intent and Pod identities.
+- `local-ui` started the actual foreground console. HTTP checks matched its
+  built HTML and observed HTTP 401 for an unauthenticated operator API request.
+  The first temporary HTTP harness assertion failed because Make 3.81 does not
+  support `.ONESHELL`; the compatible harness passed without any product change.
+  The console was then stopped; all repair mandates remain revoked and the
+  scheduler suspended. Fixture state remains one Ready Pod of two desired, so
+  the walkthrough's first explicitly authorized repair has a visible input.
+
+Install and admission runs created separate private evidence cohorts outside
+Git and retained the previous evidence pointer. Historical model scores and
+live-test reference cohorts were not rewritten. A fresh cluster creation and
+destructive cleanup were not repeated for this convenience-command change;
+their new orchestration paths have isolated tests, and earlier real lifecycle
+results remain historical references. Native model HITL/HOTL conversations were
+not rerun in this documentation/workflow continuation.
 
 ## Phase 0 — preflight
 

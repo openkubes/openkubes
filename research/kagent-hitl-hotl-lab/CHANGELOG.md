@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add complete local install/resume, readiness, console, regression, isolated
+  admission evidence and guarded cleanup Make entry points, with a short
+  installation/self-test guide. Preserve existing configuration and fixtures;
+  never issue mandates or start automation during installation.
+
 - Constrain terminal HOTL generation to one-field JSON, preserve raw model wire
   bytes, and add a stricter no-fence profile while retaining all historical grades.
 
