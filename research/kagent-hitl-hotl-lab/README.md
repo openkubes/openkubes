@@ -194,3 +194,6 @@ earlier delivery failures and original benchmarks remain retained references.
 The [HOTL JSON delivery follow-up](MINISTRAL-HOTL-JSON-FIX.md) provides the complete
 source-grounded final response to Ministral and removes contradictory error
 guidance. Historical failures and the original strict grading profile remain.
+
+The [raw HOTL JSON profile](HOTL-RAW-JSON.md) constrains only the terminal model
+generation and verifies unchanged HTTP model bytes, without removing code fences.

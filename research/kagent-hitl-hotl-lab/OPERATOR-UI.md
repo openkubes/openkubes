@@ -108,3 +108,7 @@ authority/state decisions, and treat model delivery as fallible.
 
 The [December 2 HOTL JSON follow-up](MINISTRAL-HOTL-JSON-FIX.md) addresses that
 error-specific delivery ambiguity; the older results remain references.
+
+The [raw-generation follow-up](HOTL-RAW-JSON.md) subsequently produced pure JSON
+in six new native tasks. The active HOTL final generation now uses that stricter
+profile; prior fenced/failing results remain references.

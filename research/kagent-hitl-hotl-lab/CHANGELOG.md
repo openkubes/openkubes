@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Constrain terminal HOTL generation to one-field JSON, preserve raw model wire
+  bytes, and add a stricter no-fence profile while retaining all historical grades.
+
 - Supply canonical HOTL final JSON objects and consistent error guidance while
   retaining MCP error flags, exact source grounding and independent authority.
 

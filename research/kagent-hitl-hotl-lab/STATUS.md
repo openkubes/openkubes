@@ -740,3 +740,24 @@ profile. An additional bare-only diagnostic failed 0/4 and remains recorded;
 this is not a guarantee of JSON without fences. No grader was loosened to accept
 the earlier bold/quoted error. All mandates are revoked, checks suspended and
 repair Jobs inactive; the deliberately faulted fixture remains available.
+
+## Raw HOTL JSON generation and unexpired revocation — 2026-12-02
+
+The interrupted bare-JSON task was not present in published `90b13fb`; that
+cohort's fenced outputs and 0/4 bare-only diagnostic remain references. New
+implementation `2e8a328` adds a shape-only schema on eligible terminal HOTL model
+requests. Planning/tool execution stays unconstrained; report facts are not
+forced with an enum/const. Raw upstream response bytes are forwarded unchanged
+and privately audited, never stripped, rewritten, synthesized or retried.
+
+The [new raw-profile record](HOTL-RAW-JSON.md) measured **6/6** native pure-JSON
+finals, with byte-exact HTTP/native content equality, actual source grounding and
+seven anti-forgery/delivery mutants per task. The new `raw-json-report-v1` decoder
+rejects code fences; the old decoder and original safety/evidence checker are
+unchanged. 85 Go tests, all 36 targeted semantic mutations, lifecycle and actual
+network/caller isolation passed. Rights and policy object UIDs/contents stayed
+unchanged. Three fresh denials occurred before the 09:19:55.555 CET expiry while
+one of two mandate uses remained; zero additional authorized intents and the
+original independent unchanged-state proofs all passed. All mandates are revoked,
+repair checks suspended and Jobs inactive. The three older reference seals
+(740 / 140 / 219 files) verified unchanged.

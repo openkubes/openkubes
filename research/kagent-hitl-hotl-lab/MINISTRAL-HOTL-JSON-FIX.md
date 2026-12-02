@@ -92,3 +92,7 @@ Implementation `4583df4`; private cohort `ok236-hotl-json-2026-12-02.BCg52e`.
 | Rights and policy preservation | PASS | Role/RoleBinding, network and admission object UIDs and contents unchanged before/after; actual repair Pod identities still checked by the existing capture workflow. |
 | Original references | PASS preservation | The 740-file reporting seal and 140-file operator-console seal checked unchanged. The earlier bold/quoted denial still fails the original strict decoder. |
 | Final state | PASS | All mandates revoked, CronJob suspended, zero active repair Jobs. The deliberate fixture fault remains visible, one Ready of two desired. |
+
+The later [raw-generation follow-up](HOTL-RAW-JSON.md) addresses bare JSON with
+schema-constrained final generation and unchanged HTTP wire evidence. This
+cohort's fenced outputs and failed bare diagnostic remain historical references.
