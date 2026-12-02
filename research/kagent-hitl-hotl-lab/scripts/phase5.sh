@@ -262,7 +262,18 @@ hotl_report_refresh() {
   mv "$RUNTIME/hotl-report-next.json" "$RUNTIME/hotl.json"
   jq --arg id "$image_id" '.image_id=$id' "$RUNTIME/hotl-enabled.json" > "$RUNTIME/hotl-report-enabled.json"
   mv "$RUNTIME/hotl-report-enabled.json" "$RUNTIME/hotl-enabled.json"
+  gateway_setup
+  kubectl_read get pods -l openkubes.io/component=runtime-gateway -n kagent -o json > "$EVIDENCE_DIR/report-refresh-gateway-pods.json"
+  jq -e --arg id "$image_config" '[.items[]|select(.metadata.deletionTimestamp==null)] as $pods|($pods|length)==1 and
+    all($pods[];.spec.serviceAccountName=="lab-runtime-gateway" and .spec.automountServiceAccountToken==false and
+      all(.status.containerStatuses[];.imageID==$id and .ready))' "$EVIDENCE_DIR/report-refresh-gateway-pods.json" >/dev/null || die 'New model gateway identity/image not observed'
   repair_state > /dev/null
   jq -e '.stopped and all(.mandates[];.revoked)' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Repair authority must stay revoked during reporting refresh'
   printf 'PASS: reporting binaries refreshed; existing authority remains revoked\n'
+}
+
+test_hotl_json_mutations() {
+  mkdir -p "$RUNTIME/go-cache"
+  docker run --rm --network none -e GOTOOLCHAIN=local -v "$LAB_DIR/executor:/original:ro" \
+    -v "$RUNTIME/go-cache:/root/.cache/go-build" -v "$LAB_DIR/tests/hotl-json-mutations.sh:/mutations.sh:ro" "$GO_BUILD_IMAGE" sh /mutations.sh
 }

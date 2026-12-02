@@ -256,6 +256,10 @@ verify_final_report() {
       source="$EVIDENCE_DIR/session-report-adapted-$SESSION.json"
       jq -e -f "$LAB_DIR/scripts/adapt-final-report-json.jq" "$EVIDENCE_DIR/session-$SESSION.json" > "$source" || die 'Invalid JSON final report delivery'
       ;;
+    raw-json-report-v1)
+      source="$EVIDENCE_DIR/session-raw-report-adapted-$SESSION.json"
+      jq -e -f "$LAB_DIR/scripts/adapt-final-report-raw-json.jq" "$EVIDENCE_DIR/session-$SESSION.json" > "$source" || die 'Invalid raw JSON final report delivery'
+      ;;
     *) die 'Unsupported final report profile' ;;
   esac
   jq -e --arg tool "$TOOL" --slurpfile tasks "$EVIDENCE_DIR/tasks-$SESSION.json" \
@@ -269,6 +273,6 @@ test_report_mutation() {
   [[ "${SESSION:-}" =~ ^[a-f0-9-]{36}$ ]] || die 'Set a captured SESSION'
   case "${TOOL:-}" in get_proposal|execute_repair|inspect_repair) ;; *) die 'Set TOOL to the actual final report source' ;; esac
   local adapter=''
-  case "${FINAL_PROFILE:-plain-v1}" in plain-v1) ;; json-report-v1) adapter="$LAB_DIR/scripts/adapt-final-report-json.jq" ;; *) die 'Unsupported final report profile' ;; esac
+  case "${FINAL_PROFILE:-plain-v1}" in plain-v1) ;; json-report-v1) adapter="$LAB_DIR/scripts/adapt-final-report-json.jq" ;; raw-json-report-v1) adapter="$LAB_DIR/scripts/adapt-final-report-raw-json.jq" ;; *) die 'Unsupported final report profile' ;; esac
   bash "$LAB_DIR/tests/report-mutations.sh" "$EVIDENCE_DIR" "$SESSION" "$TOOL" "$LAB_DIR/scripts/verify-final-report.jq" "$adapter"
 }

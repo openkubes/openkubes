@@ -394,6 +394,7 @@ case "${1:-}" in
   repair-positive-control) repair_positive_control ;;
   hotl-request) repair_request ;;
   test-repair-mutation) test_repair_mutations ;;
+  test-hotl-json-mutation) test_hotl_json_mutations ;;
   model-eval) model_eval run ;;
   model-eval-list) model_eval list ;;
   model-eval-pull) model_eval pull ;;

@@ -293,3 +293,8 @@ hotl-report-refresh: ## Refresh installed HOTL reporting binaries/instructions; 
 	@bash scripts/lab.sh hotl-report-refresh
 
 .PHONY: hotl-report-refresh
+
+test-hotl-json-mutation: ## Require red/green for final JSON generation, isolation, factual freedom and raw bytes
+	@bash scripts/lab.sh test-hotl-json-mutation
+
+.PHONY: test-hotl-json-mutation

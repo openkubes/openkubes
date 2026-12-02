@@ -50,10 +50,10 @@ func guardedProxy(target string, allowed func(*http.Request) bool) http.Handler 
 
 func gateway() {
 	go serve(":8083", guardedProxy("http://kagent-controller.kagent.svc.cluster.local:8083", runtimeAllowed))
-	serveStreaming(":8091", guardedProxy(os.Getenv("LAB_MODEL_UPSTREAM"), func(r *http.Request) bool {
+	serveStreaming(":8091", hotlFinalJSON(guardedProxy(os.Getenv("LAB_MODEL_UPSTREAM"), func(r *http.Request) bool {
 		if r.URL.EscapedPath() != r.URL.Path {
 			return false
 		}
 		return (r.Method == "POST" && (r.URL.Path == "/api/chat" || r.URL.Path == "/api/show" || r.URL.Path == "/chat/completions" || r.URL.Path == "/v1/chat/completions")) || (r.Method == "GET" && (r.URL.Path == "/api/tags" || r.URL.Path == "/models"))
-	}))
+	})))
 }

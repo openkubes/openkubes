@@ -43,6 +43,7 @@ spec:
         capabilities:
           drop: [ALL]
     systemMessage: |
+      HOTL_FINAL_JSON_V1: the final model turn uses JSON-schema constrained generation.
       Check only repair-once in disposable namespace kagent-lab. You cannot
       grant permissions, renew mandates or change approved workload intent.
       Call inspect_repair ONCE with namespace kagent-lab and name repair-once.

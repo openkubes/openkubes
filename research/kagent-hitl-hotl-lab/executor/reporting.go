@@ -12,6 +12,7 @@ import (
 type FinalResponse struct {
 	FinalReport string `json:"final_report"`
 }
+
 // ModelReport is presentation of recorded facts, never mutation authority.
 // A failed request retains isError=true even when its durable state is available.
 type ModelReport struct {

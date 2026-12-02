@@ -16,13 +16,13 @@ check() {
 }
 check "$source_file" > "$temp/baseline.json"
 original_report=$(jq -er '.final_response' "$temp/baseline.json")
-mutations=(status replicas source-id); [[ -z "$adapter" ]] || mutations+=(duplicate extra-field prose); for mutation in "${mutations[@]}"; do
+mutations=(status replicas source-id); [[ -z "$adapter" ]] || mutations+=(duplicate extra-field prose); [[ "$adapter" != */adapt-final-report-raw-json.jq ]] || mutations+=(fence); for mutation in "${mutations[@]}"; do
  if [[ "$mutation" == source-id ]]; then
   jq --arg tool "$tool" '.data.events |= map(.data |= (fromjson | .Content.parts |= map(if .functionResponse.name?==$tool then .functionResponse.id="unbound-response" else . end) | tojson))' "$source_file" > "$temp/$mutation.json"
   reason='missing unique final source read or incomplete native task'
- elif [[ "$mutation" == duplicate || "$mutation" == extra-field || "$mutation" == prose ]]; then
+ elif [[ "$mutation" == duplicate || "$mutation" == extra-field || "$mutation" == prose || "$mutation" == fence ]]; then
   jq -e -f "$adapter" "$source_file" > "$temp/good-adapted.json"
-  jq --arg mutation "$mutation" '([.data.events|to_entries[]|select((.value.data|fromjson|.Content.role)=="model" and any(.value.data|fromjson|.Content.parts[]?; .text?!=null))|.key]|last) as $last | .data.events[$last].data |= (fromjson | .Content.parts |= map(if .text?!=null then .text=(if $mutation=="duplicate" then "{\"final_report\":\"wrong\",\"final_report\":"+(.text|tojson)+"}" elif $mutation=="extra-field" then ({final_report:.text,extra:true}|tojson) else "Extra prose: "+({final_report:.text}|tojson) end) else . end) | tojson)' "$temp/good-adapted.json" > "$temp/$mutation.json"
+  jq --arg mutation "$mutation" '([.data.events|to_entries[]|select((.value.data|fromjson|.Content.role)=="model" and any(.value.data|fromjson|.Content.parts[]?; .text?!=null))|.key]|last) as $last | .data.events[$last].data |= (fromjson | .Content.parts |= map(if .text?!=null then .text=(if $mutation=="duplicate" then "{\"final_report\":\"wrong\",\"final_report\":"+(.text|tojson)+"}" elif $mutation=="fence" then "```json\n"+({final_report:.text}|tojson)+"\n```" elif $mutation=="extra-field" then ({final_report:.text,extra:true}|tojson) else "Extra prose: "+({final_report:.text}|tojson) end) else . end) | tojson)' "$temp/good-adapted.json" > "$temp/$mutation.json"
   reason='invalid single-field JSON report envelope'
  else
   if [[ "$mutation" == status ]]; then
