@@ -11,7 +11,8 @@ Start the already installed owned lab console with `make dashboard`. It listens
 only on **http://127.0.0.1:8086** (or the configured `UI_PORT`). Startup writes a
 private, one-time connection link to `.runtime/operator-ui/connect-*.url` and
 prints that filename. Open that link and choose **Connect operator session**.
-If the native first-run wizard appears, choose **Skip wizard**; the lab agents already exist.\nConnecting creates no approval or mandate. The session expires after 30 minutes;
+If the native first-run wizard appears, choose **Skip wizard**; the lab agents already exist.
+Connecting creates no approval or mandate. The session expires after 30 minutes;
 a new server start provides a new one-time link. Keep this file private.
 
 The native kagent surface is embedded from a separate `localhost` port. Use the
