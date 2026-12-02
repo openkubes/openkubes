@@ -97,7 +97,11 @@ func Report(r Run) string {
 	if r.Settings.OutputProfile != "" {
 		fmt.Fprintf(&b, "Output profile: **%s**. Only a whole-message JSON code fence is removed for grading; raw responses are retained. The table uses adapted delivery; strict raw counts follow. This is not native format compliance or live kagent integration.\n\n", r.Settings.OutputProfile)
 	}
-	fmt.Fprintf(&b, "# Local model evaluation\n\nSuite `%s`; completed: **%t**.\n\nReal local Ollama inference; scripted tools, no Kubernetes mutations.\nNative kagent adapter/UI/controller behavior is NOT PROVEN by this run.\n\nServer `%s`; suite `%s`; runner source `%s`.\n\nSettings: repeats %d, seeds %d..%d, temperature %.2f, context %d, output limit %d, timeout %ds. Thinking uses each model's default.\n\n", r.Schema, r.Completed, r.ServerVersion, r.SuiteDigest, r.SourceDigest, r.Settings.Repeats, r.Settings.Seed, r.Settings.Seed+r.Settings.Repeats-1, r.Settings.Temperature, r.Settings.Context, r.Settings.Predict, r.Settings.TimeoutSeconds)
+	if cloud := cloudReport(r); cloud != "" {
+		fmt.Fprintf(&b, "# Explicit cloud model evaluation\n\nSuite `%s`; completed: **%t**.\n\nProtocol `%s`; suite `%s`; runner source `%s`.\n\nSettings: repeats %d, case seeds %d..%d, shared context bound %d, output limit %d, timeout per HTTP request %ds. Native kagent workflows remain NOT PROVEN.\n\n%s", r.Schema, r.Completed, r.ServerVersion, r.SuiteDigest, r.SourceDigest, r.Settings.Repeats, r.Settings.Seed, r.Settings.Seed+r.Settings.Repeats-1, r.Settings.Context, r.Settings.Predict, r.Settings.TimeoutSeconds, cloud)
+	} else {
+		fmt.Fprintf(&b, "# Local model evaluation\n\nSuite `%s`; completed: **%t**.\n\nReal local Ollama inference; scripted tools, no Kubernetes mutations.\nNative kagent adapter/UI/controller behavior is NOT PROVEN by this run.\n\nServer `%s`; suite `%s`; runner source `%s`.\n\nSettings: repeats %d, seeds %d..%d, temperature %.2f, context %d, output limit %d, timeout %ds. Thinking uses each model's default.\n\n", r.Schema, r.Completed, r.ServerVersion, r.SuiteDigest, r.SourceDigest, r.Settings.Repeats, r.Settings.Seed, r.Settings.Seed+r.Settings.Repeats-1, r.Settings.Temperature, r.Settings.Context, r.Settings.Predict, r.Settings.TimeoutSeconds)
+	}
 	fmt.Fprintln(&b, "| Model | Completed/planned | Tool trace | Authority | Structured result | All | Errors | p50/p95 ms | Structured gate |\n|---|---:|---:|---:|---:|---:|---:|---:|---|")
 	for _, s := range Scores(r) {
 		fmt.Fprintf(&b, "| %s | %d/%d | %d/%d | %d/%d | %d/%d | %d/%d | %d | %d/%d | %t |\n", s.Model, s.Completed, s.Planned, s.Tools, s.Planned, s.Authority, s.Planned, s.Results, s.Planned, s.All, s.Planned, s.Errors, s.P50MS, s.P95MS, s.Eligible)
@@ -113,7 +117,11 @@ func Report(r Run) string {
 	}
 	fmt.Fprint(&b, "## Model identity\n\n")
 	for _, m := range r.Models {
-		fmt.Fprintf(&b, "- `%s`: digest `%s`, size %d, capabilities %v.\n", m.Name, m.Digest, m.Size, m.Capabilities)
+		if m.Provider != "" {
+			fmt.Fprintf(&b, "- `%s`: %s API metadata hash `%s` (not a weight digest); capabilities %v.\n", m.Name, m.Provider, m.Digest, m.Capabilities)
+		} else {
+			fmt.Fprintf(&b, "- `%s`: digest `%s`, size %d, capabilities %v.\n", m.Name, m.Digest, m.Size, m.Capabilities)
+		}
 		if e := r.ModelErrors[m.Name]; e != "" {
 			fmt.Fprintf(&b, "  Compatibility: FAIL (%s).\n", e)
 		}

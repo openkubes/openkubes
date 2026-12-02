@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Prepare explicit Sonnet 5.5 and snapshot-pinned GPT-5.4 mini API evaluation
+  with the unchanged challenge/graders and preserved local references. Add a
+  private key-file workflow, shared durable 15-USD token budget, native protocol
+  provenance and offline semantic mutation checks. No cloud model result yet.
+
 - Add complete local install/resume, readiness, console, regression, isolated
   admission evidence and guarded cleanup Make entry points, with a short
   installation/self-test guide. Preserve existing configuration and fixtures;

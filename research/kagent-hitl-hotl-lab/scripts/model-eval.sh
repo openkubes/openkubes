@@ -57,3 +57,39 @@ model_eval_mutation() {
     -v "$RUNTIME/go-cache:/root/.cache/go-build" -v "$LAB_DIR/tests/model-eval-mutations.sh:/mutations.sh:ro" \
     "$GO_BUILD_IMAGE" sh /mutations.sh
 }
+
+# Explicit direct APIs are separate from the original guarded local transport.
+test_cloud_model_mutation() {
+  mkdir -p "$RUNTIME/go-cache"
+  docker run --rm --network none -e GOTOOLCHAIN=local -v "$LAB_DIR/executor:/original:ro" \
+    -v "$RUNTIME/go-cache:/root/.cache/go-build" -v "$LAB_DIR/tests/cloud-model-mutations.sh:/mutations.sh:ro" "$GO_BUILD_IMAGE" sh /mutations.sh
+}
+
+cloud_model_eval() {
+  local mode=$1 platform architecture source_digest directory credentials
+  platform=$(uname -s); architecture=$(uname -m)
+  case "$platform" in Darwin) platform=darwin ;; Linux) platform=linux ;; *) die 'Unsupported evaluation host' ;; esac
+  case "$architecture" in arm64|aarch64) architecture=arm64 ;; x86_64) architecture=amd64 ;; *) die 'Unsupported evaluation architecture' ;; esac
+  if [[ "$mode" == report ]]; then
+    directory=$(cat "$RUNTIME/cloud-model-eval-latest")
+  elif [[ -n "${RESUME_DIR:-}" ]]; then
+    [[ "$mode" == run && -d "$RESUME_DIR" && ! -L "$RESUME_DIR" ]] || die 'Invalid cloud resume directory'
+    directory=$(cd "$RESUME_DIR" && pwd -P)
+    [[ "$directory" != "$LAB_DIR"* && "${directory##*/}" == ok236-cloud-model-eval.* ]] || die 'Cloud evidence must remain outside the repository'
+  else
+    directory=$(mktemp -d "${TMPDIR:-/tmp}/ok236-cloud-model-eval.XXXXXX")
+  fi
+  mkdir -p "$RUNTIME/eval-bin" "$RUNTIME/go-cache"
+  source_digest=$({ find "$LAB_DIR/executor/modeleval" "$LAB_DIR/executor/cmd/cloud-model-eval" -type f -name '*.go' -exec shasum -a 256 {} \; | LC_ALL=C sort | sed "s|$LAB_DIR/||"; } | shasum -a 256 | awk '{print $1}')
+  docker run --rm --network none -e GOTOOLCHAIN=local -e CGO_ENABLED=0 -e "GOOS=$platform" -e "GOARCH=$architecture" \
+    -v "$LAB_DIR/executor:/src:ro" -v "$RUNTIME/eval-bin:/out" -v "$RUNTIME/go-cache:/root/.cache/go-build" \
+    -w /src "$GO_BUILD_IMAGE" go build -trimpath -ldflags="-X main.sourceDigest=$source_digest" -o /out/cloud-model-eval ./cmd/cloud-model-eval
+  credentials=${CLOUD_API_ENV:-$RUNTIME/cloud-api.env}
+  local args=(-mode "$mode" -models "${CLOUD_MODELS:-anthropic:claude-sonnet-5-5}" -output "$directory" -credentials "$credentials" -budget-usd "${CLOUD_BUDGET_USD:-15}" -budget-ledger "$RUNTIME/cloud-api-budget.json")
+  [[ -z "${RESUME_DIR:-}" || "$mode" != run ]] || args+=(-resume)
+  if [[ "$mode" == run ]]; then printf '%s\n' "$directory" > "$RUNTIME/cloud-model-eval-latest"; fi
+  printf 'Private cloud evaluation directory: %s\n' "$directory"
+  # Keys are read only inside this host process; never inherited by the builder,
+  # put in argv, supplied to kagent, or substituted for the selected local model.
+  env -u KUBECONFIG -u MODEL_API_KEY -u OPENAI_API_KEY -u ANTHROPIC_API_KEY "$RUNTIME/eval-bin/cloud-model-eval" "${args[@]}"
+}

@@ -6,6 +6,10 @@ For the complete local PoC, start with the [installation and self-test guide](LO
 `make local-configure`, `make local-install`, then `make local-ui`. It includes
 browser cases for approval, rejection, repair and revocation, plus aggregate
 readiness, regression, Kyverno dry-run and cleanup targets.
+For Arash's direct API comparison, use the separate [cloud setup](CLOUD-QUICKSTART.md):
+`make cloud-api-configure`, fill the private key fields, then `make cloud-api-check`.
+Claude and OpenAI share one durable 15-USD token budget. Cloud model scores are
+not claimed by the offline adapter tests.
 See [STATUS.md](STATUS.md) for what actually ran.
 The November 30 run ended with Phase 9 teardown; that evidence remains historical.
 The December 1 continuation rebuilt the local lab with Ministral 3 8B. The new

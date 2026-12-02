@@ -114,7 +114,7 @@ func (c *Client) Discover(ctx context.Context, names []string) ([]Model, error) 
 		if len(matches) != 1 || !regexp.MustCompile(`^(sha256:)?[a-f0-9]{64}$`).MatchString(matches[0].Digest) {
 			return nil, fmt.Errorf("model %s missing, ambiguous or unpinned; never pull automatically", name)
 		}
-		if matches[0].RemoteHost != "" || matches[0].RemoteModel != "" || strings.HasSuffix(strings.ToLower(name), "-cloud") || strings.HasSuffix(strings.ToLower(name), ":cloud") {
+		if matches[0].Provider != "" || matches[0].RemoteHost != "" || matches[0].RemoteModel != "" || strings.HasSuffix(strings.ToLower(name), "-cloud") || strings.HasSuffix(strings.ToLower(name), ":cloud") {
 			return nil, fmt.Errorf("remote/cloud model refused before inference: %s", name)
 		}
 		out = append(out, matches[0])
@@ -147,7 +147,7 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message, too
 	var r Response
 	// Do not constrain output with format/json_schema: native tool behavior is measured.
 	err := c.request(ctx, "POST", "/api/chat", map[string]any{"model": model, "messages": messages, "tools": tools, "stream": false, "keep_alive": "2m", "options": map[string]any{"num_ctx": s.Context, "num_predict": s.Predict, "temperature": s.Temperature, "seed": seed}}, &r)
-	if err == nil && (r.RemoteHost != "" || r.RemoteModel != "") {
+	if err == nil && (r.Cloud != nil || len(r.Message.ProviderOutput) != 0 || r.RemoteHost != "" || r.RemoteModel != "") {
 		err = fmt.Errorf("unexpected remote inference reported; local runtime must be reviewed")
 	}
 	if err == nil && (!r.Done || r.Message.Role != "assistant" || (r.DoneReason != "stop" && r.DoneReason != "")) {

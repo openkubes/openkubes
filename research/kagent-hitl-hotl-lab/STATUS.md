@@ -15,6 +15,34 @@ All repair mandates are revoked and the periodic scheduler is suspended; the
 cluster remains available for the local demo. Start `make local-ui` for a new
 browser operator session. Exported evidence stays private outside Git.
 
+## Direct API comparison preparation — 2026-12-02
+
+Arash requested the unchanged 20-case, three-repeat comparison through direct
+APIs, with GPT-5.4 mini and Claude Sonnet 5.5 and a shared 15-USD ceiling. Claude
+can run first while OpenAI access is pending. See [key-file setup](CLOUD-QUICKSTART.md).
+
+The separate host runner is implemented and compiled. The selected OpenAI profile
+pins `gpt-5.4-mini-2026-03-17`; Claude uses `claude-sonnet-5-5`. Private key fields
+and the durable shared budget ledger were created without overriding existing
+values. Both key fields are currently empty. Offline readiness correctly rejects
+the missing Anthropic key; no HTTP/model request was made. The ledger records
+zero generation reservations and zero conservative spend. Keys and ledger have
+mode 600, and `.runtime/` remains ignored.
+
+Measured preparation checks: 94 top-level Go tests passed, including all 120
+provider/case/seed protocol combinations with simulated replies, full runner
+persistence/resume, raw-text preservation, token/cache accounting, model drift,
+credential redaction and local-only transport regression. Isolated budget and
+native-tool-ID mutants failed for their exact intended semantic reason and the
+restored source passed. Syntax, lifecycle and aggregate-workflow checks passed.
+The original challenge hash remains unchanged; grading and case source files
+were not edited. Historical model scores were not recomputed.
+
+Actual cloud inference, account credits and live API protocol behavior remain
+**NOT RUN / NOT PROVEN** until the operator supplies approved API keys and funding.
+No CLI subscription credential was repurposed as an API key. The local kagent
+runtime, authorization/mandate implementation and selected model were not changed.
+
 ## Complete local self-test entry points — 2026-12-02
 
 The [short installation/self-test guide](LOCAL-QUICKSTART.md) now connects the

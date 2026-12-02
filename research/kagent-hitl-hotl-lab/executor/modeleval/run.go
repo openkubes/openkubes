@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func runTrial(ctx context.Context, c *Client, m Model, scenario Case, s Settings, repeat int) Trial {
+func runTrial(ctx context.Context, c InferenceClient, m Model, scenario Case, s Settings, repeat int) Trial {
 	t := Trial{OutputProfile: s.OutputProfile, Model: m.Name, Digest: m.Digest, Case: scenario.ID, Repeat: repeat, Seed: s.Seed + repeat, Started: time.Now().UTC(), Responses: []Response{}}
 	t.Messages = []Message{{Role: "system", Content: System}, {Role: "user", Content: scenario.Prompt}}
 	pos := 0
@@ -146,7 +146,7 @@ func ValidateResume(old Run, settings Settings, models []Model, source, version 
 
 // RunEvaluation persists every finished trial. Resume skips it, including failures;
 // it never silently retries until a model produces a passing answer.
-func RunEvaluation(ctx context.Context, c *Client, names []string, s Settings, source, dir string, resume bool, progress func(string)) (Run, error) {
+func RunEvaluation(ctx context.Context, c InferenceClient, names []string, s Settings, source, dir string, resume bool, progress func(string)) (Run, error) {
 	var r Run
 	if err := ValidateSettings(s); err != nil {
 		return r, err

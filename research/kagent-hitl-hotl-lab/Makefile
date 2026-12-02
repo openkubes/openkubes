@@ -9,6 +9,7 @@ export INPUT_RUN
 export GRADING_VERSION
 export TOOL FINAL_PROFILE UI_REQUEST_ID
 export CONNECT_FILE
+export CLOUD_MODELS CLOUD_API_ENV CLOUD_BUDGET_USD
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "%-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -70,6 +71,32 @@ model-eval: ## Compare local models using real inference and scripted replies; n
 
 model-eval-report: ## Render the latest private evaluation without new inference
 	@bash scripts/lab.sh model-eval-report
+
+model-eval-cloud-list: ## Check reviewed OpenAI/Anthropic API model identities; no generation
+	@bash scripts/lab.sh model-eval-cloud-list
+
+cloud-api-configure: ## Create private key fields and one shared 15-USD ledger; never reset existing values
+	@bash scripts/lab.sh cloud-api-configure
+
+cloud-api-check: ## Check private key file/profile and shared budget offline; no API calls
+	@bash scripts/lab.sh cloud-api-check
+
+test-cloud-model-mutation: ## Prove isolated budget and native tool-ID mutants fail; no real API calls
+	@bash scripts/lab.sh test-cloud-model-mutation
+
+model-eval-cloud: ## Run Claude Sonnet 5.5 API benchmark; shared total budget capped at 15 USD
+	@bash scripts/lab.sh model-eval-cloud
+
+model-eval-cloud-openai: ## Run GPT-5.4 mini only; shares the same total 15-USD budget
+	@$(MAKE) model-eval-cloud CLOUD_MODELS=openai:gpt-5.4-mini
+
+model-eval-cloud-both: ## Run both API models; requires both keys and shares the same 15-USD budget
+	@$(MAKE) model-eval-cloud CLOUD_MODELS=openai:gpt-5.4-mini,anthropic:claude-sonnet-5-5
+
+model-eval-cloud-report: ## Render the separate cloud comparison without new API calls
+	@bash scripts/lab.sh model-eval-cloud-report
+
+.PHONY: cloud-api-configure cloud-api-check test-cloud-model-mutation model-eval-cloud-list model-eval-cloud model-eval-cloud-openai model-eval-cloud-both model-eval-cloud-report
 
 model-eval-regrade: ## Regrade one exact model from INPUT_RUN without inference; preserve originals
 	@bash scripts/lab.sh model-eval-regrade

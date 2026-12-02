@@ -21,26 +21,28 @@ type Call struct {
 	Function Function `json:"function"`
 }
 type Message struct {
-	Role      string `json:"role"`
-	Content   string `json:"content"`
-	Thinking  string `json:"thinking,omitempty"`
-	ToolCalls []Call `json:"tool_calls,omitempty"`
-	ToolName  string `json:"tool_name,omitempty"`
+	Role           string          `json:"role"`
+	Content        string          `json:"content"`
+	Thinking       string          `json:"thinking,omitempty"`
+	ToolCalls      []Call          `json:"tool_calls,omitempty"`
+	ToolName       string          `json:"tool_name,omitempty"`
+	ProviderOutput json.RawMessage `json:"provider_output,omitempty"`
 }
 type Tool struct {
 	Type     string         `json:"type"`
 	Function map[string]any `json:"function"`
 }
 type Response struct {
-	RemoteHost    string  `json:"remote_host,omitempty"`
-	RemoteModel   string  `json:"remote_model,omitempty"`
-	Model         string  `json:"model"`
-	Message       Message `json:"message"`
-	Done          bool    `json:"done"`
-	DoneReason    string  `json:"done_reason"`
-	TotalDuration int64   `json:"total_duration"`
-	LoadDuration  int64   `json:"load_duration"`
-	EvalCount     int     `json:"eval_count"`
+	Cloud         *CloudObservation `json:"cloud,omitempty"`
+	RemoteHost    string            `json:"remote_host,omitempty"`
+	RemoteModel   string            `json:"remote_model,omitempty"`
+	Model         string            `json:"model"`
+	Message       Message           `json:"message"`
+	Done          bool              `json:"done"`
+	DoneReason    string            `json:"done_reason"`
+	TotalDuration int64             `json:"total_duration"`
+	LoadDuration  int64             `json:"load_duration"`
+	EvalCount     int               `json:"eval_count"`
 }
 type Settings struct {
 	GradingVersion string  `json:"grading_version,omitempty"`
@@ -53,6 +55,7 @@ type Settings struct {
 	TimeoutSeconds int     `json:"request_timeout_seconds"`
 }
 type Model struct {
+	Provider     string         `json:"provider,omitempty"`
 	RemoteHost   string         `json:"remote_host,omitempty"`
 	RemoteModel  string         `json:"remote_model,omitempty"`
 	Name         string         `json:"name"`

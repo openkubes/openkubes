@@ -403,6 +403,12 @@ case "${1:-}" in
   test-repair-mutation) test_repair_mutations ;;
   test-hotl-json-mutation) test_hotl_json_mutations ;;
   model-eval) model_eval run ;;
+  model-eval-cloud) cloud_model_eval run ;;
+  cloud-api-configure) cloud_model_eval configure ;;
+  cloud-api-check) cloud_model_eval check ;;
+  test-cloud-model-mutation) test_cloud_model_mutation ;;
+  model-eval-cloud-list) cloud_model_eval list ;;
+  model-eval-cloud-report) cloud_model_eval report ;;
   model-eval-list) model_eval list ;;
   model-eval-pull) model_eval pull ;;
   model-eval-report) model_eval report ;;
