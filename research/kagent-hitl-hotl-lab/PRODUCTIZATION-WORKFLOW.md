@@ -1,0 +1,112 @@
+# OK-236 Productization Workflow
+
+Step-by-step plan for evolving this PoC into a policy-driven control plane
+(source brief: the "Productize the kagent HITL/HOTL Control Plane" prompt).
+Work stops after **every** step for human verification. Each step ends in a
+working state: the existing lab keeps building and passing its offline suites,
+and any new code builds and passes its own tests.
+
+## Ground rules
+
+- **Branches.** Work happens on `feat/ok-236-productize-control-plane`.
+  `backup/ok-236-poc-snapshot-2026-12-08` is a frozen copy of the PoC exactly
+  as found (including previously uncommitted work); never commit to it.
+  `feat/ok-236-risk-based-hitl-hotl` is untouched at `4b3f61f`.
+- **Checkpoint tags.** Each finished step is tagged `ok236-prod/step-NN`, so
+  `git diff ok236-prod/step-NN..ok236-prod/step-MM` shows exactly one review
+  unit and `git reset --hard ok236-prod/step-NN` rolls back.
+- **Strangler approach.** New code is built beside the lab. The lab is switched
+  over only once parity and security tests show the new path matches it. Old
+  paths are deleted last (Step 19).
+- **Verification vocabulary.** Every result is PASS / FAIL / NOT PROVEN and
+  names the exact command or test.
+- **Cluster safety.** Only offline containers, `envtest`, or the
+  ownership-verified `kind-ok-hitl-hotl-lab` context. Steps that touch the
+  live lab cluster are marked **[live]** and need explicit go-ahead.
+
+### Offline regression gate (run at the end of every step)
+
+| Command | Covers |
+|---|---|
+| `make test-executor` | all Go unit tests (pinned builder, `--network none`) |
+| `make test-executor-mutation` | 7 executor guard mutations |
+| `make test-repair-mutation` | 17 HOTL guard mutations |
+| `make test-hotl-json-mutation` | 4 HOTL JSON mutations |
+| `make test-operator-ui-mutation` | 8 console mutations |
+| `make test-model-eval-mutation`, `make test-cloud-model-mutation` | model-eval grading guards |
+| `make lint` | shell syntax, manifest YAML |
+| `make test`, `make test-mutation` | lifecycle/cleanup safety |
+| `make test-local-workflow`, `make test-local-workflow-mutation` | local workflow ordering/fail-closed |
+
+From Step 3 on, the new module's own suite (unit, mutation, later envtest)
+joins this gate behind one aggregate target.
+
+## Steps
+
+Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
+
+### Phase 0: Architecture, ADR review, contracts (docs only)
+
+| # | Step | Deliverable | Status |
+|---|---|---|---|
+| 0 | Backup + baseline | backup branch, WIP snapshot commit, baseline gate run, 2 pre-existing test defects fixed | ⏸ |
+| 1 | ADR and design-doc audit | `ADR-AUDIT.md` in this directory: every claim in ADR-015, ADR-021 (plus 001, 011, 017 where they touch this) and the lab's design docs checked against code, marked accurate / inaccurate / unverified, with proposed corrections | ⬜ |
+| 2 | New ADR + contracts (**Checkpoint 1**) | ADR for the unified control plane; specs for engine interfaces, policy-as-code schema (YAML + JSON Schema), DB ledger schema (SQL migrations), `UNKNOWN`/`UNVERIFIED` reconciliation state machine, OIDC identity model; ADR corrections applied; open decisions listed | ⬜ |
+
+### Phase 1: Unified engine, policy, store, `client-go`
+
+| # | Step | Deliverable | Status |
+|---|---|---|---|
+| 3 | Module scaffold + dependency strategy | new Go module at the target path approved at Checkpoint 1; pinned `go.sum`; offline-reproducible builds; aggregate `make verify` target; no behavior | ⬜ |
+| 4 | Policy-as-Code registry | typed policy loader + validator + JSON Schema; the lab's hard-coded namespace, fixtures and replica cap expressed as a policy file; parity tests | ⬜ |
+| 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ⬜ |
+| 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ⬜ |
+| 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ⬜ |
+| 8 | Reconciliation API | engine + API for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual diff, authenticated acknowledgement; mutation tests | ⬜ |
+| 9 | Executor cut-over **[live]** | lab executor binaries run on the new engine with wire-compatible `/mcp`; offline parity suite; live lab HITL + HOTL re-verified | ⬜ |
+
+### Phase 2: Native operations backend and streaming
+
+| # | Step | Deliverable | Status |
+|---|---|---|---|
+| 10 | Native collectors + clients | informer-based operations collector replacing `operations.sh`/`operations.jq`; Go executor/A2A clients; output parity tests | ⬜ |
+| 11 | Native backend + SSE | `MakeBackend` replaced; no `exec.Command` in `operatorui`; SSE stream with `app.js` `EventSource` | ⬜ |
+| 12 | Reconciliation UI **[live]** | side-by-side intended/actual view and acknowledgement flow in the console; live lab check | ⬜ |
+
+### Phase 3: Deterministic orchestration, diagnostics, GitOps
+
+| # | Step | Deliverable | Status |
+|---|---|---|---|
+| 13 | Deterministic orchestration | UI/scheduled actions call the engine directly; LLM limited to RCA and structured intents; prompt state machines and `hotl_json.go` retired | ⬜ |
+| 14 | Expanded diagnostics | read-only collectors for Services, EndpointSlices, Ingresses, HPAs, PDBs, PVCs, ResourceQuotas, Node conditions; Secret-exclusion tests | ⬜ |
+| 15 | `propose_git_pr` action | HITL-only GitOps PR action behind a pluggable git provider; never merges | ⬜ |
+
+### Phase 4: IAM, transport, packaging, CI
+
+| # | Step | Deliverable | Status |
+|---|---|---|---|
+| 16 | OIDC authentication | pluggable OIDC; local-key mode only behind an explicit dev flag; identity in audit + role checks | ⬜ |
+| 17 | mTLS + hardening | TLS/mTLS between all components; read-only root FS, probes, requests/limits; updated Kyverno policies | ⬜ |
+| 18 | Packaging + CI | Helm chart; CI running unit, mutation, `envtest`, `kind` e2e, admission and RBAC checks; PostgreSQL store tests | ⬜ |
+| 19 | Parity, evidence, retirement **[live]** | full parity + security evidence; promotion package per `research/README.md`; old lab code paths retired | ⬜ |
+
+## Step log
+
+### Step 0: Backup + baseline
+
+- Worktree note: this worktree's `.git` file points to a sandbox path
+  (`/sessions/...`) that does not exist on the Mac host. Git commands here run
+  with `GIT_DIR=<main>/.git/worktrees/openkubes-ok-236` and
+  `GIT_WORK_TREE=<this worktree>`; nothing in the worktree metadata was changed.
+- `ae24ccd` snapshot of the previously uncommitted PoC work (67 paths), no
+  content changes. Branch `backup/ok-236-poc-snapshot-2026-12-08` points here.
+- Baseline gate before any change: Go vet/test, lint, local-workflow suites
+  PASS; `make test` FAIL (sandbox lacked `scripts/operations.sh`);
+  `make test-executor-mutation` FAIL (`primitive` mutant was a no-op because
+  its `sed` pattern no longer matched the refactored guard).
+- `ce61a63` fixes the safety-test sandbox; `ed7f7c1` re-arms the primitive
+  mutation and makes every executor mutation fail if it does not change the
+  source.
+- Gate after fixes: all rows of the offline regression gate PASS.
+  `make test-report-mutation` NOT PROVEN (needs a captured live session).
+  Live-cluster checks NOT PROVEN (not run in this step).
