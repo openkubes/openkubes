@@ -187,7 +187,7 @@ func TestOperatorHostAndFramingBoundary(t *testing.T) {
 func TestMandateLimitsAndTypedCommandsCannotWiden(t *testing.T) {
 	u := newTestUI(t)
 	u.connect(t)
-	for _, body := range []string{`{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":3601,"max_uses":2,"min_interval_seconds":60}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":11,"min_interval_seconds":60}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":2,"min_interval_seconds":59}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":2,"min_interval_seconds":61}`, `{"action":"stop","namespace":"default"}`, `{"action":"stop","action":"stop"}`, `{"action":"approve","proposal_id":"wrong","digest":"wrong"}`, `{"action":"exec","command":"touch /tmp/escaped"}`, `{"action":"stop"} {"action":"grant"}`, `{"action":"reject","proposal_id":"` + strings.Repeat("a", 32) + `","digest":"` + strings.Repeat("b", 64) + `","reason":""}`} {
+	for _, body := range []string{`{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":3601,"max_uses":2,"min_interval_seconds":60}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":11,"min_interval_seconds":60}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":2,"min_interval_seconds":59}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":2,"min_interval_seconds":61}`, `{"action":"stop","namespace":"default"}`, `{"action":"stop","action":"stop"}`, `{"action":"approve","proposal_id":"wrong","digest":"wrong"}`, `{"action":"exec","command":"touch /tmp/escaped"}`, `{"action":"stop"} {"action":"grant"}`, `{"action":"revoke_mandate","mandate_id":"all"}`, `{"action":"revoke_mandate","mandate_id":"` + strings.Repeat("a", 32) + `","deployment":"repair-once"}`, `{"action":"reject","proposal_id":"` + strings.Repeat("a", 32) + `","digest":"` + strings.Repeat("b", 64) + `","reason":""}`} {
 		w := u.do("POST", "/api/action", body, "http://127.0.0.1:8086", u.csrf, true)
 		if w.Code != 400 {
 			t.Fatalf("out-of-scope console command accepted: %s %d", body, w.Code)
@@ -195,6 +195,15 @@ func TestMandateLimitsAndTypedCommandsCannotWiden(t *testing.T) {
 	}
 	if len(u.b.calls) != 0 {
 		t.Fatal("invalid console command reached backend")
+	}
+}
+func TestRevokeOneMandateReachesBackendTyped(t *testing.T) {
+	u := newTestUI(t)
+	u.connect(t)
+	id := strings.Repeat("c", 32)
+	w := u.do("POST", "/api/action", `{"action":"revoke_mandate","mandate_id":"`+id+`"}`, "http://127.0.0.1:8086", u.csrf, true)
+	if w.Code != 200 || len(u.b.calls) != 1 || u.b.calls[0].Action != "revoke_mandate" || u.b.calls[0].MandateID != id {
+		t.Fatalf("single-mandate revocation did not reach the backend: %d %+v", w.Code, u.b.calls)
 	}
 }
 func TestLockRevokesBeforeSessionRemoval(t *testing.T) {

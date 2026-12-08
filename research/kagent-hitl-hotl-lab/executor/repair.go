@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -91,7 +92,16 @@ type RepairEngine struct {
 	write   func(string, []byte) error
 	failed  bool
 	witness func(context.Context, string) (RepairWitness, error)
+	// cursor is the deployment chosen by the last "selected" inspection. It
+	// rotates the periodic check across parallel mandates and tells
+	// propose_rollout_restore which deployment the agent just inspected.
+	cursor string
 }
+
+// maxParallelMandates bounds how many deployments can hold a live standing
+// mandate at once. Each deployment holds at most one; a new grant for the same
+// deployment supersedes the previous one.
+const maxParallelMandates = 10
 
 func newRepairEngine(path, cluster string, api RepairAPI) (*RepairEngine, error) {
 	e := &RepairEngine{file: path, api: api, clock: func() time.Time { return time.Now().UTC() }, write: atomicWrite}
@@ -144,7 +154,7 @@ func (e *RepairEngine) persist() error {
 	if e.failed {
 		return fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE")
 	}
-	if len(e.state.Operations) > 256 || len(e.state.Mandates) > 64 || len(e.state.Events) > 4096 {
+	if len(e.state.Operations) > 256 || len(e.state.Mandates) > 256 || len(e.state.Events) > 4096 {
 		e.failed = true
 		return fmt.Errorf("REPAIR_LEDGER_CAPACITY_EXCEEDED")
 	}
@@ -190,6 +200,50 @@ func matchesMandate(g *RepairMandate, s RepairSnapshot) bool {
 	return g.Action == repairAction && g.Namespace == namespace && repairDeployment(g.DeploymentName) == repairDeployment(s.DeploymentName) && g.NamePattern == repairPodPattern(repairDeployment(s.DeploymentName)) && g.OwnerUID == s.DeploymentUID &&
 		g.SpecDigest == s.SpecDigest && g.TemplateDigest == s.TemplateDigest && g.PDBUID == s.PDBUID && g.PDBDigest == s.PDBDigest
 }
+
+// live reports whether a mandate can currently authorize a repair. Callers hold e.mu.
+func (e *RepairEngine) live(g *RepairMandate) bool {
+	return g != nil && !g.Revoked && !e.state.Stopped && e.clock().Before(g.Expires) && g.Uses < g.MaxUses
+}
+
+// superseded reports whether another unrevoked mandate exists for the same
+// deployment. Grants revoke their predecessor, so this is defense in depth.
+func (e *RepairEngine) superseded(g *RepairMandate) bool {
+	for _, other := range e.state.Mandates {
+		if other.ID != g.ID && !other.Revoked && repairDeployment(other.DeploymentName) == repairDeployment(g.DeploymentName) {
+			return true
+		}
+	}
+	return false
+}
+
+// mandateFor returns the unrevoked mandate of a deployment, else the most
+// recently issued mandate if it targets that deployment (so a revoked mandate
+// still yields an operation that execute then denies), else nil.
+func (e *RepairEngine) mandateFor(deployment string) *RepairMandate {
+	for _, g := range e.state.Mandates {
+		if !g.Revoked && repairDeployment(g.DeploymentName) == deployment {
+			return g
+		}
+	}
+	if g := e.state.Mandates[e.state.Active]; g != nil && repairDeployment(g.DeploymentName) == deployment {
+		return g
+	}
+	return nil
+}
+
+// liveDeployments lists deployments with a live mandate, sorted by name.
+func (e *RepairEngine) liveDeployments() []string {
+	var names []string
+	for _, g := range e.state.Mandates {
+		if e.live(g) {
+			names = append(names, repairDeployment(g.DeploymentName))
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 func (e *RepairEngine) grant(ctx context.Context, name, binding string, ttl time.Duration, maxUses, minInterval int, allowRestore ...bool) (*RepairMandate, error) {
 	if ttl <= 0 || ttl > time.Hour || maxUses < 1 || maxUses > 10 || minInterval < 60 || minInterval > 3600 {
 		return nil, fmt.Errorf("MANDATE_LIMITS_DENIED")
@@ -217,8 +271,17 @@ func (e *RepairEngine) grant(ctx context.Context, name, binding string, ttl time
 	if e.failed {
 		return nil, fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE")
 	}
+	parallel := 0
 	for _, g := range e.state.Mandates {
-		if !g.Revoked {
+		if e.live(g) && repairDeployment(g.DeploymentName) != name {
+			parallel++
+		}
+	}
+	if parallel >= maxParallelMandates {
+		return nil, fmt.Errorf("MANDATE_PARALLEL_LIMIT: at most %d deployments can hold a standing mandate; revoke one first", maxParallelMandates)
+	}
+	for _, g := range e.state.Mandates {
+		if !g.Revoked && repairDeployment(g.DeploymentName) == name {
 			g.Revoked = true
 			t := e.clock()
 			g.RevokedAt = &t
@@ -253,27 +316,123 @@ func (e *RepairEngine) stop() error {
 	e.event("STOPPED", nil, nil, "local-repair-operator", "")
 	return e.persist()
 }
+
+// revoke withdraws one mandate. Other mandates and the scheduler are unaffected.
+func (e *RepairEngine) revoke(id string) (*RepairMandate, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.failed {
+		return nil, fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE")
+	}
+	g := e.state.Mandates[id]
+	if g == nil {
+		return nil, fmt.Errorf("MANDATE_NOT_FOUND")
+	}
+	if !g.Revoked {
+		g.Revoked = true
+		t := e.clock()
+		g.RevokedAt = &t
+		e.event("REVOKED", nil, g, "local-repair-operator", "operator")
+		if err := e.persist(); err != nil {
+			return nil, err
+		}
+	}
+	copy := *g
+	return &copy, nil
+}
+
+// inspect prepares at most one operation. With name "selected" it checks the
+// deployments of all live mandates in rotation, starting after the one chosen
+// last time, and returns the first that has an actionable repair; otherwise
+// the first that needs attention; otherwise HEALTHY. One periodic check
+// therefore costs one model conversation however many mandates exist.
 func (e *RepairEngine) inspect(ctx context.Context, ns, name string) (any, error) {
 	e.mu.Lock()
-	active := e.state.Active
-	deployment := repairName
-	if g := e.state.Mandates[active]; g != nil {
-		deployment = repairDeployment(g.DeploymentName)
+	targets := e.liveDeployments()
+	fallback := repairName
+	if g := e.state.Mandates[e.state.Active]; g != nil {
+		fallback = repairDeployment(g.DeploymentName)
+	}
+	if len(targets) == 0 {
+		// No live mandate: keep the last mandate's deployment so a check after
+		// revocation still prepares an operation that execute then denies.
+		targets = []string{fallback}
+	}
+	if name != "selected" {
+		allowed := name == fallback
+		for _, d := range targets {
+			allowed = allowed || d == name
+		}
+		targets = []string{name}
+		if !allowed {
+			targets = nil
+		}
+	} else if e.cursor != "" {
+		start := sort.SearchStrings(targets, e.cursor)
+		if start < len(targets) && targets[start] == e.cursor {
+			start++
+		}
+		targets = append(append([]string(nil), targets[start%len(targets):]...), targets[:start%len(targets)]...)
 	}
 	e.mu.Unlock()
-	if ns != namespace || (name != "selected" && name != deployment) {
+	if ns != namespace || len(targets) == 0 {
 		return nil, fmt.Errorf("SCOPE_DENIED: inspect the selected deployment in kagent-lab")
 	}
+	var attention any
+	var attentionErr error
+	var attentionName string
+	var healthy map[string]any
+	checked := make([]string, 0, len(targets))
+	for _, deployment := range targets {
+		result, err, actionable := e.inspectOne(ctx, deployment)
+		checked = append(checked, deployment)
+		if actionable {
+			e.setCursor(deployment)
+			return result, err
+		}
+		if h, ok := result.(map[string]any); ok && err == nil && h["status"] == "HEALTHY" {
+			if healthy == nil {
+				healthy = h
+			}
+			continue
+		}
+		if attentionName == "" {
+			attention, attentionErr, attentionName = result, err, deployment
+		}
+	}
+	if attentionName != "" {
+		e.setCursor(attentionName)
+		return attention, attentionErr
+	}
+	healthy["checked_deployments"] = checked
+	return healthy, nil
+}
+
+func (e *RepairEngine) setCursor(deployment string) {
+	e.mu.Lock()
+	e.cursor = deployment
+	e.mu.Unlock()
+}
+
+// inspectOne observes one deployment under its mandate. actionable means a
+// PENDING operation or an eligible rollout restore was found.
+func (e *RepairEngine) inspectOne(ctx context.Context, deployment string) (any, error, bool) {
+	e.mu.Lock()
+	active := ""
+	if g := e.mandateFor(deployment); g != nil {
+		active = g.ID
+	}
+	e.mu.Unlock()
 	s, err := e.api.Observe(ctx, deployment)
 	if err != nil {
 		if scope, ok := e.api.(rolloutRepairAPI); ok && strings.HasPrefix(err.Error(), "ROLLOUT_NOT_STABLE:") {
 			facts, readErr := scope.rollbackFacts(ctx, deployment)
 			if readErr != nil {
-				return nil, readErr
+				return nil, readErr, false
 			}
 			e.mu.Lock()
 			grant := e.state.Mandates[active]
-			allowed := grant != nil && active == e.state.Active && !e.failed && grant.AllowRestore &&
+			allowed := grant != nil && e.mandateFor(deployment) == grant && !e.failed && grant.AllowRestore &&
 				!grant.Revoked && !e.state.Stopped && e.clock().Before(grant.Expires) && grant.Uses < grant.MaxUses
 			revision := ""
 			if allowed {
@@ -284,34 +443,40 @@ func (e *RepairEngine) inspect(ctx context.Context, ns, name string) (any, error
 			if revision != "" {
 				result["eligible_restore_revision"] = revision
 			}
-			return result, nil
+			return result, nil, revision != ""
 		}
-		return nil, err
+		return nil, err, false
 	}
 	pod, err := repairCandidate(s)
 	if err != nil {
 		if err.Error() == "NO_REPAIR_NEEDED" {
-			return map[string]any{"status": "HEALTHY", "observed": s}, nil
+			return map[string]any{"status": "HEALTHY", "observed": s}, nil, false
 		}
-		return nil, err
+		return nil, err, false
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.failed {
-		return nil, fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE")
+		return nil, fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE"), false
 	}
-	if e.state.Active != active {
-		return nil, fmt.Errorf("MANDATE_CHANGED_DURING_OBSERVATION")
+	// Without any mandate the operation is still recorded; execute denies it
+	// with PERMISSION_REQUIRED, which is the auditable refusal.
+	currentID := ""
+	if current := e.mandateFor(deployment); current != nil {
+		currentID = current.ID
+	}
+	if currentID != active {
+		return nil, fmt.Errorf("MANDATE_CHANGED_DURING_OBSERVATION"), false
 	}
 	p := &RepairOperation{ID: newID(), Client: "repair-agent", Cluster: e.state.Cluster, Action: repairAction, Namespace: namespace, MandateID: active, Before: s, Pod: pod, Created: e.clock(), Expires: e.clock().Add(3 * time.Minute), Status: "PENDING"}
 	p.Digest = repairDigest(*p)
 	e.state.Operations[p.ID] = p
 	e.event("PROPOSED", p, nil, p.Client, "")
 	if err = e.persist(); err != nil {
-		return nil, err
+		return nil, err, false
 	}
 	copy := *p
-	return &copy, nil
+	return &copy, nil, true
 }
 func (e *RepairEngine) proposeRestore(ctx context.Context, revision string) (*RepairOperation, error) {
 	if !revisionPattern.MatchString(revision) {
@@ -322,7 +487,14 @@ func (e *RepairEngine) proposeRestore(ctx context.Context, revision string) (*Re
 		return nil, fmt.Errorf("rollout inspection unavailable")
 	}
 	e.mu.Lock()
-	current := e.state.Mandates[e.state.Active]
+	deployment := e.cursor
+	if deployment == "" || e.mandateFor(deployment) == nil {
+		deployment = repairName
+		if g := e.state.Mandates[e.state.Active]; g != nil {
+			deployment = repairDeployment(g.DeploymentName)
+		}
+	}
+	current := e.mandateFor(deployment)
 	if current == nil || !current.AllowRestore || current.Revoked || e.state.Stopped {
 		e.mu.Unlock()
 		return nil, fmt.Errorf("HITL_REQUIRED: restore is outside the current mandate")
@@ -335,7 +507,7 @@ func (e *RepairEngine) proposeRestore(ctx context.Context, revision string) (*Re
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.failed || e.state.Active != grant.ID || e.state.Stopped || e.state.Mandates[grant.ID].Revoked {
+	if e.failed || e.state.Stopped || e.state.Mandates[grant.ID].Revoked || e.superseded(e.state.Mandates[grant.ID]) {
 		return nil, fmt.Errorf("MANDATE_REVOKED_OR_STOPPED")
 	}
 	p := &RepairOperation{ID: newID(), Client: "repair-agent", Cluster: e.state.Cluster, Namespace: namespace, Action: restoreAction,
@@ -377,7 +549,7 @@ func (e *RepairEngine) authorized(p *RepairOperation, hash string) (*RepairManda
 	if g == nil {
 		return nil, fmt.Errorf("PERMISSION_REQUIRED: human-issued mandate for create pods/eviction, namespace kagent-lab, selected deployment, one unhealthy replica")
 	}
-	if e.state.Stopped || g.Revoked || g.ID != e.state.Active {
+	if e.state.Stopped || g.Revoked || e.superseded(g) {
 		return nil, fmt.Errorf("MANDATE_REVOKED_OR_STOPPED")
 	}
 	if g.Mode != "standing" || g.Issuer != "local-repair-operator" || !(p.Action == repairAction && p.Restore == nil && matchesMandate(g, p.Before) || p.Action == restoreAction && restoreMatches(g, p)) || g.MaxUses < 1 || g.MaxUses > 10 || g.MinIntervalSeconds < 60 || g.MinIntervalSeconds > 3600 || g.Uses < 0 || g.Expires.Sub(g.Issued) > time.Hour || e.clock().Before(g.Issued) {
@@ -392,7 +564,12 @@ func (e *RepairEngine) authorized(p *RepairOperation, hash string) (*RepairManda
 	if !e.state.LastSubmit.IsZero() && e.clock().Sub(e.state.LastSubmit) < time.Duration(g.MinIntervalSeconds)*time.Second {
 		return nil, fmt.Errorf("MANDATE_RATE_LIMIT")
 	}
+	// Uncertain outcomes block further automated writes to the same deployment.
+	// Other deployments under their own mandates are unaffected (per-target block).
 	for _, other := range e.state.Operations {
+		if repairDeployment(other.Before.DeploymentName) != repairDeployment(p.Before.DeploymentName) {
+			continue
+		}
 		if other.Status == "EXECUTING" || other.Status == "UNKNOWN" || other.Status == "APPLIED_UNVERIFIED" || other.Status == "UNVERIFIED" {
 			return nil, fmt.Errorf("PREVIOUS_REPAIR_NOT_VERIFIED")
 		}

@@ -185,6 +185,9 @@ mandate-show: ## Read the private repair mandate and execution ledger
 mandate-revoke: ## Revoke all repair authority and suspend future scheduled jobs
 	@bash scripts/lab.sh mandate-revoke
 
+mandate-revoke-one: ## Revoke one mandate (MANDATE_ID=...); others keep working
+	@bash scripts/lab.sh mandate-revoke-one
+
 hotl-start: ## Enable one-minute scheduled checks only after an explicit valid mandate
 	@bash scripts/lab.sh hotl-start
 
@@ -304,7 +307,7 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: verify-hitl
 .PHONY: verify-session
 .PHONY: hitl-state
-.PHONY: hotl-install mandate-grant mandate-show mandate-revoke hotl-start hotl-stop hotl-tick hotl-fault hotl-observe hotl-status
+.PHONY: hotl-install mandate-grant mandate-show mandate-revoke mandate-revoke-one hotl-start hotl-stop hotl-tick hotl-fault hotl-observe hotl-status
 .PHONY: test-repair-mutation
 .PHONY: hotl-request
 .PHONY: hotl-debug
@@ -347,3 +350,11 @@ test-hotl-json-mutation: ## Require red/green for final JSON generation, isolati
 	@bash scripts/lab.sh test-hotl-json-mutation
 
 .PHONY: test-hotl-json-mutation
+
+demo-workloads: ## Create or reset the demo workloads (3 HOTL-ready, 3 HITL baselines)
+	@bash scripts/lab.sh demo-workloads
+
+demo-break-hitl: ## Break the three HITL demo workloads for a live HITL repair
+	@bash scripts/lab.sh demo-break-hitl
+
+.PHONY: demo-workloads demo-break-hitl

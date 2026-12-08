@@ -249,18 +249,20 @@ function render(){
  $('prepare-pdb').hidden=!state.witness.error?.startsWith('PDB_MISSING:');
  $('request-hitl').hidden=!state.witness.error?.startsWith('ROLLOUT_NOT_STABLE:');
  $('repair-state').replaceChildren(...observed);
- const m=state.repair.mandates[state.repair.current_mandate_id];
- const enable=m&&!m.revoked&&!state.repair.stopped&&new Date(m.expires_at)>new Date()&&m.uses<m.max_uses;
- const matches=(m?.deployment_name||'repair-once')===target;
- $('mandate-state').replaceChildren(node('strong',!m?'No mandate recorded':m.revoked?'Mandate revoked':new Date(m.expires_at)<=new Date()?'Mandate expired':m.uses>=m.max_uses?'Mandate exhausted':'Standing mandate'),
-  node('div',m?(m.deployment_name||'repair-once')+' · '+m.uses+' / '+m.max_uses+' uses':'Choose an eligible deployment and review a mandate','big'),
+ const active=renderMandates(target);
+ const mine=Object.values(state.repair.mandates||{}).filter(g=>mandateTarget(g)===target);
+ const m=mine.sort((a,b)=>Date.parse(b.issued_at)-Date.parse(a.issued_at))[0];
+ const enable=active.length>0;
+ $('mandate-state').replaceChildren(node('strong',!m?'No mandate for this deployment':m.revoked?'Mandate revoked':new Date(m.expires_at)<=new Date()?'Mandate expired':m.uses>=m.max_uses?'Mandate exhausted':'Standing mandate'),
+  node('div',m?target+' · '+m.uses+' / '+m.max_uses+' uses':'Review and grant a mandate for '+target,'big'),
   node('div',m?'Expires '+fmt(m.expires_at)+' · interval '+m.min_interval_seconds+'s':'Operator grant required','detail'),
-  node('div','Periodic checks '+(state.cron.suspended?'suspended':'enabled')+' · active Jobs '+state.active_jobs.length,'detail'));
+  node('div','Periodic checks '+(state.cron.suspended?'suspended':'enabled')+' · active mandates '+active.length+' · active Jobs '+state.active_jobs.length,'detail'));
  $('grant').disabled=!s?.binding||(target!=='repair-once'&&ready!==s.deployment_desired_replicas);
- $('start').disabled=!enable||!matches||!s||!state.cron.suspended;
+ $('start').disabled=!enable||!state.cron.suspended;
  $('fault').disabled=!s?.demo_fault_supported||ready!==s.deployment_desired_replicas;
  $('proof-repair').disabled=!m;$('latest').disabled=!state.latest_hotl_session;
- const ops=Object.values(state.repair.operations||{}).filter(o=>o.mandate_id===state.repair.current_mandate_id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));$('operations').replaceChildren(...(ops.length?ops.slice(0,8).map(o=>{const c=node('div',undefined,'operation '+(o.status==='VERIFIED'?'good':o.status==='DENIED'?'bad':''));c.append(node('strong',o.status),node('code',o.id));if(o.reason)c.append(node('p',o.reason));if(o.independent_readback)c.append(node('p','Independent witness: '+o.independent_readback.identity));return c;}):[node('p','No operation under this mandate.','muted')]));
+ const mineIds=new Set(mine.map(g=>g.id));
+ const ops=Object.values(state.repair.operations||{}).filter(o=>mineIds.has(o.mandate_id)).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));$('operations').replaceChildren(...(ops.length?ops.slice(0,8).map(o=>{const c=node('div',undefined,'operation '+(o.status==='VERIFIED'?'good':o.status==='DENIED'?'bad':''));c.append(node('strong',o.status),node('code',o.id));if(o.reason)c.append(node('p',o.reason));if(o.independent_readback)c.append(node('p','Independent witness: '+o.independent_readback.identity));return c;}):[node('p','No operation for this deployment.','muted')]));
  if(state.last_proof)$('proof').textContent=JSON.stringify(state.last_proof,null,2);
 }
 $('ask-hitl').onclick=()=>{
@@ -401,11 +403,34 @@ function opsCard(item,openIDs) {
  return box;
 }
 const repairVerified=o=>o.status==='VERIFIED'&&Boolean(o.independent_readback);
+const mandateTarget=g=>g.deployment_name||'repair-once';
+const liveMandates=repair=>Object.values(repair?.mandates||{}).filter(g=>!g.revoked&&!repair.stopped&&Date.parse(g.expires_at)>Date.now()&&g.uses<g.max_uses)
+ .sort((a,b)=>mandateTarget(a).localeCompare(mandateTarget(b)));
+function renderMandates(target){
+ const active=liveMandates(state.repair), ops=Object.values(state.repair.operations||{});
+ $('mandate-count').textContent=String(active.length);
+ $('mandates').replaceChildren(...(active.length?active.map(g=>{
+  const name=mandateTarget(g);
+  const last=ops.filter(o=>o.mandate_id===g.id&&o.status!=='PENDING').sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at))[0];
+  const row=node('div',undefined,'mandate-row'+(name===target?' current':''));
+  row.append(node('strong',name),
+   node('div',g.uses+' / '+g.max_uses+' uses · expires '+fmt(g.expires_at)+(g.allow_restore?' · rollback allowed':''),'detail'),
+   node('div','Granted by '+g.issuer_key_id+' · '+fmt(g.issued_at)+(last?' · last result: '+(repairVerified(last)?'verified':last.status.replaceAll('_',' ')):''),'detail'));
+  const buttons=node('div',undefined,'button-row'), select=node('button','Select'), revoke=node('button','Revoke','danger');
+  select.disabled=name===target;
+  select.onclick=()=>action({action:'select_repair',deployment:name}).catch(()=>{});
+  revoke.onclick=()=>openReview('Revoke the mandate for '+name,'Only this mandate ends. Mandates for other deployments keep working.',
+   {mandate_id:g.id,namespace:'kagent-lab',deployment:name},()=>action({action:'revoke_mandate',mandate_id:g.id}),
+   {confirm:'Revoke this mandate',facts:[['Target','kagent-lab/'+name],['Effect','No further automated repair of this deployment. Other mandates are unaffected.']]});
+  buttons.append(select,revoke);row.append(buttons);return row;
+ }):[node('p','No active mandates. Select a deployment below and grant one.','muted')]));
+ return active;
+}
 let opsKey='';
 function renderOperations(){
  if(!ops)return;
  const viewKey=JSON.stringify([ops,state?.hitl_demo?.pending,state?.hitl_demo?.task_state,state?.last_proof?.proposal_id,
-   state?.repair?.operations,state?.repair?.stopped,state?.cron?.suspended]);
+   state?.repair?.operations,state?.repair?.mandates,state?.repair?.stopped,state?.cron?.suspended]);
  if(opsKey===viewKey)return;
  opsKey=viewKey;
  $('ops-freshness').textContent=ops.problem||('Last Kubernetes observation '+fmt(ops.observed_at));
@@ -413,9 +438,9 @@ function renderOperations(){
  const workloads=ops.workloads;
  const pods=workloads.reduce((sum,w)=>sum+w.ready,0), desired=workloads.reduce((sum,w)=>sum+w.desired,0);
  const repair=state?.repair;
- const activeMandate=repair?.mandates?.[repair.current_mandate_id];
+ const liveNow=repair?liveMandates(repair):[];
  const blocked=Object.values(repair?.operations||{}).some(o=>['UNKNOWN','UNVERIFIED','APPLIED_UNVERIFIED'].includes(o.status));
- const enabled=activeMandate&&!activeMandate.revoked&&new Date(activeMandate.expires_at)>new Date()&&activeMandate.uses<activeMandate.max_uses;
+ const enabled=liveNow.length>0;
  const automation=!state?'Unknown':repair?.stopped||state.cron?.suspended?'Paused':blocked?'Review required':enabled?'Scheduled':'No write authority';
  const metrics=[['Deployment health',ops.observed_at?(workloads.length-active.length)+' / '+workloads.length:'—'],
   ['Ready replicas',ops.observed_at?pods+' / '+desired:'—'],['Open incidents',active.length],['Automation',automation]];
@@ -435,9 +460,9 @@ function renderOperations(){
   state?.hitl_demo?.task_state==='working'?'kagent is preparing a proposal.':'No actionable approvals.'),queue);
  const history=Object.values(repair?.operations||{}).filter(o=>o.status!=='PENDING')
   .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,12);
- $('ops-history').replaceChildren(node('p',activeMandate?
-  (activeMandate.deployment_name||'repair-once')+' · '+activeMandate.uses+'/'+activeMandate.max_uses+' uses · '+(activeMandate.revoked?'revoked':'expires '+fmt(activeMandate.expires_at)):
-  'No active mandate recorded.','muted'),
+ $('ops-history').replaceChildren(node('p',liveNow.length?
+  liveNow.length+' active '+(liveNow.length===1?'mandate':'mandates')+': '+liveNow.map(g=>mandateTarget(g)+' '+g.uses+'/'+g.max_uses+' uses, expires '+fmt(g.expires_at)).join(' · '):
+  'No active mandate.','muted'),
   ...history.map(o=>{
    const entry=node('div',undefined,'operation '+(repairVerified(o)?'good':''));
    const status=repairVerified(o)?'Verified':o.status.replaceAll('_',' ');

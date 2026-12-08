@@ -227,3 +227,32 @@ local_demo_resume() {
   fi
   local_demo_make local-ui
 }
+
+# Demo workloads (manifests/demo-workloads.yaml). Applying also resets every
+# demo workload to its healthy baseline.
+demo_workloads() {
+  assert_context
+  kubectl_mutate apply --server-side --force-conflicts --field-manager=ok236-demo -f "$LAB_DIR/manifests/demo-workloads.yaml"
+  local name
+  for name in hotl-cart hotl-search hotl-orders hitl-payments hitl-inventory hitl-catalog; do
+    kubectl_read rollout status "deployment/$name" -n kagent-lab --timeout=180s
+  done
+  printf 'PASS: demo workloads healthy; hotl-* have disruption budgets and can receive a mandate\n'
+}
+
+# Break the three HITL demo workloads in three different ways. Each break is a
+# new rollout; the healthy previous revision keeps serving (maxUnavailable 0).
+demo_break_hitl() {
+  assert_context
+  local name
+  for name in hitl-payments hitl-inventory hitl-catalog; do
+    kubectl_read rollout status "deployment/$name" -n kagent-lab --timeout=10s >/dev/null ||
+      die "$name is not healthy; run make demo-workloads first"
+  done
+  kubectl_mutate set image deployment/hitl-payments app=busybox:1.99 -n kagent-lab
+  kubectl_mutate patch deployment hitl-inventory -n kagent-lab --type=json \
+    -p '[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["sh","-c","echo \"FATAL: cannot reach database inventory-db:5432\" >&2; exit 1"]}]'
+  kubectl_mutate patch deployment hitl-catalog -n kagent-lab --type=json \
+    -p '[{"op":"add","path":"/spec/template/spec/containers/0/readinessProbe","value":{"exec":{"command":["test","-f","/tmp/ready"]},"periodSeconds":5,"failureThreshold":1}}]'
+  printf 'Broken: hitl-payments (missing image tag), hitl-inventory (crash on start), hitl-catalog (never Ready)\n'
+}

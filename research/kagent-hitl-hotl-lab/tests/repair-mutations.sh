@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-for mutation in revoke capacity digest witness ttl wire report-count report-status report-membership report-witness report-error observation-count final-read envelope-wire envelope-value envelope-hint envelope-healthy; do
+for mutation in revoke capacity digest witness ttl wire report-count report-status report-membership report-witness report-error observation-count final-read envelope-wire envelope-value envelope-hint envelope-healthy parallel-supersede parallel-block parallel-rotation parallel-limit; do
  rm -rf /tmp/repair-mutant
  cp -R /original /tmp/repair-mutant
  cd /tmp/repair-mutant
@@ -81,6 +81,26 @@ for mutation in revoke capacity digest witness ttl wire report-count report-stat
    reason='missing durable rejection report'
    ;;
 
+  parallel-supersede)
+   sed -i 's/if !g.Revoked \&\& repairDeployment(g.DeploymentName) == name {/if !g.Revoked {/' repair.go
+   test_name=TestRepairParallelMandatesRepairEachDeployment
+   reason='a grant for another deployment revoked an existing mandate'
+   ;;
+  parallel-block)
+   sed -i 's/if repairDeployment(other.Before.DeploymentName) != repairDeployment(p.Before.DeploymentName) {/if true {/' repair.go
+   test_name=TestRepairUncertainOutcomeBlocksOnlyItsDeployment
+   reason='uncertain outcome did not block its own deployment'
+   ;;
+  parallel-rotation)
+   sed -i 's/} else if e.cursor != "" {/} else if false {/' repair.go
+   test_name=TestRepairRotationDoesNotStarveOtherDeployments
+   reason='checks did not rotate across deployments needing attention'
+   ;;
+  parallel-limit)
+   sed -i 's/if parallel >= maxParallelMandates {/if false {/' repair.go
+   test_name=TestRepairParallelMandateLimit
+   reason='parallel mandate limit not enforced'
+   ;;
   report-status)
    sed -i 's/o.Status = p.Status/o.Status = "PENDING"/' reporting.go
    test_name=TestRepairMCPErrorRetainsDurableDenialAndErrorFlag
@@ -93,6 +113,7 @@ for mutation in revoke capacity digest witness ttl wire report-count report-stat
    ;;
 
  esac
+ if diff -r -q /original /tmp/repair-mutant > /dev/null; then echo "FAIL: repair $mutation mutation did not change the source"; exit 1; fi
  if go test -run "$test_name" . > /tmp/repair-mutation-result 2>&1;then cat /tmp/repair-mutation-result;echo "FAIL: repair $mutation mutation escaped";exit 1;fi
  cat /tmp/repair-mutation-result
  grep -q "$reason" /tmp/repair-mutation-result || { echo 'FAIL: wrong repair mutation failure cause';exit 1; }

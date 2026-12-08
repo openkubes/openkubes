@@ -21,11 +21,12 @@ operator_ui() {
 
 operator_ui_current_limits() {
   repair_state > /dev/null
-  jq -e '.mandates[.current_mandate_id] as $m | $m!=null and $m.mode=="standing" and
+  # Every live mandate is checked by the scheduler, so every one must be within the UI limits.
+  jq -e '[.mandates[] | select(.revoked==false)] as $live | ($live|length)>=1 and all($live[]; . as $m | $m.mode=="standing" and
     $m.action=="evict_unhealthy_owned_pod" and $m.namespace=="kagent-lab" and
     $m.max_uses>=1 and $m.max_uses<=10 and $m.min_interval_seconds==60 and
-    (($m.expires_at|sub("\\.[0-9]+Z$";"Z")|fromdateiso8601)-($m.issued_at|sub("\\.[0-9]+Z$";"Z")|fromdateiso8601))<=3600' \
-    "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Current mandate exceeds the operator UI limits'
+    (($m.expires_at|sub("\\.[0-9]+Z$";"Z")|fromdateiso8601)-($m.issued_at|sub("\\.[0-9]+Z$";"Z")|fromdateiso8601))<=3600)' \
+    "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'A live mandate exceeds the operator UI limits'
 }
 
 operator_ui_repair_selection() {
@@ -160,6 +161,9 @@ operator_ui_action() {
           ;;
       esac
       ;;
+    revoke_mandate)
+      MANDATE_ID=$(jq -er '.mandate_id|select(test("^[a-f0-9]{32}$"))' "$file") mandate_revoke_one > "$dir/revoke-$UI_REQUEST_ID.json"
+      ;;
     revoke_approval)
       APPROVAL=$(jq -er '.approval_id|select(test("^[a-f0-9]{32}$"))' "$file")
       approval_decision revoke > "$dir/decision-$UI_REQUEST_ID.json"
@@ -208,9 +212,13 @@ operator_ui_action() {
       ;;
     proof_repair)
       repair_state > /dev/null
-      jq -e '. as $s|any(.operations[];.mandate_id==$s.current_mandate_id and .status=="VERIFIED" and .independent_readback!=null)' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'No independently verified repair under the current mandate'
+      # With parallel mandates, prove the latest mandate of the selected deployment.
+      local mandate
+      deployment=$(operator_ui_repair_selection)
+      mandate=$(jq -er --arg d "$deployment" '[.mandates[]|select((.deployment_name//"repair-once")==$d)]|sort_by(.issued_at)|last|.id|strings' "$EVIDENCE_DIR/repair-ledger-latest.json") || die "No mandate recorded for $deployment"
+      jq -e --arg m "$mandate" 'any(.operations[];.mandate_id==$m and .status=="VERIFIED" and .independent_readback!=null)' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die "No independently verified repair under the mandate for $deployment"
       EXPECT=verified verify_repair_evidence > "$dir/repair-proof-$UI_REQUEST_ID.log"
-      jq -n --arg mandate "$(jq -r .current_mandate_id "$EVIDENCE_DIR/repair-ledger-latest.json")" --arg at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" '{result:"PASS",kind:"current-mandate-repair",mandate_id:$mandate,checked_at:$at,independent_readback_required:true}' > "$dir/latest-proof.json"
+      jq -n --arg mandate "$mandate" --arg deployment "$deployment" --arg at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" '{result:"PASS",kind:"current-mandate-repair",deployment:$deployment,mandate_id:$mandate,checked_at:$at,independent_readback_required:true}' > "$dir/latest-proof.json"
       ;;
     proof_revocation)
       repair_state > /dev/null

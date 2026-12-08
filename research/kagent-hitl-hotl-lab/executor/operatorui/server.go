@@ -40,6 +40,7 @@ type Command struct {
 	ProposalID   string `json:"proposal_id,omitempty"`
 	Digest       string `json:"digest,omitempty"`
 	ApprovalID   string `json:"approval_id,omitempty"`
+	MandateID    string `json:"mandate_id,omitempty"`
 	Reason       string `json:"reason,omitempty"`
 	TTL          int    `json:"ttl_seconds,omitempty"`
 	Uses         int    `json:"max_uses,omitempty"`
@@ -355,6 +356,11 @@ func validate(c Command, keys map[string]bool) error {
 		add("approval_id")
 		if !idPattern.MatchString(c.ApprovalID) {
 			return fmt.Errorf("approval")
+		}
+	case "revoke_mandate":
+		add("mandate_id")
+		if !idPattern.MatchString(c.MandateID) {
+			return fmt.Errorf("mandate")
 		}
 	case "review_incident":
 		add("incident_id")

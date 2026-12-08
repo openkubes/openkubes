@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -49,6 +50,11 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 		if healthy, ok := result.(map[string]any); ok && healthy["status"] == "HEALTHY" {
 			if observed, ok := healthy["observed"].(RepairSnapshot); ok {
 				report := repairModelReport(nil, observed, "")
+				if checked, ok := healthy["checked_deployments"].([]string); ok && len(checked) > 1 {
+					line := "\nChecked mandated deployments: " + strings.Join(checked, ", ") + ". None needs a repair now."
+					report.FinalReport += line
+					report.FinalResponse.FinalReport += line
+				}
 				healthy["outcome"] = report.Outcome
 				healthy["final_report"] = report.FinalReport
 				healthy["final_response"] = report.FinalResponse
@@ -117,6 +123,22 @@ func (e *RepairEngine) admin(key string) http.Handler {
 				return
 			}
 			respond(w, 200, map[string]bool{"stopped": true})
+			return
+		}
+		if r.Method == "POST" && r.URL.Path == "/revoke" {
+			var v struct {
+				ID string `json:"mandate_id"`
+			}
+			if err := decodeStrict(r.Body, &v); err != nil || !operationIDPattern.MatchString(v.ID) {
+				respond(w, 400, map[string]string{"error": "invalid mandate_id"})
+				return
+			}
+			g, err := e.revoke(v.ID)
+			if err != nil {
+				respond(w, 409, map[string]string{"error": err.Error()})
+				return
+			}
+			respond(w, 200, g)
 			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/grant" {

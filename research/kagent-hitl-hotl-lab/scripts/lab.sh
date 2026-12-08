@@ -358,6 +358,8 @@ case "${1:-}" in
   local-pause) local_demo_pause ;;
   local-resume) local_demo_resume ;;
   local-open) local_demo_open ;;
+  demo-workloads) demo_workloads ;;
+  demo-break-hitl) demo_break_hitl ;;
   local-test-admission) local_demo_admission ;;
   local-clean) local_demo_clean ;;
   configure)
@@ -394,6 +396,7 @@ case "${1:-}" in
   mandate-grant) mandate_grant ;;
   mandate-show) repair_state ;;
   mandate-revoke|hotl-stop) hotl_stop ;;
+  mandate-revoke-one) mandate_revoke_one ;;
   hotl-start) hotl_start ;;
   hotl-tick) hotl_tick ;;
   hotl-fault) hotl_fault ;;

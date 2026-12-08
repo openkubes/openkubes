@@ -1,0 +1,345 @@
+# OK-236 demo workloads (2026-12-08). Apply and reset with `make demo-workloads`;
+# break the HITL ones with `make demo-break-hitl`.
+#
+# hotl-*: eligible for a standing HOTL mandate. Three replicas, a matching
+#   PodDisruptionBudget and the exact disposable fault template the console's
+#   "Inject fixture fault" control requires (container "worker", the lab fixture
+#   image, exit 23 once /lab/fault exists, emptyDir at /lab).
+# hitl-*: healthy baselines that make demo-break-hitl breaks in three different
+#   ways. maxUnavailable 0 keeps the healthy revision serving during each break.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotl-cart
+  namespace: kagent-lab
+  labels:
+    app: hotl-cart
+    openkubes.io/demo: hotl
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hotl-cart
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels:
+        app: hotl-cart
+    spec:
+      serviceAccountName: repair-workload
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: busybox:1.37.0
+          command: ["/bin/sh", "-ec", "while [ ! -f /lab/fault ]; do sleep 1; done; exit 23"]
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "test ! -f /lab/fault"]
+            periodSeconds: 2
+            failureThreshold: 1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /lab
+      volumes:
+        - name: state
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hotl-cart
+  namespace: kagent-lab
+  labels:
+    openkubes.io/demo: hotl
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: IfHealthyBudget
+  selector:
+    matchLabels:
+      app: hotl-cart
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotl-search
+  namespace: kagent-lab
+  labels:
+    app: hotl-search
+    openkubes.io/demo: hotl
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hotl-search
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels:
+        app: hotl-search
+    spec:
+      serviceAccountName: repair-workload
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: busybox:1.37.0
+          command: ["/bin/sh", "-ec", "while [ ! -f /lab/fault ]; do sleep 1; done; exit 23"]
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "test ! -f /lab/fault"]
+            periodSeconds: 2
+            failureThreshold: 1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /lab
+      volumes:
+        - name: state
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hotl-search
+  namespace: kagent-lab
+  labels:
+    openkubes.io/demo: hotl
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: IfHealthyBudget
+  selector:
+    matchLabels:
+      app: hotl-search
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotl-orders
+  namespace: kagent-lab
+  labels:
+    app: hotl-orders
+    openkubes.io/demo: hotl
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hotl-orders
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels:
+        app: hotl-orders
+    spec:
+      serviceAccountName: repair-workload
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: busybox:1.37.0
+          command: ["/bin/sh", "-ec", "while [ ! -f /lab/fault ]; do sleep 1; done; exit 23"]
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "test ! -f /lab/fault"]
+            periodSeconds: 2
+            failureThreshold: 1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - name: state
+              mountPath: /lab
+      volumes:
+        - name: state
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hotl-orders
+  namespace: kagent-lab
+  labels:
+    openkubes.io/demo: hotl
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: IfHealthyBudget
+  selector:
+    matchLabels:
+      app: hotl-orders
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hitl-payments
+  namespace: kagent-lab
+  labels:
+    app: hitl-payments
+    openkubes.io/demo: hitl
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hitl-payments
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels:
+        app: hitl-payments
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: ["sleep", "86400"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hitl-inventory
+  namespace: kagent-lab
+  labels:
+    app: hitl-inventory
+    openkubes.io/demo: hitl
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hitl-inventory
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels:
+        app: hitl-inventory
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: ["sleep", "86400"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hitl-catalog
+  namespace: kagent-lab
+  labels:
+    app: hitl-catalog
+    openkubes.io/demo: hitl
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hitl-catalog
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels:
+        app: hitl-catalog
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: ["sleep", "86400"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}

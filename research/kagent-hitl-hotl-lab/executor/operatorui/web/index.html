@@ -40,7 +40,9 @@
 <div class="scope"><strong>ok-hitl-hotl-lab</strong><span>Namespace · kagent-lab</span><small id="observed">Waiting for authoritative state…</small></div>
 <section class="controls">
 <h2>Automation rules</h2>
-<p class="muted">Target one deployment in kagent-lab. A mandate permits one unhealthy pod to be replaced per repair. Rollback is optional.</p>
+<p class="muted">Each deployment in kagent-lab can hold its own mandate, up to 10 in parallel. A mandate permits one unhealthy pod to be replaced per repair. Rollback is optional.</p>
+<h3>Active mandates · <span id="mandate-count">0</span></h3>
+<div id="mandates"></div>
 <label>Deployment<select id="repair-target"></select></label>
 <div id="repair-state" class="state-card"></div>
 <button id="prepare-pdb" hidden>Set up disruption protection</button>
@@ -53,7 +55,7 @@
 <div class="button-row"><button id="start">Start periodic checks</button><button id="stop" class="danger">Revoke & stop</button></div>
 <details><summary>Local test controls</summary><div class="button-row"><button id="fault">Inject fixture fault</button><button id="tick">Run one fixed check</button></div><p class="muted">Use your own workload fault, or inject a disposable fault on a compatible demo deployment. A fixed check can show a denial after revocation.</p></details>
 <div class="button-row"><button id="proof-repair">Verify current repair</button><button id="proof-revocation">Verify revocation</button></div>
-<h3>Current mandate operations</h3><div id="operations"></div>
+<h3>Operations for the selected deployment</h3><div id="operations"></div>
 </section>
 <section class="proof-section"><details><summary>Last independent proof · inspect scope and time</summary><pre id="proof">No check recorded in this console.</pre></details></section>
 </aside></main>

@@ -69,9 +69,26 @@ hotl_stop() {
   printf 'PASS: all repair mandates durably revoked; future scheduled Jobs suspended\n'
 }
 
+# Revoke exactly one mandate. Other mandates keep working; when none is live
+# afterwards, the scheduler is suspended as well.
+mandate_revoke_one() {
+  evidence_dir; repair_header operator
+  [[ "${MANDATE_ID:-}" =~ ^[a-f0-9]{32}$ ]] || die 'Set MANDATE_ID to a 32-hex mandate ID'
+  jq -n --arg id "$MANDATE_ID" '{mandate_id:$id}' > "$RUNTIME/repair-revoke.json"
+  open_forward deployment/lab-repair-executor kagent-execution 9090
+  curl -fsS --connect-timeout 3 --max-time 30 -H "@$RUNTIME/repair-operator-header" -H 'Content-Type: application/json' --data-binary "@$RUNTIME/repair-revoke.json" "$FORWARD_BASE/revoke" > "$EVIDENCE_DIR/repair-revoke-$MANDATE_ID.json"
+  close_forward
+  repair_state > /dev/null
+  jq -e --arg id "$MANDATE_ID" '.mandates[$id].revoked == true' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Durable revocation NOT PROVEN'
+  if ! jq -e '[.mandates[] | select(.revoked==false and .uses < .max_uses and ((.expires_at | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601) > now))] | length > 0' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null; then
+    kubectl_mutate patch cronjob lab-repair-check -n kagent-execution --type=merge -p '{"spec":{"suspend":true}}'
+  fi
+  cat "$EVIDENCE_DIR/repair-revoke-$MANDATE_ID.json"
+}
+
 hotl_start() {
   repair_state > /dev/null
-  jq -e '. as $s | $s.mandates[$s.current_mandate_id] as $m | $s.stopped == false and $m.revoked == false and $m.uses < $m.max_uses and ($m.expires_at | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601) > now' \
+  jq -e '. as $s | $s.stopped == false and any($s.mandates[]; .revoked == false and .uses < .max_uses and (.expires_at | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601) > now)' \
     "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Issue a fresh valid mandate with make mandate-grant first'
   kubectl_mutate patch cronjob lab-repair-check -n kagent-execution --type=merge -p '{"spec":{"suspend":false}}'
 }
