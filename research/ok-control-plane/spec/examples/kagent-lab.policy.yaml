@@ -1,0 +1,113 @@
+# The OK-236 lab's hard-coded authority bounds, expressed as policy.
+# Source of each value: research/kagent-hitl-hotl-lab/executor at ok236-prod/step-00.
+# Parity notes mark where this policy is deliberately stricter than the lab code.
+apiVersion: controlplane.openkubes.io/v1alpha1
+kind: CapabilityPolicy
+metadata:
+  name: kagent-lab
+  description: Disposable kind lab for OK-236. Not a production policy.
+spec:
+  cluster:
+    name: kind-ok-hitl-hotl-lab        # uid bound by the store at first start
+  environment: lab
+  approvals:
+    oneTime:
+      required: 1
+      ttlSeconds: 120                  # core.go:361
+      proposalTTLSeconds: 600          # core.go:324
+    mandate:
+      required: 1
+    reconciliation:
+      required: 1
+  standingLimits:
+    maxTTLSeconds: 3600                # repair.go:194
+    maxUses: 10
+    minIntervalSeconds: 60
+  witness:
+    verifyTimeoutSeconds: 90           # repair.go:561
+    reconciliationMaxAgeSeconds: 120
+  namespaces:
+    - kagent-lab                       # core.go:22
+  images:
+    # Parity: the lab accepts any reference matching a character regex
+    # (core.go:229, audit S6). The fixtures only use docker.io/library images.
+    registries:
+      - docker.io/library/
+    requireDigest: false
+  gitops:
+    detection: deny                    # diagnosis.go:12-29 heuristics as safety net
+    owners: []
+  rules:
+    - name: lab-scale
+      action: scale_deployment
+      tier: HITL_REQUIRED
+      target:
+        namespace: kagent-lab
+        any: true                      # lab: any DNS-1123 Deployment name
+      requirements:
+        refuseWhenAutoscaled: true     # kubernetes.go:142-157
+      parameters:
+        replicas:
+          min: 1
+          max: 10                      # core.go:227
+
+    - name: lab-image
+      action: set_deployment_image
+      tier: HITL_REQUIRED
+      target:
+        namespace: kagent-lab
+        any: true
+      requirements:
+        podTemplateProfile: stateless-unprivileged   # rollout.go:160
+
+    - name: lab-restore
+      action: restore_rollout
+      tier: HOTL_ELIGIBLE              # HITL any healthy owned revision; HOTL pinned only
+      target:
+        namespace: kagent-lab
+        any: true
+      requirements:
+        minReplicas: 2                 # rollout.go:241
+        podDisruptionBudget: required  # rollout.go:244-252
+        podTemplateProfile: stateless-unprivileged
+        refuseWhenAutoscaled: true
+      standing:
+        pinnedTemplateOnly: true       # repair.go:353-358
+      parameters: {}
+
+    - name: lab-evict
+      action: evict_unhealthy_pod
+      tier: HOTL_ELIGIBLE
+      target:
+        namespace: kagent-lab
+        any: true
+      requirements:
+        minReplicas: 2                 # repair_kubernetes.go:214
+        podDisruptionBudget: required
+        podTemplateProfile: stateless-unprivileged
+        refuseWhenAutoscaled: true
+      parameters:
+        failureSignals:                # repair_kubernetes.go:312-328
+          - crash-loop
+          - oom-killed
+          - persistent-readiness-failure
+          - fixture-exit-code
+        fixtureExitCodes: [23]
+        readinessFailureSeconds: 30
+
+    - name: lab-ingress
+      action: set_ingress_backend
+      tier: HITL_REQUIRED
+      target:
+        namespace: kagent-lab
+        names: [lab-ingress]           # kubernetes.go:41
+      parameters:                      # kubernetes.go:164-200
+        host: lab.example.test
+        path: /
+        pathType: Prefix
+        servicePort: 80
+        backends: [healthy, healthy-alt]
+        backendService:
+          type: ClusterIP
+          selector:
+            app: healthy

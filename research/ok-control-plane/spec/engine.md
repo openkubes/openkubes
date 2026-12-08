@@ -1,0 +1,197 @@
+# Engine contract (v1alpha1)
+
+Normative for the implementation in Steps 4–9. Implements ADR-Platform-036; the
+keywords MUST/MUST NOT follow RFC 2119.
+
+## 1. Components and processes
+
+| Process | Holds | Serves | Must not hold |
+|---|---|---|---|
+| `control-plane` (Policy Authority + Contract Executor) | store credentials; per-profile write ServiceAccount; witness **public** keys | normative HTTP API (`api.openapi.yaml`) | witness private key; OIDC client secret |
+| `witness` | read-only ServiceAccount; witness **private** signing key | `POST /v1/observations` (mTLS, executor and console identities only) | any write RBAC; store write access |
+| `diagnostics` (ADR-021 provider) | read-only ServiceAccount incl. `pods/log`, `events` | ADR-021 API | write RBAC; store access |
+| `agent-adapter` | agent-facing MCP; a control-plane client credential limited to `proposer:agent` | MCP tools derived from the Candidate Proposal and diagnostics contracts | any Kubernetes RBAC; decision, mandate or reconciliation access |
+| `console` (BFF) | OIDC client; user sessions | browser UI, SSE | Kubernetes RBAC; executor or witness keys |
+
+One `control-plane` replica per execution profile is active at a time (store lease,
+see `store.md`). The lab keeps two execution profiles (`hitl`, `hotl`) to preserve
+its identity separation; production may run one profile per policy.
+
+## 2. Canonicalization profile `ok-jcs-v1`
+
+- All digests are `sha256` over RFC 8785 (JCS) canonical JSON, lowercase hex.
+- JSON input is decoded strictly: unknown fields, duplicate keys, trailing data,
+  non-integer or out-of-range (|n| > 2^53−1) numbers and invalid UTF-8 are rejected.
+- YAML input (policies) is decoded strictly: duplicate keys, anchors, aliases, merge
+  keys and explicit tags are rejected. It is then converted to JSON and canonicalized.
+- Timestamps inside digested content are RFC 3339 UTC with microseconds.
+- The profile identifier is recorded on every proposal and mandate. A record is never
+  re-canonicalized under a different profile (INV-035-6).
+
+## 3. Digested objects
+
+```text
+proposal.digest = sha256(JCS({
+  schema: "ok.proposal/v1", canonicalizer, cluster_uid, policy_digest, rule_name,
+  action, target: {namespace, kind, name, uid}, parameters, before, request,
+  expected, origin, mandate_id, created_at, expires_at }))
+
+review_artifact = renderer(proposal content)     // deterministic, versioned
+review_digest   = sha256(JCS(review_artifact))
+
+mandate.digest  = sha256(JCS({
+  schema: "ok.mandate/v1", canonicalizer, cluster_uid, policy_digest, rule_name,
+  action, target: {namespace, kind, name, uid}, pins, options, ttl_seconds,
+  max_uses, min_interval_seconds, created_at }))
+
+request_digest  = sha256(JCS(request))           // exact API body/bodies
+transition_id   = "ok-tx-" + proposal.id         // also the correlation annotation value
+
+reconciliation.binding_digest = sha256(JCS({
+  schema: "ok.reconciliation/v1", operation_id, attestation_id,
+  attestation_payload_digest, classification, note }))
+```
+
+The **review artifact** is what the human sees: target, before and after values of
+every changed field, effective defaults, live safety facts used, rollback note,
+expiry, and the RCA reference. It is structured JSON. The console renders it
+without adding facts. A decision binds both `proposal.digest` and `review_digest`
+(INV-035-5).
+
+## 4. Action plugin interface
+
+```go
+package engine
+
+type Tier string // READ_ONLY, HOTL_ELIGIBLE, HITL_REQUIRED, DENIED
+
+type Plugin interface {
+	Action() string
+	TierFloor() Tier   // HITL_REQUIRED, or HOTL_ELIGIBLE for HOTL-capable plugins
+	HOTLCapable() bool
+
+	// ValidateRule checks rule parameters beyond JSON Schema (policy.md P-rules).
+	ValidateRule(rule policy.Rule, p *policy.Policy) error
+
+	// Plan reads live state (read identity only) and returns the canonical
+	// proposal content, or a refusal. It never mutates. Untrusted input
+	// (agent intents) enters only through req.
+	Plan(ctx context.Context, live LiveReader, rule policy.Rule, req Request) (Plan, error)
+
+	// Detect runs only under an active mandate (deterministic HOTL origin).
+	// It returns nil when nothing needs to be done.
+	Detect(ctx context.Context, live LiveReader, rule policy.Rule, m Mandate) (*Request, error)
+
+	// Revalidate re-reads live state at execution time and fails on any
+	// difference from plan.Before or the mandate pins.
+	Revalidate(ctx context.Context, live LiveReader, plan Plan, m *Mandate) error
+
+	// Submit performs exactly one Kubernetes API call carrying server-enforced
+	// preconditions and, where supported, the transition annotation.
+	Submit(ctx context.Context, w Writer, plan Plan, transitionID string) error
+
+	// ObservationSpec names the read-only objects the witness must observe.
+	ObservationSpec(plan Plan) ObservationSpec
+
+	// Satisfied decides VERIFIED from an attested observation.
+	Satisfied(plan Plan, obs Observation) bool
+
+	// Suggest classifies an attested observation for reconciliation.
+	Suggest(plan Plan, obs Observation, transitionID string) Classification
+}
+```
+
+Plugins are registered at compile time. There is no generic patch plugin, no
+runtime plugin loading, and no plugin parameter that names an arbitrary JSON path.
+
+## 5. Execution sequence
+
+`T(...)` marks one store transaction.
+
+```text
+execute(op_source):                  // op_source = authorization | mandate
+  T( load proposal, authority; check digests, status, expiry, revocation, uses,
+     interval, open block on target, active policy digest == proposal policy digest )
+  plugin.Revalidate(live)            // outside the transaction, read identity
+  check expiry again
+  T( re-check authority and block (state may have changed during the read);
+     consume authority (authorization CONSUMED | mandate uses+1, last_submission_at);
+     proposal EXECUTED; insert operation EXECUTING; open block; append events )
+  check expiry again
+     -> expired: T( operation NOT_SUBMITTED; clear block (cleared_by='outcome') ); stop
+  err := plugin.Submit(writer, transition_id)
+  T( operation REFUSED | UNKNOWN | APPLIED_UNVERIFIED (+ api_result);
+     REFUSED clears the block (cleared_by='outcome'): the API server answered
+       that nothing was applied;
+     UNKNOWN under a mandate -> mandate SUSPENDED )
+  if APPLIED_UNVERIFIED: schedule verification (asynchronous)
+
+verify(op):                           // repeated until satisfied or deadline
+  attestation := witness.Observe(plugin.ObservationSpec(plan))   // signed
+  check signature, key id, witness identity, cluster, freshness > op.claimed_at
+  T( insert attestation (verdict); if plugin.Satisfied -> operation VERIFIED,
+     clear block (cleared_by='verification', clearing_ref=attestation.id) )
+  deadline passed -> T( operation UNVERIFIED; mandate SUSPENDED if any )
+```
+
+Rules:
+
+- Revocation and `stop` take the same store lock as the claim transaction, so a
+  revocation committed before the claim always wins.
+- A crash between claim and result leaves `EXECUTING`. On start, the engine converts
+  every `EXECUTING` operation to `UNKNOWN` (block stays open; mandate suspended)
+  before it serves requests.
+- `APPLIED_UNVERIFIED` operations resume verification after restart until their
+  deadline (`policy.witness.verifyTimeoutSeconds` from `result_at`).
+- Nothing in this sequence ever calls `Submit` twice for one operation.
+
+## 6. API error classification
+
+| Observation | Status | Reason |
+|---|---|---|
+| connection could not be established (dial error before any byte was sent) | `NOT_SUBMITTED` | definitively not sent |
+| HTTP 400, 403, 404, 409, 410, 422 | `REFUSED` | the API server answered and did not apply the request; 422 includes failed JSON Patch `test` preconditions |
+| HTTP 429 from the Eviction API | `REFUSED` | disruption budget refused the eviction |
+| any other 4xx | `REFUSED` | answered, not applied |
+| HTTP 2xx | `APPLIED_UNVERIFIED` | acknowledged only |
+| HTTP 5xx, timeout, reset, EOF after sending, context cancellation after sending | `UNKNOWN` | the request may have been applied |
+
+A `REFUSED` or `NOT_SUBMITTED` outcome consumed its authority (one-time
+authorization stays `CONSUMED`; a mandate use stays counted), because the claim
+happened first. This preserves "never restore consumed authority".
+
+## 7. HOTL detector loop
+
+For each `ACTIVE` mandate, at most once per `min_interval_seconds`:
+
+1. `plugin.Detect` against live state; nothing to do → record `CHECK_HEALTHY` event.
+2. A request → `plugin.Plan` → proposal with `origin=detector`, `mandate_id` set,
+   tier `HOTL_ELIGIBLE` → `execute(mandate)`.
+3. Any refusal from Plan or Revalidate is recorded as an event and does not consume
+   a use.
+
+The loop is deterministic Go. An LLM may later summarize what happened for the
+operator; that summary is never shown as status.
+
+## 8. Agent-facing surface
+
+The agent adapter exposes only:
+
+- `propose_change(action, target, parameters, intent_ref?)` → proposal ID, tier,
+  review summary. No digest is returned to the agent.
+- `get_proposal(id)` → status rendered from the ledger.
+- ADR-021 diagnostics tools.
+
+There is no execute, approve, mandate, reconcile or stop tool. Agent credentials
+addressing those control-plane endpoints receive 403 (ADR-036 acceptance criterion 2).
+
+## 9. Lab compatibility (until Step 19)
+
+The lab's MCP tool names and wire shapes (`propose_change`, `execute_change`,
+`get_proposal`, `inspect_repair`, `execute_repair`, `propose_rollout_restore`) stay
+available on the lab profile through a compatibility adapter, so the existing
+kagent agents keep working during the cut-over (Step 9). The compatibility
+`execute_change` only succeeds if a one-time authorization already exists, exactly
+as today. Lab action names map to v1 names: `set_deployment_replicas` →
+`scale_deployment`, `restore_deployment_rollout` → `restore_rollout`,
+`evict_unhealthy_owned_pod` → `evict_unhealthy_pod`.

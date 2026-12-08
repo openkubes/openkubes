@@ -1,0 +1,345 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openkubes.org/schemas/controlplane/v1alpha1/capability-policy.json",
+  "title": "CapabilityPolicy",
+  "description": "Declarative capability registry for the human-authorized workload mutation control plane (ADR-Platform-036 §4). Default deny: anything not matched by exactly one rule is DENIED. Structural rules are enforced here; semantic rules that JSON Schema cannot express are listed in spec/policy.md and enforced by the loader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "controlplane.openkubes.io/v1alpha1" },
+    "kind": { "const": "CapabilityPolicy" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/dnsLabel" },
+        "description": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cluster", "environment", "approvals", "namespaces", "rules"],
+      "properties": {
+        "cluster": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": { "$ref": "#/$defs/dnsSubdomain" },
+            "uid": {
+              "description": "UID of the kube-system Namespace. Optional; when omitted, the store binds the UID observed at first start and refuses any other cluster afterwards.",
+              "$ref": "#/$defs/uid"
+            }
+          }
+        },
+        "environment": {
+          "description": "production forces approvals >= 2 for all decision kinds (loader rule P1).",
+          "enum": ["lab", "staging", "production"]
+        },
+        "approvals": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["oneTime", "mandate", "reconciliation"],
+          "properties": {
+            "oneTime": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["required"],
+              "properties": {
+                "required": { "$ref": "#/$defs/approvalCount" },
+                "ttlSeconds": { "type": "integer", "minimum": 30, "maximum": 600, "default": 120 },
+                "proposalTTLSeconds": { "type": "integer", "minimum": 60, "maximum": 3600, "default": 600 }
+              }
+            },
+            "mandate": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["required"],
+              "properties": { "required": { "$ref": "#/$defs/approvalCount" } }
+            },
+            "reconciliation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["required"],
+              "properties": { "required": { "$ref": "#/$defs/approvalCount" } }
+            }
+          }
+        },
+        "standingLimits": {
+          "description": "Tightens the ADR-036 hard caps (1 h, 10 uses, >= 60 s interval). Cannot widen them.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxTTLSeconds": { "type": "integer", "minimum": 60, "maximum": 3600, "default": 3600 },
+            "maxUses": { "type": "integer", "minimum": 1, "maximum": 10, "default": 10 },
+            "minIntervalSeconds": { "type": "integer", "minimum": 60, "maximum": 3600, "default": 60 }
+          }
+        },
+        "witness": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "verifyTimeoutSeconds": { "type": "integer", "minimum": 10, "maximum": 900, "default": 90 },
+            "reconciliationMaxAgeSeconds": { "type": "integer", "minimum": 10, "maximum": 900, "default": 120 }
+          }
+        },
+        "namespaces": {
+          "description": "Every rule target namespace must appear here (loader rule P2). kube-system, kube-public, kube-node-lease and the control plane's own namespaces are always refused (loader rule P3).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/dnsLabel" }
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["registries"],
+          "properties": {
+            "registries": {
+              "description": "Allowed prefixes of the normalized image reference, e.g. docker.io/library/ for busybox:1.37.0.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*(:[0-9]+)?(/[a-z0-9._/-]*)?$", "maxLength": 255 }
+            },
+            "requireDigest": { "type": "boolean", "default": false }
+          }
+        },
+        "gitops": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "detection": {
+              "description": "deny: label/annotation heuristics refuse direct mutation even without a declared owner (safety net only).",
+              "enum": ["deny", "off"],
+              "default": "deny"
+            },
+            "owners": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/gitopsOwner" }
+            }
+          }
+        },
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/rule" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "dnsLabel": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" },
+    "dnsSubdomain": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$" },
+    "uid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "approvalCount": { "type": "integer", "minimum": 1, "maximum": 5 },
+    "tier": { "enum": ["READ_ONLY", "HOTL_ELIGIBLE", "HITL_REQUIRED", "DENIED"] },
+    "labelSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["matchLabels"],
+      "properties": {
+        "matchLabels": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^([a-z0-9.-]{1,253}/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$" },
+          "additionalProperties": { "type": "string", "maxLength": 63 }
+        }
+      }
+    },
+    "target": {
+      "description": "Exactly one of names, selector or any. The object kind is implied by the action.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace"],
+      "properties": {
+        "namespace": { "$ref": "#/$defs/dnsLabel" },
+        "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/dnsSubdomain" } },
+        "selector": { "$ref": "#/$defs/labelSelector" },
+        "any": { "const": true }
+      },
+      "oneOf": [
+        { "required": ["names"] },
+        { "required": ["selector"] },
+        { "required": ["any"] }
+      ]
+    },
+    "requirements": {
+      "description": "Live safety predicates. A predicate that cannot be proven refuses the request or raises it to HITL; it never lowers the tier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "minReplicas": { "type": "integer", "minimum": 2, "maximum": 1000 },
+        "podDisruptionBudget": { "enum": ["required", "not-required"] },
+        "podTemplateProfile": {
+          "description": "stateless-unprivileged: no host access, no Secret references, emptyDir-only volumes, restricted securityContext, token automount disabled.",
+          "enum": ["stateless-unprivileged", "any"]
+        },
+        "refuseWhenAutoscaled": { "type": "boolean", "default": true }
+      }
+    },
+    "standing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pinnedTemplateOnly": {
+          "description": "restore_rollout under a mandate may only restore the template digest pinned at issuance.",
+          "type": "boolean"
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "required": ["name", "action", "tier", "target"],
+      "properties": {
+        "name": { "$ref": "#/$defs/dnsLabel" },
+        "action": {
+          "enum": ["scale_deployment", "set_deployment_image", "restore_rollout", "evict_unhealthy_pod", "set_ingress_backend", "propose_git_pr"]
+        },
+        "tier": { "$ref": "#/$defs/tier" },
+        "target": { "$ref": "#/$defs/target" },
+        "requirements": { "$ref": "#/$defs/requirements" },
+        "standing": { "$ref": "#/$defs/standing" },
+        "parameters": { "type": "object" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "scale_deployment" } } },
+          "then": {
+            "properties": {
+              "tier": { "enum": ["HITL_REQUIRED", "DENIED"] },
+              "parameters": {
+                "type": "object", "additionalProperties": false, "required": ["replicas"],
+                "properties": {
+                  "replicas": {
+                    "type": "object", "additionalProperties": false, "required": ["min", "max"],
+                    "properties": {
+                      "min": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                      "max": { "type": "integer", "minimum": 1, "maximum": 1000 }
+                    }
+                  }
+                }
+              }
+            },
+            "required": ["parameters"]
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "set_deployment_image" } } },
+          "then": {
+            "properties": {
+              "tier": { "enum": ["HITL_REQUIRED", "DENIED"] },
+              "parameters": {
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                  "containers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/dnsLabel" } }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "restore_rollout" } } },
+          "then": {
+            "properties": {
+              "tier": { "enum": ["HOTL_ELIGIBLE", "HITL_REQUIRED", "DENIED"] },
+              "parameters": { "type": "object", "additionalProperties": false, "properties": {} }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "evict_unhealthy_pod" } } },
+          "then": {
+            "properties": {
+              "tier": { "enum": ["HOTL_ELIGIBLE", "HITL_REQUIRED", "DENIED"] },
+              "parameters": {
+                "type": "object", "additionalProperties": false, "required": ["failureSignals"],
+                "properties": {
+                  "failureSignals": {
+                    "type": "array", "minItems": 1, "uniqueItems": true,
+                    "items": { "enum": ["crash-loop", "oom-killed", "persistent-readiness-failure", "fixture-exit-code"] }
+                  },
+                  "fixtureExitCodes": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 255 } },
+                  "readinessFailureSeconds": { "type": "integer", "minimum": 10, "maximum": 3600, "default": 30 }
+                }
+              }
+            },
+            "required": ["parameters"]
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "set_ingress_backend" } } },
+          "then": {
+            "properties": {
+              "tier": { "enum": ["HITL_REQUIRED", "DENIED"] },
+              "parameters": {
+                "type": "object", "additionalProperties": false, "required": ["host", "path", "pathType", "servicePort", "backends"],
+                "properties": {
+                  "host": { "$ref": "#/$defs/dnsSubdomain" },
+                  "path": { "type": "string", "pattern": "^/[^\\s]*$", "maxLength": 256 },
+                  "pathType": { "enum": ["Prefix", "Exact"] },
+                  "servicePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                  "backends": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/dnsLabel" } },
+                  "backendService": {
+                    "description": "Every backend Service must match these fields exactly.",
+                    "type": "object", "additionalProperties": false,
+                    "properties": {
+                      "type": { "enum": ["ClusterIP"] },
+                      "selector": { "type": "object", "additionalProperties": { "type": "string" } }
+                    }
+                  }
+                }
+              }
+            },
+            "required": ["parameters"]
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "propose_git_pr" } } },
+          "then": {
+            "properties": {
+              "tier": { "enum": ["HITL_REQUIRED", "DENIED"] },
+              "parameters": {
+                "type": "object", "additionalProperties": false, "required": ["owner"],
+                "properties": {
+                  "owner": { "description": "Name of a spec.gitops.owners entry.", "$ref": "#/$defs/dnsLabel" },
+                  "allowedChanges": {
+                    "type": "array", "minItems": 1, "uniqueItems": true,
+                    "items": { "enum": ["replicas", "image", "restore-template"] }
+                  }
+                }
+              }
+            },
+            "required": ["parameters"]
+          }
+        },
+        {
+          "if": { "properties": { "tier": { "const": "HOTL_ELIGIBLE" } }, "required": ["tier"] },
+          "then": { "required": ["requirements"] }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "gitopsOwner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "target", "provider", "repository", "baseBranch", "path"],
+      "properties": {
+        "name": { "$ref": "#/$defs/dnsLabel" },
+        "target": { "$ref": "#/$defs/target" },
+        "provider": { "enum": ["github", "gitea"] },
+        "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+        "baseBranch": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,200}$" },
+        "path": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,512}$" },
+        "candidateBranchPrefix": {
+          "description": "Candidate branches must lie outside every ref watched by a GitOps controller (ADR-035 INV-035-3).",
+          "type": "string", "pattern": "^[A-Za-z0-9._-]+/$", "default": "openkubes-proposals/"
+        },
+        "apiURL": { "type": "string", "pattern": "^https://[^\\s]+$" }
+      }
+    }
+  }
+}

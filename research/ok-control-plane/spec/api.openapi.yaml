@@ -1,0 +1,661 @@
+openapi: 3.1.0
+info:
+  title: OpenKubes workload mutation control plane
+  version: 1.0.0-alpha.1
+  summary: Normative API for ADR-Platform-036 (draft).
+  description: |
+    Human principals authenticate with OIDC access tokens (audience
+    openkubes-control-plane). Services authenticate with mTLS client
+    certificates. Agent adapters may only create proposals and read their own
+    proposals. Every state-changing response carries the resulting record as
+    rendered from the ledger; nothing here is derived from model output.
+servers:
+  - url: https://ok-control-plane.ok-system.svc:8443
+security:
+  - oidc: []
+  - mtls: []
+tags:
+  - name: proposals
+  - name: mandates
+  - name: operations
+  - name: reconciliation
+  - name: policy
+  - name: audit
+paths:
+  /v1/proposals:
+    post:
+      tags: [proposals]
+      operationId: createProposal
+      summary: Create a candidate proposal (agent, human or detector origin is server-attested).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProposalCreate'}
+      responses:
+        '201':
+          description: Proposal recorded; tier and review artifact computed from live state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Proposal'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    get:
+      tags: [proposals]
+      operationId: listProposals
+      parameters:
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/ProposalStatus'}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Page of proposals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Proposal'}}
+                  next_cursor: {type: string}
+  /v1/proposals/{id}:
+    get:
+      tags: [proposals]
+      operationId: getProposal
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Proposal.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Proposal'}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/proposals/{id}/decisions:
+    post:
+      tags: [proposals]
+      operationId: decideProposal
+      summary: Record one human decision. When the policy's approval count is reached, a one-time authorization is issued and execution starts.
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecisionCreate'}
+      responses:
+        '201':
+          description: Decision recorded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DecisionResult'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/authorizations/{id}/revoke:
+    post:
+      tags: [proposals]
+      operationId: revokeAuthorization
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Reason'}
+      responses:
+        '200': {description: Revoked.}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/mandates:
+    post:
+      tags: [mandates]
+      operationId: requestMandate
+      summary: Request a standing mandate for a HOTL-eligible rule; counts as the requester's approval.
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MandateCreate'}
+      responses:
+        '201':
+          description: Mandate recorded (ACTIVE when approvals are complete, else PENDING_APPROVAL).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Mandate'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    get:
+      tags: [mandates]
+      operationId: listMandates
+      responses:
+        '200':
+          description: Mandates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Mandate'}}
+  /v1/mandates/{id}/decisions:
+    post:
+      tags: [mandates]
+      operationId: decideMandate
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecisionCreate'}
+      responses:
+        '201':
+          description: Decision recorded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DecisionResult'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/mandates/{id}/revoke:
+    post:
+      tags: [mandates]
+      operationId: revokeMandate
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Reason'}
+      responses:
+        '200':
+          description: Revoked before the next authority check.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Mandate'}
+  /v1/automation/stop:
+    post:
+      tags: [mandates]
+      operationId: stopAutomation
+      summary: Revoke every active and pending mandate and stop the detector loop.
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Reason'}
+      responses:
+        '200':
+          description: Stopped.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked_mandates]
+                properties:
+                  revoked_mandates: {type: array, items: {$ref: '#/components/schemas/Id'}}
+  /v1/operations:
+    get:
+      tags: [operations]
+      operationId: listOperations
+      parameters:
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/OperationStatus'}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Page of operations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Operation'}}
+                  next_cursor: {type: string}
+  /v1/operations/{id}:
+    get:
+      tags: [operations]
+      operationId: getOperation
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Operation with attestations.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Operation'}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/blocks:
+    get:
+      tags: [operations]
+      operationId: listOpenBlocks
+      responses:
+        '200':
+          description: Open blocks.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Block'}}
+  /v1/operations/{id}/reconciliation/evidence:
+    post:
+      tags: [reconciliation]
+      operationId: collectReconciliationEvidence
+      summary: Ask the witness for a fresh signed observation; mutates nothing.
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      security: [{oidc: []}]
+      responses:
+        '201':
+          description: Evidence for a side-by-side comparison.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReconciliationEvidence'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/operations/{id}/reconciliation:
+    post:
+      tags: [reconciliation]
+      operationId: acknowledgeReconciliation
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReconciliationCreate'}
+      responses:
+        '201':
+          description: Reconciliation recorded (COMPLETED, or PENDING_APPROVAL in production).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reconciliation'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/reconciliations/{id}/decisions:
+    post:
+      tags: [reconciliation]
+      operationId: decideReconciliation
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecisionCreate'}
+      responses:
+        '201':
+          description: Decision recorded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DecisionResult'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/policy:
+    get:
+      tags: [policy]
+      operationId: getActivePolicy
+      responses:
+        '200':
+          description: Active policy and digest.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [digest, document, activated_at]
+                properties:
+                  digest: {$ref: '#/components/schemas/Digest'}
+                  document: {type: object}
+                  activated_at: {type: string, format: date-time}
+  /v1/policy/activations:
+    post:
+      tags: [policy]
+      operationId: activatePolicy
+      security: [{oidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/yaml:
+            schema: {type: string}
+      responses:
+        '201': {description: Activated (or pending a second policy_admin in production).}
+        '422': {$ref: '#/components/responses/Error'}
+  /v1/events:
+    get:
+      tags: [audit]
+      operationId: listEvents
+      parameters:
+        - {name: after_seq, in: query, schema: {type: integer, minimum: 0}}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: Events in sequence order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Event'}}
+  /v1/stream:
+    get:
+      tags: [audit]
+      operationId: streamEvents
+      summary: Server-sent events; each message is one Event. Resume with Last-Event-ID (= seq).
+      parameters:
+        - {name: Last-Event-ID, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+  /v1/audit/export:
+    get:
+      tags: [audit]
+      operationId: exportAudit
+      security: [{oidc: []}]
+      parameters:
+        - {name: from_seq, in: query, required: true, schema: {type: integer, minimum: 1}}
+        - {name: to_seq, in: query, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: Signed JSONL export (see store.md).
+          content:
+            application/jsonl:
+              schema: {type: string}
+  /healthz:
+    get:
+      operationId: health
+      security: []
+      responses:
+        '200': {description: Process alive. Returns no ledger data.}
+  /readyz:
+    get:
+      operationId: ready
+      security: []
+      responses:
+        '200': {description: Store reachable, lease held, audit chain intact, policy active.}
+        '503': {description: Not ready; writes refused.}
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://issuer.example/.well-known/openid-configuration
+    mtls:
+      type: mutualTLS
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+    Cursor:
+      name: cursor
+      in: query
+      schema: {type: string, maxLength: 256}
+  responses:
+    Error:
+      description: Refusal with a stable machine-readable code.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Id: {type: string, pattern: '^[0-9a-f]{32}$'}
+    Digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+    Action:
+      enum: [scale_deployment, set_deployment_image, restore_rollout, evict_unhealthy_pod, set_ingress_backend, propose_git_pr]
+    Tier: {enum: [HOTL_ELIGIBLE, HITL_REQUIRED]}
+    ProposalStatus: {enum: [PENDING, AUTHORIZED, REJECTED, EXPIRED, SUPERSEDED, EXECUTED]}
+    OperationStatus:
+      enum: [EXECUTING, NOT_SUBMITTED, REFUSED, UNKNOWN, APPLIED_UNVERIFIED, VERIFIED, UNVERIFIED, RECONCILED]
+    Classification: {enum: [MATCHES_INTENDED, MATCHES_BEFORE, DIVERGED, TARGET_GONE]}
+    Principal:
+      type: object
+      required: [iss, sub, auth_method]
+      properties:
+        iss: {type: string}
+        sub: {type: string}
+        display: {type: string}
+        auth_method: {enum: [oidc, dev, service]}
+    Target:
+      type: object
+      additionalProperties: false
+      required: [namespace, name]
+      properties:
+        namespace: {type: string, pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'}
+        name: {type: string, pattern: '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$'}
+    ProposalCreate:
+      type: object
+      additionalProperties: false
+      required: [action, target, parameters]
+      properties:
+        action: {$ref: '#/components/schemas/Action'}
+        target: {$ref: '#/components/schemas/Target'}
+        parameters:
+          description: Typed per action (engine.md §4); unknown fields are rejected.
+          type: object
+        intent_ref:
+          description: Optional reference to an ADR-021 diagnostic or remediation intent. Never trusted as content.
+          type: string
+          maxLength: 256
+    Proposal:
+      type: object
+      required: [id, action, target, tier, origin, proposer, status, digest, review_digest, review_artifact, created_at, expires_at, approvals_required, approvals]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        action: {$ref: '#/components/schemas/Action'}
+        target:
+          allOf:
+            - $ref: '#/components/schemas/Target'
+            - type: object
+              properties:
+                kind: {type: string}
+                uid: {type: string}
+        tier: {$ref: '#/components/schemas/Tier'}
+        origin: {enum: [human, agent, detector]}
+        proposer: {$ref: '#/components/schemas/Principal'}
+        rule_name: {type: string}
+        policy_digest: {$ref: '#/components/schemas/Digest'}
+        status: {$ref: '#/components/schemas/ProposalStatus'}
+        status_reason: {type: string}
+        digest: {$ref: '#/components/schemas/Digest'}
+        review_digest: {$ref: '#/components/schemas/Digest'}
+        review_artifact:
+          description: Deterministic human review rendering (engine.md §3).
+          type: object
+        canonicalizer_version: {type: string}
+        renderer_version: {type: string}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        approvals_required: {type: integer, minimum: 1}
+        approvals: {type: array, items: {$ref: '#/components/schemas/Decision'}}
+        operation_id: {$ref: '#/components/schemas/Id'}
+    DecisionCreate:
+      type: object
+      additionalProperties: false
+      required: [verdict, subject_digest]
+      properties:
+        verdict: {enum: [approve, reject]}
+        subject_digest:
+          description: Digest of the proposal, mandate or reconciliation binding being decided.
+          $ref: '#/components/schemas/Digest'
+        review_digest:
+          description: Required for proposals (INV-035-5).
+          $ref: '#/components/schemas/Digest'
+        reason: {type: string, maxLength: 2000}
+    Decision:
+      type: object
+      required: [id, verdict, actor, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        verdict: {enum: [approve, reject]}
+        reason: {type: string}
+        actor: {$ref: '#/components/schemas/Principal'}
+        created_at: {type: string, format: date-time}
+    DecisionResult:
+      type: object
+      required: [decision, subject_status]
+      properties:
+        decision: {$ref: '#/components/schemas/Decision'}
+        subject_status: {type: string}
+        authorization_id: {$ref: '#/components/schemas/Id'}
+        operation_id: {$ref: '#/components/schemas/Id'}
+    Reason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 2000}
+    MandateCreate:
+      type: object
+      additionalProperties: false
+      required: [action, target, ttl_seconds, max_uses, min_interval_seconds, baseline_digest]
+      properties:
+        action: {enum: [evict_unhealthy_pod, restore_rollout]}
+        target: {$ref: '#/components/schemas/Target'}
+        ttl_seconds: {type: integer, minimum: 60, maximum: 3600}
+        max_uses: {type: integer, minimum: 1, maximum: 10}
+        min_interval_seconds: {type: integer, minimum: 60, maximum: 3600}
+        baseline_digest:
+          description: Digest of the baseline the requester reviewed; refused if live state changed since.
+          $ref: '#/components/schemas/Digest'
+        options:
+          type: object
+          additionalProperties: false
+          properties:
+            allow_restore: {type: boolean, default: false}
+    Mandate:
+      type: object
+      required: [id, action, target, status, digest, pins, ttl_seconds, max_uses, uses, min_interval_seconds, approvals_required, approvals]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        action: {enum: [evict_unhealthy_pod, restore_rollout]}
+        target: {$ref: '#/components/schemas/Target'}
+        status: {enum: [PENDING_APPROVAL, ACTIVE, REJECTED, REVOKED, SUSPENDED, EXPIRED, EXHAUSTED]}
+        status_reason: {type: string}
+        digest: {$ref: '#/components/schemas/Digest'}
+        pins:
+          type: object
+          properties:
+            deployment_uid: {type: string}
+            spec_digest: {$ref: '#/components/schemas/Digest'}
+            template_digest: {$ref: '#/components/schemas/Digest'}
+            pdb_uid: {type: string}
+            pdb_digest: {$ref: '#/components/schemas/Digest'}
+        ttl_seconds: {type: integer}
+        activated_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        max_uses: {type: integer}
+        uses: {type: integer}
+        min_interval_seconds: {type: integer}
+        approvals_required: {type: integer}
+        approvals: {type: array, items: {$ref: '#/components/schemas/Decision'}}
+    Operation:
+      type: object
+      required: [id, proposal_id, transition_id, status, target, claimed_at, request_digest, executor_identity]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        proposal_id: {$ref: '#/components/schemas/Id'}
+        authorization_id: {$ref: '#/components/schemas/Id'}
+        mandate_id: {$ref: '#/components/schemas/Id'}
+        transition_id: {type: string}
+        status: {$ref: '#/components/schemas/OperationStatus'}
+        reason: {type: string}
+        target: {$ref: '#/components/schemas/Target'}
+        executor_identity: {type: string}
+        request_digest: {$ref: '#/components/schemas/Digest'}
+        claimed_at: {type: string, format: date-time}
+        submitted_at: {type: string, format: date-time}
+        result_at: {type: string, format: date-time}
+        api_result:
+          type: object
+          properties:
+            http_status: {type: integer}
+            reason: {type: string}
+        attestations: {type: array, items: {$ref: '#/components/schemas/Attestation'}}
+    Attestation:
+      type: object
+      required: [id, purpose, witness_identity, key_id, observed_at, observed, payload_digest, signature, verdict]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        purpose: {enum: [verification, reconciliation]}
+        witness_identity: {type: string}
+        key_id: {type: string}
+        observed_at: {type: string, format: date-time}
+        observed: {type: object}
+        payload_digest: {$ref: '#/components/schemas/Digest'}
+        signature: {type: string}
+        verdict: {enum: [SATISFIED, NOT_SATISFIED, NOT_EVALUATED]}
+    Block:
+      type: object
+      required: [id, target, operation_id, opened_at]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        target: {$ref: '#/components/schemas/Target'}
+        target_kind: {type: string}
+        operation_id: {$ref: '#/components/schemas/Id'}
+        operation_status: {$ref: '#/components/schemas/OperationStatus'}
+        opened_at: {type: string, format: date-time}
+    ReconciliationEvidence:
+      type: object
+      required: [operation_id, attestation, before, intended, suggested]
+      properties:
+        operation_id: {$ref: '#/components/schemas/Id'}
+        attestation: {$ref: '#/components/schemas/Attestation'}
+        before: {type: object}
+        intended: {type: object}
+        suggested: {$ref: '#/components/schemas/Classification'}
+        expires_at:
+          description: Acknowledge before this time (policy.witness.reconciliationMaxAgeSeconds).
+          type: string
+          format: date-time
+    ReconciliationCreate:
+      type: object
+      additionalProperties: false
+      required: [attestation_id, attestation_payload_digest, classification, note]
+      properties:
+        attestation_id: {$ref: '#/components/schemas/Id'}
+        attestation_payload_digest: {$ref: '#/components/schemas/Digest'}
+        classification: {$ref: '#/components/schemas/Classification'}
+        note: {type: string, minLength: 1, maxLength: 2000}
+    Reconciliation:
+      type: object
+      required: [id, operation_id, attestation_id, suggested, classification, binding_digest, status]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        operation_id: {$ref: '#/components/schemas/Id'}
+        attestation_id: {$ref: '#/components/schemas/Id'}
+        suggested: {$ref: '#/components/schemas/Classification'}
+        classification: {$ref: '#/components/schemas/Classification'}
+        binding_digest: {$ref: '#/components/schemas/Digest'}
+        status: {enum: [PENDING_APPROVAL, COMPLETED, REJECTED, EXPIRED]}
+        approvals: {type: array, items: {$ref: '#/components/schemas/Decision'}}
+    Event:
+      type: object
+      required: [seq, at, kind, actor, prev_hash, hash]
+      properties:
+        seq: {type: integer}
+        at: {type: string, format: date-time}
+        kind: {type: string}
+        actor: {type: string}
+        proposal_id: {$ref: '#/components/schemas/Id'}
+        mandate_id: {$ref: '#/components/schemas/Id'}
+        authorization_id: {$ref: '#/components/schemas/Id'}
+        operation_id: {$ref: '#/components/schemas/Id'}
+        payload: {type: object}
+        prev_hash: {$ref: '#/components/schemas/Digest'}
+        hash: {$ref: '#/components/schemas/Digest'}
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          description: Stable refusal code, e.g. DENIED_NO_RULE, POLICY_AMBIGUOUS, GITOPS_MANAGED, TARGET_BLOCKED, DIGEST_MISMATCH, REVIEW_DIGEST_MISMATCH, SELF_APPROVAL, ALREADY_DECIDED, PROPOSAL_NOT_PENDING, MANDATE_LIMITS_DENIED, BASELINE_CHANGED, REQUIREMENT_NOT_PROVEN, ATTESTATION_STALE, ATTESTATION_INVALID, ROLE_REQUIRED, AGENT_SCOPE_DENIED, STORE_UNAVAILABLE.
+          type: string
+        message: {type: string}
+        details: {type: object}

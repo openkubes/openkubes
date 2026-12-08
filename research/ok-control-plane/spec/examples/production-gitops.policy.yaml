@@ -1,0 +1,72 @@
+# Illustrative production-tier policy. Every value is an example, not a
+# provider value; real policies belong in the private provider repository.
+apiVersion: controlplane.openkubes.io/v1alpha1
+kind: CapabilityPolicy
+metadata:
+  name: shop-production
+spec:
+  cluster:
+    name: ok-shared
+    uid: 3f1c2a9e-7b4d-4e21-9a6f-0c8d5e2b1a74
+  environment: production            # loader rule P1: every approvals.*.required >= 2
+  approvals:
+    oneTime:
+      required: 2
+      ttlSeconds: 300
+    mandate:
+      required: 2
+    reconciliation:
+      required: 2
+  standingLimits:
+    maxTTLSeconds: 1800
+    maxUses: 3
+    minIntervalSeconds: 300
+  namespaces:
+    - shop
+  images:
+    registries:
+      - registry.example.com/shop/
+    requireDigest: true
+  gitops:
+    detection: deny
+    owners:
+      - name: shop-apps
+        target:
+          namespace: shop
+          selector:
+            matchLabels:
+              app.kubernetes.io/part-of: shop
+        provider: github
+        repository: example-org/shop-deploy
+        baseBranch: main
+        path: clusters/ok-shared/shop
+        candidateBranchPrefix: openkubes-proposals/
+  rules:
+    - name: shop-gitops-changes
+      action: propose_git_pr
+      tier: HITL_REQUIRED
+      target:
+        namespace: shop
+        selector:
+          matchLabels:
+            app.kubernetes.io/part-of: shop
+      parameters:
+        owner: shop-apps
+        allowedChanges: [replicas, image, restore-template]
+
+    - name: shop-evict-unhealthy
+      action: evict_unhealthy_pod
+      tier: HOTL_ELIGIBLE
+      target:
+        namespace: shop
+        selector:
+          matchLabels:
+            app.kubernetes.io/name: storefront
+      requirements:
+        minReplicas: 3
+        podDisruptionBudget: required
+        podTemplateProfile: stateless-unprivileged
+        refuseWhenAutoscaled: false   # eviction keeps the replica count
+      parameters:
+        failureSignals: [crash-loop, oom-killed, persistent-readiness-failure]
+        readinessFailureSeconds: 120
