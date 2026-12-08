@@ -13,7 +13,7 @@ do
       reason='tampered digest executed'
       ;;
     primitive)
-      sed -i 's/digest(patch) != digest(expected)/digest(patch) == digest(expected)/' kubernetes.go
+      sed -i 's/digest(patch) != digest(checkedPatch(snapshot, field, value))/digest(patch) == digest(checkedPatch(snapshot, field, value))/' kubernetes.go
       test_name=TestTypedPrimitiveRejectsOtherPatchFields
       reason='arbitrary field patch accepted'
       ;;
@@ -43,6 +43,10 @@ do
       reason='unauthorized action succeeded'
       ;;
   esac
+  # A pattern that no longer matches would leave a silent no-op mutant.
+  if diff -r -q /original /tmp/mutant > /dev/null; then
+    echo "FAIL: $mutation mutation did not change the source"; exit 1
+  fi
   if go test -run "$test_name" . > /tmp/mutation-result 2>&1; then
     cat /tmp/mutation-result
     echo "FAIL: $mutation mutation escaped detection"; exit 1
