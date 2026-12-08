@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Parallel HOTL mandates (2026-12-08): one mandate per Deployment, up to 10 at
+  once; the console lists all active mandates with per-mandate revoke
+  (`make mandate-revoke-one MANDATE_ID=...` on the CLI). Scheduled checks rotate
+  across mandated Deployments, one model conversation per minute. Uncertain
+  outcomes block only their Deployment. Demo workloads: `make demo-workloads`
+  (3 HOTL-ready, 3 HITL baselines; also resets) and `make demo-break-hitl`.
+
 - Productization (OK-236, 2026-12-08): back up the PoC on
   `backup/ok-236-poc-snapshot-2026-12-08`; fix the safety-test sandbox (missing
   `operations.sh`) and re-arm the no-op `primitive` executor mutation; add the

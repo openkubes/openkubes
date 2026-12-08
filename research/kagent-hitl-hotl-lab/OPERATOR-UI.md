@@ -25,7 +25,13 @@ verification. The current model is digest-pinned Ministral 3 8B
   observations close the incident. Removing or scaling a workload to zero
   ends the incident with its corresponding status.
 - **Automation rules** configures the Deployment, use limit, expiry and
-  rollback scope for one operator-issued mandate. **Pause automation & revoke**
+  rollback scope for an operator-issued mandate. Each Deployment holds at most
+  one mandate; up to 10 Deployments can hold one in parallel. **Active
+  mandates** lists every live mandate (Deployment, uses, expiry, rollback,
+  issuer, last result) with **Select** and a per-mandate **Revoke**. The
+  scheduled check rotates across the mandated Deployments and prepares at most
+  one repair per minute, so the model load does not grow with the number of
+  mandates. An uncertain outcome blocks automation only for its own Deployment. **Pause automation & revoke**
   withdraws authority before suspending the scheduler. Kubernetes executes
   HOTL under the existing separate executor identity. The history reports
   decisions, refusals and observed outcomes using the executor ledger.
@@ -36,8 +42,8 @@ verification. The current model is digest-pinned Ministral 3 8B
   Review and apply the source change through the established GitOps workflow.
 
 The current policy is intentionally scoped to the owned local lab and the
-`kagent-lab` namespace. It supports one active HOTL mandate and one pending
-operator-managed HITL request. Incident polling runs with the host console.
+`kagent-lab` namespace. It supports up to 10 parallel HOTL mandates (one per
+Deployment) and one pending operator-managed HITL request. Incident polling runs with the host console.
 The scheduler and both mutation ledgers run in Kubernetes. Read-only diagnosis
 has a dedicated MCP credential that cannot invoke mutation tools.
 
@@ -165,6 +171,14 @@ use the optional rollback scope if it was granted while the original rollout
 was healthy. Otherwise use **Investigate with HITL** to request a proposal.
 
 ### Prepared live demo
+
+`make demo-workloads` creates three HOTL-ready Deployments (`hotl-cart`,
+`hotl-search`, `hotl-orders`) with disruption budgets and the disposable fault
+marker that **Inject fixture fault** requires, plus three HITL baselines that
+`make demo-break-hitl` breaks (missing image tag, crash on start, never Ready).
+Grant a mandate on several `hotl-*` Deployments, start periodic checks, then
+inject a fault on each: the scheduled checks repair them one per minute. Running
+`make demo-workloads` again resets all six.
 
 The local test deployment `demo-web-ops` has three replicas and a workload-local
 fault marker. Choose it, grant the mandate, and start scheduled checks. In a
