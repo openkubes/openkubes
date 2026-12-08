@@ -49,8 +49,8 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 
 | # | Step | Deliverable | Status |
 |---|---|---|---|
-| 0 | Backup + baseline | backup branch, WIP snapshot commit, baseline gate run, 2 pre-existing test defects fixed | ⏸ |
-| 1 | ADR and design-doc audit | `ADR-AUDIT.md` in this directory: every claim in ADR-015, ADR-021 (plus 001, 011, 017 where they touch this) and the lab's design docs checked against code, marked accurate / inaccurate / unverified, with proposed corrections | ⬜ |
+| 0 | Backup + baseline | backup branch, WIP snapshot commit, baseline gate run, 2 pre-existing test defects fixed | ✅ |
+| 1 | ADR and design-doc audit | `ADR-AUDIT.md` in this directory: every claim in ADR-015, ADR-021 (plus 001, 011, 017 where they touch this) and the lab's design docs checked against code, marked accurate / inaccurate / unverified, with proposed corrections | ⏸ |
 | 2 | New ADR + contracts (**Checkpoint 1**) | ADR for the unified control plane; specs for engine interfaces, policy-as-code schema (YAML + JSON Schema), DB ledger schema (SQL migrations), `UNKNOWN`/`UNVERIFIED` reconciliation state machine, OIDC identity model; ADR corrections applied; open decisions listed | ⬜ |
 
 ### Phase 1: Unified engine, policy, store, `client-go`
@@ -110,3 +110,20 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 - Gate after fixes: all rows of the offline regression gate PASS.
   `make test-report-mutation` NOT PROVEN (needs a captured live session).
   Live-cluster checks NOT PROVEN (not run in this step).
+
+### Step 1: ADR and design-doc audit
+
+- Deliverable: [ADR-AUDIT.md](ADR-AUDIT.md). Docs only; no code, manifest or
+  ADR file was modified.
+- Covered: ADR-015, ADR-021 (claim-by-claim), ADR-001/011/017 (relevance),
+  `research/README.md`, `requirements-inventory.md`, and the lab's
+  AUTHORIZATION-DESIGN, AUTHORIZATION-RECORDS, RISK-CLASSIFICATION,
+  OPERATOR-UI, OPENKUBES-PROPOSAL and CHANGELOG, checked against code,
+  RBAC and admission manifests at `ok236-prod/step-00`.
+- Result: 3 CONFLICTs needing a human position (ADR-015 Decision 5 / Out of
+  Scope vs. productized mutation; lab proposal vs. standing mandates),
+  4 INACCURATE and 6 STALE lab-doc claims, and 13 security findings (S1–S13),
+  of which S2 (HITL `UNKNOWN` blocks nothing), S3 (unsigned witness, `VERIFIED`
+  written by the writer) and S9 (no per-human identity) rate high for the product.
+- Proposed ADR actions and decisions D1–D6 are listed for Step 2 / Checkpoint 1.
+- Live-cluster claims: NOT PROVEN in this step (no cluster access used).
