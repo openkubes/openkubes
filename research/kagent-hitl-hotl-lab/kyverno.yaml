@@ -1,0 +1,117 @@
+apiVersion: policies.kyverno.io/v1
+kind: NamespacedValidatingPolicy
+metadata:
+  creationTimestamp: "2026-12-01T20:20:21Z"
+  generation: 1
+  name: lab-workload-boundary
+  namespace: kagent-lab
+  resourceVersion: "2835"
+  uid: 92654042-61e1-416d-894e-83f26b69eb36
+spec:
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: false
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - pods
+      - pods/ephemeralcontainers
+    - apiGroups:
+      - apps
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - deployments
+  validationActions:
+  - Deny
+  validations:
+  - expression: variables.serviceAccount in ['default', 'repair-workload'] && (request.operation
+      != 'UPDATE' || variables.serviceAccount == variables.oldServiceAccount)
+    message: 'OK236 service account: only unprivileged fixture identities; no identity
+      switch'
+  - expression: has(variables.podSpec.automountServiceAccountToken) && variables.podSpec.automountServiceAccountToken
+      == false
+    message: 'OK236 API token: automatic Kubernetes token mounting is forbidden'
+  - expression: (!has(variables.podSpec.hostNetwork) || !variables.podSpec.hostNetwork)
+      && (!has(variables.podSpec.hostPID) || !variables.podSpec.hostPID) && (!has(variables.podSpec.hostIPC)
+      || !variables.podSpec.hostIPC) && (!has(variables.podSpec.volumes) || variables.podSpec.volumes.all(v,
+      !has(v.hostPath)))
+    message: 'OK236 host access: no host namespaces or hostPath volumes'
+  - expression: |-
+      has(variables.podSpec.securityContext) && variables.podSpec.securityContext.runAsNonRoot == true && variables.containers.all(c,
+        has(c.securityContext) &&
+        (!has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+        c.securityContext.allowPrivilegeEscalation == false &&
+        c.securityContext.readOnlyRootFilesystem == true &&
+        (!has(c.securityContext.runAsUser) || c.securityContext.runAsUser > 0) &&
+        has(c.securityContext.capabilities) && 'ALL' in c.securityContext.capabilities.drop &&
+        (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0))
+    message: 'OK236 privileged: restricted security contexts required for every container'
+  - expression: |-
+      (!has(variables.podSpec.imagePullSecrets) || size(variables.podSpec.imagePullSecrets) == 0) && (!has(variables.podSpec.volumes) || variables.podSpec.volumes.all(v,
+        !has(v.secret) && (!has(v.projected) || v.projected.sources.all(s,
+          !has(s.secret) && !has(s.serviceAccountToken))))) &&
+      variables.containers.all(c,
+        (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef))) &&
+        (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef))))
+    message: 'OK236 secret references: no credential volumes, projections, environment
+      or image pull secrets'
+  - expression: |-
+      request.operation != 'UPDATE' || variables.containers.map(c, {'name':c.name, 'image':c.image,
+        'command':has(c.command) ? c.command : [], 'args':has(c.args) ? c.args : []}) ==
+      variables.oldContainers.map(c, {'name':c.name, 'image':c.image,
+        'command':has(c.command) ? c.command : [], 'args':has(c.args) ? c.args : []})
+    message: 'OK236 workload intent: image, command and arguments cannot change through
+      update'
+  variables:
+  - expression: 'request.kind.kind == ''Pod'' ? object.spec : object.spec.template.spec'
+    name: podSpec
+  - expression: 'oldObject == null ? variables.podSpec : (request.kind.kind == ''Pod''
+      ? oldObject.spec : oldObject.spec.template.spec)'
+    name: oldPodSpec
+  - expression: 'variables.podSpec.containers + (has(variables.podSpec.initContainers)
+      ? variables.podSpec.initContainers : []) + (has(variables.podSpec.ephemeralContainers)
+      ? variables.podSpec.ephemeralContainers : [])'
+    name: containers
+  - expression: 'variables.oldPodSpec.containers + (has(variables.oldPodSpec.initContainers)
+      ? variables.oldPodSpec.initContainers : []) + (has(variables.oldPodSpec.ephemeralContainers)
+      ? variables.oldPodSpec.ephemeralContainers : [])'
+    name: oldContainers
+  - expression: 'has(variables.podSpec.serviceAccountName) ? variables.podSpec.serviceAccountName
+      : ''default'''
+    name: serviceAccount
+  - expression: 'has(variables.oldPodSpec.serviceAccountName) ? variables.oldPodSpec.serviceAccountName
+      : ''default'''
+    name: oldServiceAccount
+  webhookConfiguration:
+    timeoutSeconds: 10
+status:
+  autogen: {}
+  conditionStatus:
+    conditions:
+    - lastTransitionTime: "2026-12-01T20:20:21Z"
+      message: Webhook configured.
+      reason: Succeeded
+      status: "True"
+      type: WebhookConfigured
+    - lastTransitionTime: "2026-12-01T20:20:21Z"
+      message: Background scanning disabled; reporting permissions not required.
+      reason: Succeeded
+      status: "True"
+      type: RBACPermissionsGranted
+    message: ""
+    ready: true
+  generated: false

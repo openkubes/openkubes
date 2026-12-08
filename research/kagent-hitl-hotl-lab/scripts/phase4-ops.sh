@@ -10,20 +10,33 @@ close_forward() {
 }
 
 open_forward() {
-  assert_context
-  local resource=$1 ns=$2 remote=$3 log_file attempt port=''
-  log_file=$(mktemp "$RUNTIME/forward.XXXXXX")
-  kubectl --kubeconfig "$KUBECONFIG" --context "$CONTEXT" -n "$ns" port-forward --address 127.0.0.1 "$resource" ":$remote" > "$log_file" 2>&1 &
-  FORWARD_PID=$!
-  trap close_forward EXIT
-  for attempt in {1..50}; do
-    kill -0 "$FORWARD_PID" 2>/dev/null || die 'Owned port-forward failed'
-    port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$log_file")
-    [[ -z "$port" ]] || break
-    sleep 0.2
+  local resource=$1 ns=$2 remote=$3 retries=${4:-0} log_file attempt port
+  while :; do
+    assert_context
+    log_file=$(mktemp "$RUNTIME/forward.XXXXXX")
+    kubectl --kubeconfig "$KUBECONFIG" --context "$CONTEXT" -n "$ns" port-forward --address 127.0.0.1 "$resource" ":$remote" > "$log_file" 2>&1 &
+    FORWARD_PID=$!
+    trap close_forward EXIT
+    port=''
+    for attempt in {1..50}; do
+      kill -0 "$FORWARD_PID" 2>/dev/null || break
+      port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$log_file")
+      if [[ "$port" =~ ^[0-9]+$ ]]; then
+        FORWARD_BASE="http://127.0.0.1:$port"
+        return
+      fi
+      sleep 0.2
+    done
+    close_forward
+    # Immediately after a Docker restart the API can still list a Pod while
+    # kubelet reconstructs its sandbox. Retry only this startup error.
+    if (( retries > 0 )) && grep -q 'unable to upgrade connection: pod not found' "$log_file"; then
+      retries=$((retries - 1))
+      sleep 2
+    else
+      die "Owned port-forward did not become ready; see ${log_file##*/} in .runtime"
+    fi
   done
-  [[ "$port" =~ ^[0-9]+$ ]] || die 'Port-forward did not become ready'
-  FORWARD_BASE="http://127.0.0.1:$port"
 }
 
 operator_header() {
@@ -58,8 +71,8 @@ verify_hitl_rights() {
   named_permission "$writer_expected" "$executor" patch ingresses.networking.k8s.io lab-ingress
   named_permission "$writer_expected" "$executor" patch deployments.apps healthy scale
   named_permission no "$executor" patch ingresses.networking.k8s.io foreign
-  named_permission no "$executor" patch deployments.apps foreign scale
-  named_permission no "$executor" patch deployments.apps healthy
+  named_permission "$writer_expected" "$executor" patch deployments.apps foreign scale
+  named_permission "$writer_expected" "$executor" patch deployments.apps healthy
   for identity in "$executor" "$verifier"; do
     named_permission yes "$identity" get ingresses.networking.k8s.io lab-ingress
     named_permission yes "$identity" get deployments.apps healthy scale
@@ -72,7 +85,13 @@ verify_hitl_rights() {
     check_permission no "$identity" escalate roles.rbac.authorization.k8s.io kagent-lab
     for ns in kagent-lab default kagent kagent-execution; do
       for resource in pods deployments.apps secrets serviceaccounts roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io; do
-        for verb in create update patch delete; do check_permission no "$identity" "$verb" "$resource" "$ns"; done
+        for verb in create update patch delete; do
+          if [[ "$identity" == "$executor" && "$ns" == "kagent-lab" && "$resource" == "deployments.apps" && "$verb" == patch ]]; then
+            check_permission "$writer_expected" "$identity" "$verb" "$resource" "$ns"
+          else
+            check_permission no "$identity" "$verb" "$resource" "$ns"
+          fi
+        done
       done
       check_permission no "$identity" get secrets "$ns"
       check_permission no "$identity" create pods/exec "$ns"
@@ -114,10 +133,12 @@ hitl_install() {
   if [[ ! -f "$RUNTIME/keys/cluster" || "$(cat "$RUNTIME/keys/cluster")" != "$cluster" ]]; then
     openssl rand -hex 32 > "$RUNTIME/keys/client"
     openssl rand -hex 32 > "$RUNTIME/keys/operator"
+    openssl rand -hex 32 > "$RUNTIME/keys/diagnose"
     printf '%s\n' "$cluster" > "$RUNTIME/keys/cluster"
   fi
+  if [[ ! -s "$RUNTIME/keys/diagnose" ]]; then openssl rand -hex 32 > "$RUNTIME/keys/diagnose"; fi
   jq -n --arg image "$EXECUTOR_IMAGE" --arg image_id "$image_id" --arg cluster "$cluster" \
-    --rawfile client "$RUNTIME/keys/client" --rawfile operator "$RUNTIME/keys/operator" \
+    --rawfile client "$RUNTIME/keys/client" --rawfile operator "$RUNTIME/keys/operator" --rawfile diagnose "$RUNTIME/keys/diagnose" \
     -f "$LAB_DIR/scripts/hitl.jq" > "$RUNTIME/hitl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/hitl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-read-rbac.yaml"
@@ -130,7 +151,7 @@ hitl_install() {
   fi
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-write-rbac.yaml"
   verify_hitl_rights yes > "$EVIDENCE_DIR/hitl-rights-after.log"
-  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-agent.yaml"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-agent.yaml" -f "$LAB_DIR/manifests/incident-agent.yaml" -f "$LAB_DIR/manifests/operations-observer.yaml"
   kubectl_read wait --for=condition=Accepted agent/lab-hitl -n kagent --timeout=180s
   kubectl_read wait --for=condition=Ready agent/lab-hitl -n kagent --timeout=180s
   kubectl_read rollout status deployment/lab-hitl -n kagent --timeout=180s
@@ -211,7 +232,9 @@ observe_change() {
   evidence_dir; operator_header
   local action=${ACTION:-set_ingress_backend} name=${TARGET:-lab-ingress} label=${OBSERVATION:-latest}
   [[ "$label" =~ ^[a-zA-Z0-9_-]+$ ]] || die 'Invalid observation file label'
-  if [[ "$action" == set_deployment_replicas ]]; then
+  if [[ -n "${OBSERVE_PROPOSAL_FILE:-}" ]]; then
+    jq -e '.change' "$OBSERVE_PROPOSAL_FILE" > "$RUNTIME/observe-request.json"
+  elif [[ "$action" == set_deployment_replicas ]]; then
     jq -n --arg name "$name" '{action:"set_deployment_replicas",namespace:"kagent-lab",name:$name,replicas:2}' > "$RUNTIME/observe-request.json"
   elif [[ "$action" == set_ingress_backend ]]; then
     jq -n --arg name "$name" '{action:"set_ingress_backend",namespace:"kagent-lab",name:$name,backend:"healthy-alt"}' > "$RUNTIME/observe-request.json"

@@ -12,6 +12,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -20,6 +22,7 @@ import (
 const namespace = "kagent-lab"
 
 type Change struct {
+	Parameter string `json:"parameter,omitempty"`
 	Action    string `json:"action"`
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
@@ -28,6 +31,8 @@ type Change struct {
 }
 
 type Snapshot struct {
+	WritePath  string `json:"write_path,omitempty"`
+	WriteValue any    `json:"write_value,omitempty"`
 	UID        string `json:"uid"`
 	Version    string `json:"resource_version"`
 	Generation int64  `json:"generation"`
@@ -219,18 +224,30 @@ func (e *Engine) persist() error {
 	return nil
 }
 
+const maxLabReplicas = 10
+
+var rolloutImagePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,255}$`)
+var revisionPattern = regexp.MustCompile(`^[1-9][0-9]{0,9}$`)
+
 func validateChange(c Change) error {
 	if c.Namespace != namespace {
 		return errors.New("SCOPE_DENIED: namespace")
 	}
 	switch c.Action {
 	case "set_ingress_backend":
-		if c.Name != "lab-ingress" || (c.Backend != "healthy" && c.Backend != "healthy-alt") || c.Replicas != nil {
+		if c.Name != "lab-ingress" || (c.Backend != "healthy" && c.Backend != "healthy-alt") || c.Replicas != nil || c.Parameter != "" {
 			return errors.New("SCOPE_DENIED: ingress action")
 		}
 	case "set_deployment_replicas":
-		if c.Name != "healthy" || c.Replicas == nil || (*c.Replicas != 1 && *c.Replicas != 2) || c.Backend != "" {
+		if !repairResourceName.MatchString(c.Name) || c.Replicas == nil || *c.Replicas < 1 || *c.Replicas > maxLabReplicas || c.Backend != "" || c.Parameter != "" {
 			return errors.New("SCOPE_DENIED: scale action")
+		}
+	case imageAction, restoreAction:
+		container, image, _ := strings.Cut(c.Parameter, "=")
+		if !repairResourceName.MatchString(c.Name) || c.Backend != "" || c.Replicas != nil ||
+			(c.Action == imageAction && (!repairResourceName.MatchString(container) || !rolloutImagePattern.MatchString(image))) ||
+			(c.Action == restoreAction && !revisionPattern.MatchString(c.Parameter)) {
+			return errors.New("SCOPE_DENIED: deployment rollout action")
 		}
 	default:
 		return errors.New("UNSUPPORTED_ACTION")
@@ -243,6 +260,21 @@ func desired(c Change) any {
 		return c.Backend
 	}
 	return *c.Replicas
+}
+
+func changeValue(c Change, s Snapshot) (string, any) {
+	switch c.Action {
+	case "set_deployment_replicas":
+		return "/spec/replicas", desired(c)
+	case "set_ingress_backend":
+		return "/spec/rules/0/http/paths/0/backend/service/name", desired(c)
+	default:
+		return s.WritePath, s.WriteValue
+	}
+}
+
+func checkedPatch(s Snapshot, field string, value any) []map[string]any {
+	return []map[string]any{{"op": "test", "path": "/metadata/uid", "value": s.UID}, {"op": "test", "path": "/metadata/resourceVersion", "value": s.Version}, {"op": "replace", "path": field, "value": value}}
 }
 
 func proposalDigest(p Proposal) string {
@@ -282,15 +314,15 @@ func (e *Engine) propose(ctx context.Context, client string, c Change) (*Proposa
 	if err != nil {
 		return nil, err
 	}
-	if digest(before.Value) == digest(desired(c)) {
+	field, value := changeValue(c, before)
+	if field == "" || value == nil {
+		return nil, errors.New("CHANGE_TARGET_NOT_PROVEN")
+	}
+	if digest(before.Value) == digest(value) {
 		return nil, errors.New("NO_CHANGE_REQUIRED")
 	}
-	field := "/spec/replicas"
-	if c.Action == "set_ingress_backend" {
-		field = "/spec/rules/0/http/paths/0/backend/service/name"
-	}
 	p := &Proposal{ID: newID(), Client: client, Cluster: e.state.Cluster, Risk: "HITL", Change: c, Before: before, Created: e.clock(), Expires: e.clock().Add(10 * time.Minute), Status: "PENDING"}
-	p.Patch = []map[string]any{{"op": "test", "path": "/metadata/uid", "value": before.UID}, {"op": "test", "path": "/metadata/resourceVersion", "value": before.Version}, {"op": "replace", "path": field, "value": desired(c)}}
+	p.Patch = checkedPatch(before, field, value)
 	p.Digest = proposalDigest(*p)
 	e.state.Proposals[p.ID] = p
 	e.event("PROPOSED", p, nil, client, "")
@@ -407,7 +439,7 @@ func (e *Engine) execute(ctx context.Context, client, id, hash string) (*Proposa
 	if err != nil {
 		return deny("READBACK_BEFORE_FAILED")
 	}
-	if current.UID != p.Before.UID || current.Version != p.Before.Version || current.SpecDigest != p.Before.SpecDigest {
+	if current.UID != p.Before.UID || current.Version != p.Before.Version || current.SpecDigest != p.Before.SpecDigest || current.WritePath != p.Before.WritePath || digest(current.WriteValue) != digest(p.Before.WriteValue) {
 		return deny("TARGET_CHANGED")
 	}
 	// Live reads can outlast a short approval. Do not reserve expired authority.

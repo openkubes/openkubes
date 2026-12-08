@@ -18,7 +18,7 @@ type fakeRepair struct {
 	readHook func()
 }
 
-func (f *fakeRepair) Observe(context.Context) (RepairSnapshot, error) {
+func (f *fakeRepair) Observe(context.Context, string) (RepairSnapshot, error) {
 	if f.readHook != nil {
 		f.readHook()
 	}
@@ -26,7 +26,7 @@ func (f *fakeRepair) Observe(context.Context) (RepairSnapshot, error) {
 	copy.Pods = append([]RepairPod(nil), f.state.Pods...)
 	return copy, nil
 }
-func (f *fakeRepair) Evict(_ context.Context, p RepairPod) error {
+func (f *fakeRepair) Evict(_ context.Context, _ string, p RepairPod) error {
 	f.calls++
 	if f.err != nil {
 		return f.err
@@ -36,7 +36,7 @@ func (f *fakeRepair) Evict(_ context.Context, p RepairPod) error {
 			f.state.Pods[i] = RepairPod{Name: "repair-once-rs-new", UID: "replacement", Version: "30", Owner: "rs", Ready: true, Phase: "Running"}
 		}
 	}
-	f.state.CurrentHealthy = 2
+	f.state.CurrentHealthy = len(f.state.Pods)
 	return nil
 }
 func repairTestEngine(t *testing.T) (*RepairEngine, *fakeRepair, *time.Time) {
@@ -50,7 +50,7 @@ func repairTestEngine(t *testing.T) (*RepairEngine, *fakeRepair, *time.Time) {
 	}
 	t.Cleanup(e.Close)
 	e.clock = func() time.Time { return now }
-	e.witness = func(context.Context) (RepairWitness, error) {
+	e.witness = func(context.Context, string) (RepairWitness, error) {
 		return RepairWitness{repairVerifierIdentity, "test-cluster", now, f.state}, nil
 	}
 	return e, f, &now
@@ -69,7 +69,7 @@ func repairProposal(t *testing.T, e *RepairEngine) *RepairOperation {
 }
 func repairGrant(t *testing.T, e *RepairEngine) *RepairMandate {
 	t.Helper()
-	g, err := e.grant(context.Background(), time.Minute, 3, 60)
+	g, err := e.grant(context.Background(), repairName, "", time.Minute, 3, 60)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestRepairMaximumTTLUsesOneIssuanceInstant(t *testing.T) {
 		*now = now.Add(time.Nanosecond)
 		return *now
 	}
-	g, err := e.grant(context.Background(), time.Hour, 3, 60)
+	g, err := e.grant(context.Background(), repairName, "", time.Hour, 3, 60)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +94,53 @@ func TestRepairMaximumTTLUsesOneIssuanceInstant(t *testing.T) {
 	p := repairProposal(t, e)
 	if _, err = e.execute(context.Background(), p.ID, p.Digest); err != nil {
 		t.Fatalf("maximum-duration mandate could not repair: %v", err)
+	}
+}
+
+func TestRepairMandateTargetsSelectedThreeReplicaDeployment(t *testing.T) {
+	e, f, _ := repairTestEngine(t)
+	f.state.DeploymentName = "demo-app"
+	f.state.DeploymentReplicas = 3
+	f.state.Binding = "reviewed-intent"
+	f.state.CurrentHealthy = 3
+	f.state.Pods = []RepairPod{
+		{Name: "demo-app-rs-first", UID: "first", Owner: "rs", Version: "1", Phase: "Running", Ready: true},
+		{Name: "demo-app-rs-second", UID: "second", Owner: "rs", Version: "2", Phase: "Running", Ready: true},
+		{Name: "demo-app-rs-third", UID: "third", Owner: "rs", Version: "3", Phase: "Running", Ready: true},
+	}
+	ctx := context.Background()
+	if _, err := e.grant(ctx, "demo-app", "stale", time.Hour, 10, 60); err == nil {
+		t.Fatal("accepted a stale review")
+	}
+	if _, err := e.grant(ctx, "demo-app", f.state.Binding, time.Hour, 11, 60); err == nil {
+		t.Fatal("accepted more than ten uses")
+	}
+	g, err := e.grant(ctx, "demo-app", f.state.Binding, time.Hour, 10, 60)
+	if err != nil || g.DeploymentName != "demo-app" || g.MaxUses != 10 {
+		t.Fatalf("grant: %v, %v", g, err)
+	}
+	f.state.Pods[2].Ready = false
+	f.state.Pods[2].Failure = "crash-loop"
+	f.state.CurrentHealthy = 2
+	if _, err = e.inspect(ctx, namespace, repairName); err == nil {
+		t.Fatal("active mandate exposed an unrelated deployment")
+	}
+	selected, err := e.inspect(ctx, namespace, "selected")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := selected.(*RepairOperation)
+	if p.Pod.UID != "third" || p.Pod.Fault {
+		t.Fatalf("wrong candidate: %+v", p.Pod)
+	}
+	result, err := e.execute(ctx, p.ID, p.Digest)
+	if err != nil || result.Status != "VERIFIED" || f.calls != 1 {
+		t.Fatalf("repair: %v, %v, evictions=%d", result, err, f.calls)
+	}
+	report := repairModelReport(result, result.Before, "")
+	if !report.Outcome.Verified || report.Outcome.ReadyPods != 3 ||
+		report.Outcome.PreservedPods == nil || *report.Outcome.PreservedPods != 2 {
+		t.Fatalf("incorrect independent report for three replicas: %+v", report.Outcome)
 	}
 }
 
@@ -258,7 +305,7 @@ func TestRepairReadbackRejectsSelfClaimsAndLosesNoHealthyReplica(t *testing.T) {
 	e, f, now := repairTestEngine(t)
 	repairGrant(t, e)
 	p := repairProposal(t, e)
-	f.Evict(context.Background(), p.Pod)
+	f.Evict(context.Background(), repairName, p.Pod)
 	valid := RepairWitness{repairVerifierIdentity, "test-cluster", *now, f.state}
 	if !repaired(*p, valid) {
 		t.Fatal("valid replacement not recognized")

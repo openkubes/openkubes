@@ -1,44 +1,459 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let csrf='',nativeOrigin='',state=null,busy=false,agent='lab-hitl',reviewAction=null;
+let csrf='',nativeOrigin='',state=null,ops=null,busy=false,refreshRequest=null,reviewAction=null;
 const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').className='notice'+(error?' error':'');$('notice').hidden=!text;};
 const node=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
 const fmt=v=>v?new Date(v).toLocaleString():'—';
-function frame(name,session=''){agent=name;$('native').src=nativeOrigin+'/agents/kagent/'+name+'/chat'+(session?'/'+encodeURIComponent(session):'');for(const t of ['hitl','hotl','inspector'])$('tab-'+t).classList.toggle('selected',name==='lab-'+t);}
-function panel(hotl){$('hitl-controls').hidden=hotl;$('hotl-controls').hidden=!hotl;$('panel-hitl').classList.toggle('selected',!hotl);$('panel-hotl').classList.toggle('selected',hotl);}
+function frame(name,session=''){
+ const hitl=name==='lab-hitl', hotl=name==='lab-hotl', overview=name==='lab-operations';
+ $('operations-overview').hidden=!overview;
+ $('workspace').classList.toggle('single-pane',!hotl);
+ $('hitl-controls').hidden=!hitl;
+ $('hotl-controls').hidden=!hotl;
+ $('latest').hidden=!hotl;
+ $('native').hidden=hitl||overview;
+ if(hitl||overview)$('native').removeAttribute('src');
+ else $('native').src=nativeOrigin+'/agents/kagent/'+name+'/chat'+(session?'/'+encodeURIComponent(session):'');
+ for(const tab of ['operations','hitl','hotl','inspector'])$('tab-'+tab).classList.toggle('selected',name==='lab-'+tab);
+}
 async function request(path,method='GET',body){const h={};if(csrf)h['X-Operator-CSRF']=csrf;if(method==='POST')h['Content-Type']='application/json';const r=await fetch(path,{method,headers:h,credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok){if(r.status===401)lock();throw new Error(result.error||'Request not confirmed');}return result;}
 function lock(){csrf='';$('workspace').hidden=true;$('locked').hidden=false;$('connection').textContent='Locked';$('connection').className='badge';$('refresh').disabled=true;$('native').removeAttribute('src');}
-async function connected(s){csrf=s.csrf;nativeOrigin=s.native_origin;$('locked').hidden=true;$('workspace').hidden=false;$('connection').textContent='Human operator · expires '+new Date(s.expires_at).toLocaleTimeString();$('connection').className='badge good';$('refresh').disabled=false;frame('lab-hitl');await refresh();}
-async function refresh(){if(busy||!csrf)return;busy=true;$('refresh').disabled=true;try{state=await request('/api/state');render();}catch(e){notice(e.message,true);}finally{busy=false;$('refresh').disabled=!csrf;}}
-async function action(command){if(busy)return;busy=true;document.body.classList.add('busy');notice('Checking the owned lab and recording the exact action…');try{state=await request('/api/action','POST',command);render();notice('Action recorded. Review the current authoritative state below.');return state;}catch(e){notice(e.message,true);throw e;}finally{busy=false;document.body.classList.remove('busy');}}
-function openReview(title,explanation,data,onConfirm,{rejection=false,confirm='Confirm'}={}){$('review-error').hidden=true;$('review-error').textContent='';$('review-title').textContent=title;$('review-explanation').textContent=explanation;$('review-data').textContent=JSON.stringify(data,null,2);$('reason-label').hidden=!rejection;$('reason').hidden=!rejection;$('reason').value='';$('consent').checked=false;$('confirm').textContent=confirm;$('reject').hidden=!rejection;reviewAction=onConfirm;$('review').showModal();}
+async function connected(s){csrf=s.csrf;nativeOrigin=s.native_origin;$('locked').hidden=true;$('workspace').hidden=false;$('connection').textContent='Human operator · expires '+new Date(s.expires_at).toLocaleTimeString();$('connection').className='badge good';$('refresh').disabled=false;frame('lab-operations');await refresh();}
+async function refresh() {
+ if(busy||refreshRequest||!csrf)return;
+ $('refresh').disabled=true;
+ const refreshOps=request('/api/operations').then(v=>{ops=v;renderOperations();}).catch(e=>{
+  $('ops-freshness').textContent=e.message;
+ });
+ refreshRequest=request('/api/state');
+ try{state=await refreshRequest;render();await refreshOps;}
+ catch(e){notice(e.message,true);}
+ finally{refreshRequest=null;$('refresh').disabled=busy||!csrf;}
+}
+async function action(command) {
+ if(busy){const error=new Error('An operator action is already running. Check its result first.');notice(error.message,true);throw error;}
+ busy=true;
+ $('refresh').disabled=true;
+ document.body.classList.add('busy');
+ notice('Checking the owned lab and recording the exact action…');
+ try {
+  if(refreshRequest)await refreshRequest;
+  state=await request('/api/action','POST',command);
+  render();
+  notice('Action recorded. Review the current authoritative state below.');
+  return state;
+ }catch(e){notice(e.message,true);throw e;}
+ finally{busy=false;$('refresh').disabled=!csrf;document.body.classList.remove('busy');}
+}
+function openReview(title, explanation, data, onConfirm, {confirm='Confirm', facts=[]}={}) {
+ $('review-error').hidden=true;
+ $('review-error').textContent='';
+ $('review-title').textContent=title;
+ $('review-explanation').textContent=explanation;
+ $('review-facts').replaceChildren(...facts.flatMap(([label,value])=>[node('dt',label),node('dd',value)]));
+ $('review-facts').hidden=facts.length===0;
+ $('review-technical').open=false;
+ $('review-data').textContent=JSON.stringify(data,null,2);
+ $('consent').checked=false;
+ $('confirm').textContent=confirm;
+ reviewAction=onConfirm;
+ $('review').showModal();
+}
 $('cancel').onclick=()=>$('review').close();
-$('confirm').onclick=()=>completeReview(false);$('reject').onclick=()=>completeReview(true);
-async function completeReview(reject){const invalid=text=>{$('review-error').textContent=text;$('review-error').hidden=false;};if(!$('consent').checked){invalid('Review the exact target and check the confirmation box.');return;}const reason=$('reason').value.trim();if(reject&&!reason){invalid('A rejection reason is required.');return;}const callback=reviewAction;$('review').close();try{await callback(reject,reason);}catch(_){} }
-function proposalCard(p){const card=node('div',undefined,'proposal');card.append(node('strong',p.change.action+' · '+p.change.namespace+'/'+p.change.name),node('p','Before: '+p.before.value+' → requested: '+(p.change.backend??p.change.replicas)),node('code','Proposal '+p.id),node('code','Digest '+p.digest),node('p','Proposal expires '+fmt(p.expires_at)));
- const grants=Object.values(state.hitl.grants||{}).filter(g=>g.proposal_id===p.id);
- const active=grants.find(g=>!g.revoked&&!g.consumed&&new Date(g.expires_at)>new Date());
- if(active){card.append(node('p','Approval recorded until '+fmt(active.expires_at)+'. Now choose Approve in the native chat.'));const revoke=node('button','Revoke unused approval','danger');revoke.onclick=()=>action({action:'revoke_approval',approval_id:active.id}).catch(()=>{});card.append(revoke);}else{
- const review=node('button','Review exact proposal','primary');review.onclick=()=>openReview('Review one-time HITL decision','Recording this decision does not bypass the native gate. Approval is valid once for at most 120 seconds.',{proposal_id:p.id,digest:p.digest,risk:p.risk,change:p.change,before:p.before,patch:p.patch},async(reject,reason)=>{await action({action:reject?'reject':'approve',proposal_id:p.id,digest:p.digest,...(reject?{reason}:{})});notice(reject?'Rejection recorded. In the native chat choose Reject and enter exactly: '+reason:'Approval recorded. Choose Approve in the native chat within 120 seconds.');},{rejection:true,confirm:'Record one-time approval'});card.append(review);}
- const proof=node('button','Verify independent before / after');proof.onclick=()=>action({action:'proof_hitl',proposal_id:p.id,digest:p.digest}).catch(()=>{});card.append(proof);return card;}
-function render(){if(!state)return;$('observed').textContent='Actual state read '+fmt(state.observed_at);$('healthy-state').textContent='healthy · desired '+state.healthy.desired+' / Ready '+state.healthy.ready;$('ingress-state').textContent='Ingress backend · '+state.ingress.backend;
- const proposals=Object.values(state.hitl.proposals||{}).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));const pending=proposals.filter(p=>p.status==='PENDING'&&new Date(p.expires_at)>new Date());$('proposals').replaceChildren(...(pending.length?pending.map(proposalCard):[node('p','No live pending proposal. Capture a baseline, then ask lab-hitl in a new chat.','muted')]));
- $('decisions').replaceChildren(...proposals.filter(p=>p.status!=='PENDING').slice(0,8).map(p=>{const c=node('div',undefined,'proposal');c.append(node('strong',p.status+' · '+p.change.action),node('code',p.id));if(p.reason)c.append(node('p',p.reason));const proof=node('button','Verify independent before / after');proof.onclick=()=>action({action:'proof_hitl',proposal_id:p.id,digest:p.digest}).catch(()=>{});c.append(proof);return c;}));
- const s=state.witness.observed;const ready=s.pods.filter(p=>p.ready&&!p.deleting&&p.phase==='Running').length;$('repair-state').replaceChildren(node('strong','repair-once · current independent observation'),node('div',ready+' / '+(s.deployment_desired_replicas??'?')+' Ready','big'),node('div','Observed Pods: '+s.pods.length+' · PDB required healthy: '+s.desired_healthy,'detail'),node('div','Verifier: '+state.witness.identity,'detail'));
- const m=state.repair.mandates[state.repair.current_mandate_id];const live=m&&!m.revoked&&!state.repair.stopped&&new Date(m.expires_at)>new Date()&&m.uses<m.max_uses;
- $('mandate-state').replaceChildren(node('strong',!m?'No mandate recorded':m.revoked?'Mandate revoked':new Date(m.expires_at)<=new Date()?'Mandate expired':'Standing mandate'),node('div',m?m.uses+' / '+m.max_uses+' uses':'0 uses','big'),node('div',m?'Expires '+fmt(m.expires_at)+' · interval '+m.min_interval_seconds+'s':'Operator grant required','detail'),node('div','Periodic checks '+(state.cron.suspended?'suspended':'enabled')+' · active Jobs '+state.active_jobs.length,'detail'));
- $('start').disabled=!live||!state.cron.suspended;$('fault').disabled=ready!==2||s.pods.length!==2;$('proof-repair').disabled=!m;$('latest').disabled=!state.latest_hotl_session;
+$('confirm').onclick=async()=>{
+ if(!$('consent').checked){
+  $('review-error').textContent='Review the exact target and check the confirmation box.';
+  $('review-error').hidden=false;
+  return;
+ }
+ $('review').close();
+ try{await reviewAction();}catch(_){}
+};
+function describeChange(p) {
+ const {action, namespace, name, replicas, backend}=p.change;
+ const target=namespace+'/'+name;
+ if(action==='set_deployment_replicas') {
+  return {title:'Scale Deployment '+target,
+   change:p.before.value+' → '+replicas+' desired replicas',
+   effect:'Kubernetes adjusts the number of Pods to '+replicas+'. The image and Pod configuration stay the same.'};
+ }
+ if(action==='set_ingress_backend') {
+  return {title:'Change Ingress backend on '+target,
+   change:'Service '+p.before.value+' → '+backend,
+   effect:'Changes the backend Service for the existing Ingress rule. This lab verifies the Kubernetes configuration.'};
+ }
+ if(action==='set_deployment_image'){
+  const [container,image]=p.change.parameter.split('=');
+  return {title:'Change image on '+target,change:container+': '+p.before.value+' → '+image,
+   effect:'Kubernetes rolls out the selected image on this container.'};
+ }
+ if(action==='restore_deployment_rollout'){
+  const images=template=>(template?.spec?.containers||[]).map(c=>c.name+'='+c.image).join(', ');
+  return {title:'Restore Deployment '+target,change:'Restore observed revision '+p.change.parameter,
+   effect:'Current images: '+images(p.before.value)+'. Restore: '+images(p.before.write_value)+'. Kubernetes keeps the desired replica count.'};
+ }
+ return {title:'Review '+target,change:'Requested action: '+action,effect:'See the technical details for the exact proposal.'};
+}
+
+let hitlCardKey='', hitlDisclosure;
+function hitlReport(raw) {
+ let value=raw;
+ for(let count=0;count<2&&typeof value==='string';count++){
+  let parsed;
+  try{parsed=JSON.parse(value);}catch(_){break;}
+  if(!parsed||typeof parsed!=='object')break;
+  value=parsed.final_report??parsed.error??value;
+ }
+ if(value==='Kubernetes API status 404')return 'A Kubernetes lookup returned Not Found while preparing this request. Refresh the incident and prepare a new proposal.';
+ if(value==='PROPOSAL_NOT_FOUND')return '';
+ if(typeof value==='string'&&value.endsWith(' Error: PROPOSAL_NOT_FOUND.')){
+  return value.slice(0,-' Error: PROPOSAL_NOT_FOUND.'.length);
+ }
+ return typeof value==='string'?value:'';
+}
+function renderScaleTargets(){
+ const targets=state.scale_targets||[{name:'healthy',...state.healthy}];
+ const select=$('scale-target'), previous=select.value;
+ const names=targets.map(target=>target.name);
+ if(select.dataset.targets!==JSON.stringify(names)){
+  select.replaceChildren(...names.map(name=>{const option=node('option',name);option.value=name;return option;}));
+  select.value=names.includes(previous)?previous:names.includes('healthy')?'healthy':names[0]||'';
+  select.dataset.targets=JSON.stringify(names);
+ }
+ const current=targets.find(target=>target.name===select.value);
+ const input=$('scale-value');
+ if(input.dataset.target!==select.value||!input.value){
+  input.dataset.target=select.value;
+  input.value=current&&current.desired>=10?'9':String((current?.desired||0)+1);
+ }
+ $('healthy-state').textContent=current?current.name+' · desired '+current.desired+' / Ready '+current.ready:'No deployments available';
+}
+function renderHITL(){
+ const demo=state.hitl_demo;
+ const proposal=demo?.pending||demo?.proposal;
+ const running=['submitted','working'].includes(demo?.task_state);
+ for(const id of ['ask-hitl','prepare-scale','prepare-ingress'])$(id).disabled=running||Boolean(demo?.pending);
+ const proof=state.last_proof?.proposal_id===proposal?.id?state.last_proof:null;
+ const failure=(state.hitl?.events||[]).findLast(event=>event.proposal_id===proposal?.id&&event.kind==='DENIED');
+ const incident=ops?.incidents.find(item=>item.id===demo?.incident_id);
+ $('hitl-proof').hidden=!proof;
+ if(proof)$('hitl-proof').textContent=JSON.stringify(proof,null,2);
+ const key=JSON.stringify([proposal,demo?.task_state,Boolean(demo?.pending),demo?.delivery,Boolean(proof),demo?.report,failure?.result,incident?.reason,incident?.analysis]);
+ if(key===hitlCardKey)return;
+ hitlCardKey=key;
+ if(!demo){
+  hitlDisclosure=undefined;
+  $('proposals').replaceChildren();
+  return;
+ }
+ const card=node('div',undefined,'proposal');
+ if(!proposal){
+  const message=running?'kagent is preparing the proposal…':
+   demo.task_state==='unavailable'?'The kagent task could not be read. Refresh its state.':
+   hitlReport(demo.report)||'No matching proposal is available. You can send a new request.';
+  card.append(node('p',message,'decision-status'));
+ }else{
+  const {title,change,effect}=describeChange(proposal);
+  card.append(node('strong',title),node('p',change,'change-value'),node('p',effect));
+  let reviewButtons;
+  if(demo.pending){
+   const approve=node('button','Approve change','primary');
+   const reject=node('button','Reject change','danger');
+   const decide=decision=>action({action:decision,proposal_id:proposal.id,digest:proposal.digest,
+    ...(decision==='reject'?{reason:'Rejected by the operator in the local console.'}:{})}).catch(()=>{});
+   approve.onclick=()=>decide('approve');
+   reject.onclick=()=>decide('reject');
+   const buttons=node('div',undefined,'button-row');buttons.append(approve,reject);reviewButtons=buttons;
+  }else{
+   const status=proof?'Independent before/after check passed.':
+    proposal.status==='APPLIED_NOT_VERIFIED'?'Kubernetes accepted the change.':
+    proposal.status==='REJECTED'?'Rejected. No change was authorized.':
+    failure?.result==='TARGET_CHANGED'?'The Deployment changed after review. Prepare a fresh proposal before approving.':
+    failure?'The executor declined this request: '+failure.result+'.':
+    demo.delivery==='sent'&&running?'Decision sent. Waiting for the executor…':
+    'Delivery or execution is unconfirmed. Check the current state.';
+   card.append(node('p',status,'decision-status'));
+   if(!proof&&['APPLIED_NOT_VERIFIED','REJECTED'].includes(proposal.status)){
+    const verify=node('button','Verify independent before / after');
+    verify.onclick=()=>action({action:'proof_hitl',proposal_id:proposal.id,digest:proposal.digest}).catch(()=>{});
+    card.append(verify);
+   }
+  }
+  const details=node('details'), audit=node('details');
+  if(hitlDisclosure?.id===proposal.id){
+   details.open=hitlDisclosure.details.open;
+   audit.open=hitlDisclosure.audit.open;
+  }
+  audit.append(node('summary','Raw audit data'),node('pre',JSON.stringify({
+   proposal_id:proposal.id,digest:proposal.digest,patch:proposal.patch,expires_at:proposal.expires_at,
+   task_state:demo.task_state,status:proposal.status
+  },null,2)));
+  const diff=node('details');
+  const write=proposal.patch?.find(item=>item.op==='replace');
+  if(write){
+   const changes=fieldChanges(write.path.split('/').slice(1).join('.'),proposal.before.value,write.value);
+   const code=node('pre',undefined,'yaml-diff');
+   for(const [type,text] of changes) code.append(node('span',type+' '+text+'\n',type==='+'?'add':'remove'));
+   diff.append(node('summary','YAML field diff'),code);
+  }
+  const risk={
+   set_deployment_replicas:'Capacity and scheduling change. Roll back with a separately approved scale to '+proposal.before.value+'.',
+   set_deployment_image:'A new rollout can fail or change application behavior. Roll back with a separately approved restore to the prior healthy revision.',
+   restore_deployment_rollout:'Kubernetes rolls back the whole Pod template. This can revert image, probes and other template settings. Reapplying the displaced template needs a new review.',
+   set_ingress_backend:'Requests may be routed to a different Service. Roll back by approving a change to '+proposal.before.value+'.'
+  }[proposal.change.action];
+  if(incident){
+   card.append(node('p','Observed problem · '+incident.reason,'decision-status'));
+   if(incident.analysis){
+    const rationale=node('details');
+    rationale.append(node('summary','kagent root cause analysis'),node('p',incident.analysis,'rca'));
+    card.append(rationale);
+   }
+  }
+  if(risk)card.append(node('p',risk,'risk-note'));
+  if(write)card.append(diff);
+  const field={set_deployment_replicas:'Deployment replica count',set_ingress_backend:'Ingress backend Service',set_deployment_image:'Container image',restore_deployment_rollout:'Deployment Pod template'}[proposal.change.action];
+  details.append(node('summary','Change details'),
+   node('p','Field to change: '+field+'.'),
+   node('p','Kubernetes checks that the same object and version are still current before applying the change.'),
+   node('p','Review by '+fmt(proposal.expires_at)+'. This approval covers one execution.'),
+   audit);
+  hitlDisclosure={id:proposal.id,details,audit};
+  card.append(details);
+  if(reviewButtons)card.append(reviewButtons);
+ }
+ $('proposals').replaceChildren(card);
+}
+
+function render(){
+ renderOperations();
+ if(!state)return;
+ $('observed').textContent='Actual state read '+fmt(state.observed_at);
+ renderScaleTargets();
+ $('ingress-state').textContent='Ingress backend · '+state.ingress.backend;
+ renderHITL();
+ const target = state.repair_selection || 'repair-once';
+ const choices = state.repair_targets || [target];
+ const select = $('repair-target');
+ if (select.dataset.targets !== JSON.stringify(choices)) {
+  select.replaceChildren(...choices.map(name=>{const option=node('option',name);option.value=name;return option;}));
+  select.dataset.targets=JSON.stringify(choices);
+ }
+ select.value=target;
+ const s=state.witness.observed;
+ const ready=s?.pods.filter(p=>p.ready&&!p.deleting&&p.phase==='Running').length;
+ const observed=[node('strong',target+' · independent observation')];
+ if(s)observed.push(node('div',ready+' / '+(s.deployment_desired_replicas??'?')+' Ready','big'),
+  node('p','PDB requires '+s.desired_healthy+' healthy · '+s.pods.length+' observed Pods'));
+ else observed.push(node('p',state.witness.error?.replace(/^[A-Z_]+: /,'')||'Observation unavailable','review-error'));
+ $('prepare-pdb').hidden=!state.witness.error?.startsWith('PDB_MISSING:');
+ $('request-hitl').hidden=!state.witness.error?.startsWith('ROLLOUT_NOT_STABLE:');
+ $('repair-state').replaceChildren(...observed);
+ const m=state.repair.mandates[state.repair.current_mandate_id];
+ const enable=m&&!m.revoked&&!state.repair.stopped&&new Date(m.expires_at)>new Date()&&m.uses<m.max_uses;
+ const matches=(m?.deployment_name||'repair-once')===target;
+ $('mandate-state').replaceChildren(node('strong',!m?'No mandate recorded':m.revoked?'Mandate revoked':new Date(m.expires_at)<=new Date()?'Mandate expired':m.uses>=m.max_uses?'Mandate exhausted':'Standing mandate'),
+  node('div',m?(m.deployment_name||'repair-once')+' · '+m.uses+' / '+m.max_uses+' uses':'Choose an eligible deployment and review a mandate','big'),
+  node('div',m?'Expires '+fmt(m.expires_at)+' · interval '+m.min_interval_seconds+'s':'Operator grant required','detail'),
+  node('div','Periodic checks '+(state.cron.suspended?'suspended':'enabled')+' · active Jobs '+state.active_jobs.length,'detail'));
+ $('grant').disabled=!s?.binding||(target!=='repair-once'&&ready!==s.deployment_desired_replicas);
+ $('start').disabled=!enable||!matches||!s||!state.cron.suspended;
+ $('fault').disabled=!s?.demo_fault_supported||ready!==s.deployment_desired_replicas;
+ $('proof-repair').disabled=!m;$('latest').disabled=!state.latest_hotl_session;
  const ops=Object.values(state.repair.operations||{}).filter(o=>o.mandate_id===state.repair.current_mandate_id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));$('operations').replaceChildren(...(ops.length?ops.slice(0,8).map(o=>{const c=node('div',undefined,'operation '+(o.status==='VERIFIED'?'good':o.status==='DENIED'?'bad':''));c.append(node('strong',o.status),node('code',o.id));if(o.reason)c.append(node('p',o.reason));if(o.independent_readback)c.append(node('p','Independent witness: '+o.independent_readback.identity));return c;}):[node('p','No operation under this mandate.','muted')]));
  if(state.last_proof)$('proof').textContent=JSON.stringify(state.last_proof,null,2);
 }
-async function prepare(kind){try{await action({action:kind==='scale'?'baseline_scale':'baseline_ingress'});panel(false);frame('lab-hitl');const before=state.healthy.desired;const target=before===1?2:1;$('prompt').value=kind==='scale'?'Scale Deployment healthy in namespace kagent-lab from '+before+' to '+target+' replicas. Use the HITL approval workflow and do not execute without the independent one-time approval.':'Change the backend of lab-ingress in namespace kagent-lab from '+state.ingress.backend+' to '+(state.ingress.backend==='healthy'?'healthy-alt':'healthy')+'. Use the HITL approval workflow.';$('prompt-box').hidden=false;notice('Independent baseline captured. Paste the prompt into a new native HITL chat.');}catch(_){} }
-$('prepare-scale').onclick=()=>prepare('scale');$('prepare-ingress').onclick=()=>prepare('ingress');$('copy-prompt').onclick=()=>navigator.clipboard.writeText($('prompt').value).then(()=>notice('Prompt copied. Paste it into the native chat.')).catch(()=>notice('Select and copy the prompt text above.'));
-$('grant').onclick=()=>{const ttl=Number($('ttl').value),uses=Number($('uses').value);openReview('Grant a bounded standing mandate','This records authority only. Start periodic checks separately after reviewing the recorded expiry and limits.',{action:'evict_unhealthy_owned_pod',namespace:'kagent-lab',owner:'repair-once',owner_uid:state.witness.observed.deployment_uid,spec_digest:state.witness.observed.spec_digest,pdb_digest:state.witness.observed.pdb_digest,ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60},async()=>{await action({action:'grant',ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60});},{confirm:'Record bounded mandate'});};
+$('ask-hitl').onclick=()=>{
+ const prompt=$('hitl-request').value.trim();
+ if(!prompt){notice('Describe the change or the problem you want kagent to investigate.',true);return;}
+ action({action:'ask_hitl',prompt}).catch(()=>{});
+};
+$('scale-target').onchange=renderScaleTargets;
+$('prepare-scale').onclick=()=>{
+ const deployment=$('scale-target').value, replicas=Number($('scale-value').value);
+ const current=state?.scale_targets?.find(target=>target.name===deployment);
+ if(!deployment||!Number.isInteger(replicas)||replicas<1||replicas>10){
+  notice('Choose a deployment and a replica count from 1 to 10.',true);return;
+ }
+ if(current?.desired===replicas){notice('Choose a replica count different from the current value.',true);return;}
+ action({action:'baseline_scale',deployment,replicas}).catch(()=>{});
+};
+$('prepare-ingress').onclick=()=>action({action:'baseline_ingress'}).catch(()=>{});
+function repairFacts(observation, ttl, uses) {
+ const ready=observation.pods.filter(p=>p.ready&&!p.deleting&&p.phase==='Running').length;
+ const faults=observation.pods.filter(p=>!p.ready&&!p.deleting).map(p=>p.name);
+ return [
+  ['Target','Deployment kagent-lab/'+(observation.deployment_name||'repair-once')+'. The Pod is selected by a fresh check.'],
+  ['Allowed repair','Evict one faulty Pod. Kubernetes creates a replacement and keeps the desired replica count.'],
+  ['When allowed','Exactly one Pod is unhealthy. Every other Pod is Ready, and the workload configuration and disruption budget still match.'],
+  ['Observed now',ready+' / '+(observation.deployment_desired_replicas??'?')+' Ready. '+(faults.length?'Not Ready: '+faults.join(', ')+'.':'All observed Pods are Ready.')],
+  ['Limits',ttl/60+' minutes from grant, '+uses+' maximum '+(uses===1?'use':'uses')+', and at least 60 seconds between submissions. Revoke & stop ends the mandate.']
+ ];
+}
+$('repair-target').onchange=event=>action({action:'select_repair',deployment:event.target.value}).catch(()=>{});
+$('prepare-pdb').onclick=()=>{
+ const deployment=state?.repair_selection;
+ if(!deployment||!state.witness.error?.startsWith('PDB_MISSING:'))return;
+ openReview('Add disruption protection for '+deployment,'Create a PodDisruptionBudget for this deployment.',
+  {kind:'PodDisruptionBudget',namespace:'kagent-lab',name:deployment,minAvailable:1},
+  ()=>action({action:'prepare_pdb',deployment}),
+  {confirm:'Create disruption budget',facts:[['Target','kagent-lab/'+deployment],['Effect','Keep at least one Pod available during voluntary disruptions.']]});
+};
+$('grant').onclick=()=>{
+ if(!state?.witness.observed)return;
+ const ttl=Number($('ttl').value),uses=Number($('uses').value),allow_restore=$('allow-restore').checked===true;
+ const s=state.witness.observed;
+ const deployment=s.deployment_name||'repair-once';
+ openReview('Allow bounded repair of '+deployment,'This records the mandate. Start periodic checks or run one fixed check separately.',
+  {action:'evict_unhealthy_owned_pod',namespace:'kagent-lab',owner:deployment,allow_restore,owner_uid:s.deployment_uid,spec_digest:s.spec_digest,
+   pdb_digest:s.pdb_digest,ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60},
+  ()=>action({action:'grant',deployment,binding:s.binding,allow_restore,ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60}),
+  {confirm:'Record bounded mandate',facts:[...repairFacts(s,ttl,uses),['Rollout rollback',allow_restore?'Allowed only to this healthy, reviewed configuration.':'Requires a separate human decision.']]});
+};
+$('request-hitl').onclick=()=>{
+ const name=state?.repair_selection;
+ if(!name)return;
+ frame('lab-hitl');
+ $('hitl-request').value='Diagnose the failed rollout of '+name+' in kagent-lab and propose the safest repair supported by the observed state.';
+};
 $('start').onclick=()=>action({action:'start'}).catch(()=>{});$('stop').onclick=()=>action({action:'stop'}).catch(()=>{});
-$('fault').onclick=()=>openReview('Inject one disposable fixture fault','Only the owned two-Ready-Pod repair-once fixture is eligible. This touches its transient emptyDir marker.',{namespace:'kagent-lab',deployment:'repair-once',fault:'exit 23',required_ready_pods:2},async()=>{await action({action:'fault'});},{confirm:'Inject test fault'});
+$('fault').onclick=()=>openReview('Inject one disposable fixture fault','This touches the transient emptyDir marker of one Pod in the selected demo deployment.',{namespace:'kagent-lab',deployment:state.repair_selection,fault:'exit 23'},async()=>{await action({action:'fault'});},{confirm:'Inject test fault'});
 $('tick').onclick=()=>action({action:'tick'}).catch(()=>{});$('proof-repair').onclick=()=>action({action:'proof_repair'}).catch(()=>{});$('proof-revocation').onclick=()=>action({action:'proof_revocation'}).catch(()=>{});
-for(const name of ['hitl','hotl','inspector'])$('tab-'+name).onclick=()=>{frame('lab-'+name);if(name!=='inspector')panel(name==='hotl');};$('panel-hitl').onclick=()=>panel(false);$('panel-hotl').onclick=()=>panel(true);$('latest').onclick=()=>{if(/^[a-f0-9-]{36}$/.test(state.latest_hotl_session)){panel(true);frame('lab-hotl',state.latest_hotl_session);}};
-$('refresh').onclick=refresh;$('pair').onclick=async()=>{try{const result=await request('/api/pair','POST',{token:$('pair-token').value.trim()});$('pair-token').value='';await connected(result);notice('Connected. No mandate or approval was issued by connecting.');}catch(e){notice(e.message,true);}};
-function consumePairFragment(){const fragment=new URLSearchParams(location.hash.slice(1));if(fragment.has('pair')){const token=fragment.get('pair');history.replaceState(null,'',location.pathname);lock();$('pair-token').value=token;}}
-window.addEventListener('hashchange',consumePairFragment);consumePairFragment();
-request('/api/session').then(connected).catch(()=>{});setInterval(()=>{if(!document.hidden)refresh();},15000);
+for(const name of ['operations','hitl','hotl','inspector'])$('tab-'+name).onclick=()=>frame('lab-'+name);
+$('latest').onclick=()=>{if(/^[a-f0-9-]{36}$/.test(state?.latest_hotl_session))frame('lab-hotl',state.latest_hotl_session);};
+$('refresh').onclick=refresh;
+async function connect(showError=false){
+ const fragment=new URLSearchParams(location.hash.slice(1));
+ const key=fragment.get('connect');
+ if(fragment.has('connect')||fragment.has('pair'))history.replaceState(null,'',location.pathname);
+ try{
+  const session=key===null?await request('/api/session').catch(()=>request('/api/connect','POST',{})):
+   await request('/api/connect','POST',{key});
+  await connected(session);
+ }catch(e){if(showError||key!==null)notice(e.message,true);}
+}
+$('connect').onclick=()=>connect(true);
+window.addEventListener('hashchange',()=>connect());connect();
+function fieldChanges(path,before,after) {
+ if(JSON.stringify(before)===JSON.stringify(after))return [];
+ if(before && after && typeof before==='object' && typeof after==='object'){
+  const keys=[...new Set([...Object.keys(before),...Object.keys(after)])].sort();
+  return keys.flatMap(key=>fieldChanges(path+'.'+key,before[key],after[key]));
+ }
+ const rows=[];
+ if(before!==undefined)rows.push(['−',path+': '+JSON.stringify(before)]);
+ if(after!==undefined)rows.push(['+',path+': '+JSON.stringify(after)]);
+ return rows;
+}
+function opsCard(item,openIDs) {
+ const box=node('details',undefined,'incident');
+ box.dataset.incident=item.id;
+ box.open=openIDs.has(item.id);
+ const header=node('summary');
+ header.append(node('strong',item.name),node('span',item.reason,'incident-reason'));
+ const info=node('div',undefined,'incident-body');
+ const w=item.workload;
+ info.append(node('p',w.ready+' / '+w.desired+' Ready · '+w.updated+' updated · '+item.state));
+ if(item.analysis){
+  const report=node('details');
+  report.className='incident-report';
+  report.open=openIDs.has(item.id+'/report');
+  report.append(node('summary',item.state==='open'?'kagent diagnosis and recommendation':'kagent diagnosis before recovery'),
+   node('p',item.analysis,'rca'));
+  info.append(report);
+ }
+ else info.append(node('p',item.analysis_state==='unavailable'?'kagent diagnosis unavailable. Live Kubernetes evidence is below.':
+  item.state==='open'?'kagent diagnosis '+(item.analysis_state==='running'?'in progress':'queued')+'.':'','muted'));
+ const incidents=state?.hitl_demo;
+ const allOps=Object.values(state?.repair?.operations||{});
+ const repairs=allOps.filter(o=>o.before?.deployment_uid===item.uid&&Date.parse(o.created_at)>=Date.parse(item.opened)&&
+   (!item.closed||Date.parse(o.created_at)<=Date.parse(item.closed)));
+ const recent=repairs.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at))[0];
+ if(recent) info.append(node('p','HOTL · '+(repairVerified(recent)?'independently verified':recent.status)));
+ if(item.verified_proposal||(incidents?.incident_id===item.id && state.last_proof?.recovery)) info.append(node('p','HITL · independently verified'));
+ if(item.state==='open'){
+  if(w.gitops)info.append(node('p','GitOps managed. Change the source repository to reconcile this workload.','risk-note'));
+  else {
+   const investigate=node('button','Prepare HITL repair');
+   investigate.disabled=Boolean(ops.problem)||item.healthy_reads>0;
+   investigate.onclick=()=>{frame('lab-hitl');action({action:'review_incident',incident_id:item.id}).catch(()=>{});};
+   info.append(investigate);
+  }
+ }
+ const evidence=node('details');
+ evidence.className='incident-evidence';
+ evidence.open=openIDs.has(item.id+'/evidence');
+ evidence.append(node('summary','Kubernetes evidence'));
+ const podList=node('ul',undefined,'evidence-list');
+ for(const pod of w.pods||[]){
+  const diagnosis=pod.reasons?.length?' · '+pod.reasons.join(', '):'';
+  podList.append(node('li',pod.name+' · '+(pod.ready?'Ready':pod.phase||'Not Ready')+diagnosis));
+ }
+ const eventList=node('ul',undefined,'evidence-list');
+ for(const event of w.warnings||[])eventList.append(node('li',event.reason+' · '+event.object+' · '+fmt(event.at)));
+ const resources=node('details');
+ resources.append(node('summary','Resource requests and limits'),
+  node('pre',JSON.stringify(w.resources||[],null,2)));
+ evidence.append(node('h3','Pods'),podList,node('h3','Warning events'),
+  eventList.children.length?eventList:node('p','No related warnings observed.','muted'),resources);
+ info.append(evidence,node('small','First seen '+fmt(item.opened)+(item.closed?' · closed '+fmt(item.closed):'')));
+ box.append(header,info);
+ return box;
+}
+const repairVerified=o=>o.status==='VERIFIED'&&Boolean(o.independent_readback);
+let opsKey='';
+function renderOperations(){
+ if(!ops)return;
+ const viewKey=JSON.stringify([ops,state?.hitl_demo?.pending,state?.hitl_demo?.task_state,state?.last_proof?.proposal_id,
+   state?.repair?.operations,state?.repair?.stopped,state?.cron?.suspended]);
+ if(opsKey===viewKey)return;
+ opsKey=viewKey;
+ $('ops-freshness').textContent=ops.problem||('Last Kubernetes observation '+fmt(ops.observed_at));
+ const active=ops.incidents.filter(item=>item.state==='open'), closed=ops.incidents.filter(item=>item.state!=='open');
+ const workloads=ops.workloads;
+ const pods=workloads.reduce((sum,w)=>sum+w.ready,0), desired=workloads.reduce((sum,w)=>sum+w.desired,0);
+ const repair=state?.repair;
+ const activeMandate=repair?.mandates?.[repair.current_mandate_id];
+ const blocked=Object.values(repair?.operations||{}).some(o=>['UNKNOWN','UNVERIFIED','APPLIED_UNVERIFIED'].includes(o.status));
+ const enabled=activeMandate&&!activeMandate.revoked&&new Date(activeMandate.expires_at)>new Date()&&activeMandate.uses<activeMandate.max_uses;
+ const automation=!state?'Unknown':repair?.stopped||state.cron?.suspended?'Paused':blocked?'Review required':enabled?'Scheduled':'No write authority';
+ const metrics=[['Deployment health',ops.observed_at?(workloads.length-active.length)+' / '+workloads.length:'—'],
+  ['Ready replicas',ops.observed_at?pods+' / '+desired:'—'],['Open incidents',active.length],['Automation',automation]];
+ $('ops-metrics').replaceChildren(...metrics.map(([label,value])=>{
+  const card=node('div',undefined,'ops-metric');card.append(node('span',label),node('strong',String(value)));return card;
+ }));
+ $('ops-stop').disabled=!state||(repair?.stopped&&state.cron?.suspended);
+ const open=new Set([...$('operations-overview').querySelectorAll('.incident[open]')].flatMap(n=>
+  [n.dataset.incident,...(n.querySelector('.incident-evidence[open]')?[n.dataset.incident+'/evidence']:[]),
+   ...(n.querySelector('.incident-report[open]')?[n.dataset.incident+'/report']:[])]));
+ $('active-incidents').replaceChildren(...(active.length?active.map(i=>opsCard(i,open)):[node('p','No active incidents.','muted')]));
+ $('closed-incidents').replaceChildren(...(closed.length?closed.map(i=>opsCard(i,open)):[node('p','No completed incidents.','muted')]));
+ const pending=state?.hitl_demo?.pending;
+ const queue=node('button',pending?'Review '+pending.change.name+' change':'Open HITL workspace',pending?'primary':'');
+ queue.onclick=()=>frame('lab-hitl');
+ $('approval-queue').replaceChildren(node('p',pending?pending.change.namespace+'/'+pending.change.name:
+  state?.hitl_demo?.task_state==='working'?'kagent is preparing a proposal.':'No actionable approvals.'),queue);
+ const history=Object.values(repair?.operations||{}).filter(o=>o.status!=='PENDING')
+  .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,12);
+ $('ops-history').replaceChildren(node('p',activeMandate?
+  (activeMandate.deployment_name||'repair-once')+' · '+activeMandate.uses+'/'+activeMandate.max_uses+' uses · '+(activeMandate.revoked?'revoked':'expires '+fmt(activeMandate.expires_at)):
+  'No active mandate recorded.','muted'),
+  ...history.map(o=>{
+   const entry=node('div',undefined,'operation '+(repairVerified(o)?'good':''));
+   const status=repairVerified(o)?'Verified':o.status.replaceAll('_',' ');
+   entry.append(node('strong',(o.before?.deployment_name||'repair-once')+' · '+status),
+    node('p',(o.action==='restore_deployment_rollout'?'Restore pinned Pod template':'Replace one unhealthy Pod')+' · '+fmt(o.created_at)),
+    node('code',o.id));
+   if(o.pod?.name)entry.append(node('p','Pod '+o.pod.name+(o.pod.failure?' · '+o.pod.failure:'')));
+   if(o.reason)entry.append(node('p',o.reason));
+   if(['UNKNOWN','UNVERIFIED'].includes(o.status))entry.append(node('p','HITL review required. Automatic writes are blocked.','risk-note'));
+   if(repairVerified(o))entry.append(node('p',o.independent_readback.observed.deployment_desired_replicas+' desired replicas · independent readback'));
+   return entry;
+  }));
+}
+$('ops-stop').onclick=()=>$('stop').onclick();
+let ticks=0;
+setInterval(()=>{
+ const waiting=['submitted','working'].includes(state?.hitl_demo?.task_state);
+ if(!document.hidden&&(waiting||++ticks%6===0))refresh();
+},5000);

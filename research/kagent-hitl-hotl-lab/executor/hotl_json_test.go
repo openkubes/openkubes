@@ -116,3 +116,68 @@ func TestHOTLHealthyAndMixedAssistantFinalTurns(t *testing.T) {
 		})
 	}
 }
+
+func TestHOTLRolloutContinuesOnlyWithExactScopedToolResults(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	digest := strings.Repeat("b", 64)
+	for _, tc := range []struct {
+		name, previous, next string
+		body, args           map[string]any
+		priorExecution       bool
+	}{
+		{"eligible revision", "inspect_repair", "propose_rollout_restore",
+			map[string]any{"status": "ROLLOUT_BLOCKED", "mandate_allows_restore": true, "eligible_restore_revision": "3"},
+			map[string]any{"revision": "3"}, false},
+		{"no authority", "inspect_repair", "",
+			map[string]any{"status": "ROLLOUT_BLOCKED", "mandate_allows_restore": false, "eligible_restore_revision": "3"}, nil, false},
+		{"unknown revision", "inspect_repair", "",
+			map[string]any{"status": "ROLLOUT_BLOCKED", "mandate_allows_restore": true}, nil, false},
+		{"exact proposal", "propose_rollout_restore", "execute_repair",
+			map[string]any{"status": "PENDING", "operation_id": id, "digest": digest}, map[string]any{"operation_id": id, "digest": digest}, false},
+		{"denied proposal", "propose_rollout_restore", "",
+			map[string]any{"status": "DENIED", "operation_id": id, "digest": digest}, nil, false},
+		{"no execution retry", "propose_rollout_restore", "",
+			map[string]any{"status": "PENDING", "operation_id": id, "digest": digest}, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := finalModelRequest()
+			m := q["messages"].([]any)
+			m[0].(map[string]any)["content"] = hotlJSONMarker + " " + hotlContinuationMarker
+			m[2].(map[string]any)["tool_calls"] = []any{map[string]any{"function": map[string]string{"name": tc.previous}}}
+			m[3].(map[string]any)["content"] = string(mustJSON(map[string]string{"output": string(mustJSON(tc.body))}))
+			if tc.priorExecution {
+				q["messages"] = []any{m[0], m[1], map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"function": map[string]string{"name": "execute_repair"}}}}, m[2], m[3]}
+			}
+			q["tools"] = append(q["tools"].([]any), map[string]any{"type": "function", "function": map[string]string{"name": "propose_rollout_restore"}})
+			forwarded, wire := runModelBoundary(t, q)
+			if tc.next == "" {
+				if forwarded == nil || wire != modelFencedWire {
+					t.Fatalf("gateway fabricated a continuation: %s", wire)
+				}
+				return
+			}
+			var first struct {
+				Message struct {
+					ToolCalls []struct {
+						Function struct {
+							Name      string         `json:"name"`
+							Arguments map[string]any `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				}
+			}
+			decoder := json.NewDecoder(strings.NewReader(wire))
+			if forwarded != nil || decoder.Decode(&first) != nil || len(first.Message.ToolCalls) != 1 {
+				t.Fatalf("wanted one native Ollama tool call: %s", wire)
+			}
+			call := first.Message.ToolCalls[0].Function
+			if call.Name != tc.next || !reflect.DeepEqual(call.Arguments, tc.args) {
+				t.Fatalf("next call=%#v", call)
+			}
+			var finish struct{ Done bool }
+			if decoder.Decode(&finish) != nil || !finish.Done {
+				t.Fatalf("stream did not finish: %s", wire)
+			}
+		})
+	}
+}

@@ -38,7 +38,7 @@ func newTestUI(t *testing.T) *testUI {
 	t.Helper()
 	now := time.Now()
 	b := &fakeBackend{}
-	s, e := New(Config{Origin: "http://127.0.0.1:8086", NativeOrigin: "http://localhost:40821", PairToken: strings.Repeat("a", 64), Backend: b, Now: func() time.Time { return now }})
+	s, e := New(Config{Origin: "http://127.0.0.1:8086", NativeOrigin: "http://localhost:40821", LocalKey: strings.Repeat("a", 64), Backend: b, Now: func() time.Time { return now }})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -63,40 +63,84 @@ func (u *testUI) do(method, path, body, origin, csrf string, auth bool) *httptes
 	u.s.Handler().ServeHTTP(w, r)
 	return w
 }
-func (u *testUI) pair(t *testing.T) {
+func (u *testUI) connect(t *testing.T) *http.Cookie {
 	t.Helper()
-	w := u.do("POST", "/api/pair", `{"token":"`+strings.Repeat("a", 64)+`"}`, "http://127.0.0.1:8086", "", false)
+	w := u.do("POST", connectPath, `{"key":"`+strings.Repeat("a", 64)+`"}`, "http://127.0.0.1:8086", "", false)
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
-	u.cookie = w.Result().Cookies()[0]
+	var remembered *http.Cookie
+	for _, cookie := range w.Result().Cookies() {
+		switch cookie.Name {
+		case "ok236_operator":
+			u.cookie = cookie
+		case rememberCookie:
+			remembered = cookie
+		}
+	}
+	if u.cookie == nil || remembered == nil {
+		t.Fatal("missing local session or browser cookie")
+	}
 	var v struct {
 		CSRF string `json:"csrf"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &v)
 	u.csrf = v.CSRF
+	return remembered
 }
-func TestPairingIsSingleUseAndCookieIsIsolated(t *testing.T) {
+func TestReusableLinkAndOperatorSessionExpiry(t *testing.T) {
 	u := newTestUI(t)
-	u.pair(t)
+	remembered := u.connect(t)
 	if !u.cookie.HttpOnly || u.cookie.SameSite != http.SameSiteStrictMode || u.cookie.Domain != "" || u.cookie.MaxAge > 1800 {
 		t.Fatal("operator cookie scope weakened")
 	}
 	if len(u.csrf) != 64 {
 		t.Fatal("missing unpredictable CSRF")
 	}
-	if w := u.do("POST", "/api/pair", `{"token":"`+strings.Repeat("a", 64)+`"}`, "http://127.0.0.1:8086", "", false); w.Code != 401 {
-		t.Fatal("pairing link reused")
+	if !remembered.HttpOnly || remembered.SameSite != http.SameSiteStrictMode || remembered.Domain != "" || remembered.Path != connectPath {
+		t.Fatal("local browser cookie scope weakened")
 	}
+	u.connect(t)
 	*u.now = u.now.Add(31 * time.Minute)
 	if w := u.do("GET", "/api/state", "", "", u.csrf, true); w.Code != 401 {
 		t.Fatal("expired operator session accepted")
 	}
 }
+func TestBrowserReconnectAcrossRestartRequiresValidProof(t *testing.T) {
+	u := newTestUI(t)
+	remembered := u.connect(t)
+	fresh := newTestUI(t)
+	check := func(body, origin, site, proof string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", fresh.s.config.Origin+connectPath, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Sec-Fetch-Site", site)
+		if proof != "" {
+			r.AddCookie(&http.Cookie{Name: rememberCookie, Value: proof})
+		}
+		w := httptest.NewRecorder()
+		fresh.s.Handler().ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("unexpected reconnect decision: got %d want %d", w.Code, want)
+		}
+	}
+	origin := fresh.s.config.Origin
+	check("{}", origin, "same-origin", "", 401)
+	check(`{"key":"bad"}`, origin, "same-origin", "", 401)
+	check("{}", origin, "same-origin", remembered.Value+"0", 401)
+	check("{}", "http://localhost:40821", "cross-site", remembered.Value, 403)
+	check("{}", origin, "same-origin", remembered.Value, 200)
+	*fresh.now = fresh.now.Add(31 * 24 * time.Hour)
+	check("{}", origin, "same-origin", remembered.Value, 401)
+	if len(fresh.b.calls) != 0 {
+		t.Fatal("connecting reached the operator action backend")
+	}
+}
 func TestNativeAgentOriginAndForgedActionsCannotAuthorize(t *testing.T) {
 	u := newTestUI(t)
-	u.pair(t)
-	body := `{"action":"grant","ttl_seconds":600,"max_uses":2,"min_interval_seconds":60}`
+	u.connect(t)
+	body := `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":3600,"max_uses":10,"min_interval_seconds":60}`
 	cases := []struct {
 		name, origin, csrf string
 		auth               bool
@@ -136,14 +180,14 @@ func TestOperatorHostAndFramingBoundary(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-src http://localhost:40821") {
 		t.Fatal("native iframe origin not pinned")
 	}
-	if _, e := New(Config{Origin: "http://127.0.0.1:8086", NativeOrigin: "http://127.0.0.1:8087", PairToken: strings.Repeat("a", 64), Backend: u.b}); e == nil {
+	if _, e := New(Config{Origin: "http://127.0.0.1:8086", NativeOrigin: "http://127.0.0.1:8087", LocalKey: strings.Repeat("a", 64), Backend: u.b}); e == nil {
 		t.Fatal("native iframe shares operator cookie host")
 	}
 }
 func TestMandateLimitsAndTypedCommandsCannotWiden(t *testing.T) {
 	u := newTestUI(t)
-	u.pair(t)
-	for _, body := range []string{`{"action":"grant","ttl_seconds":601,"max_uses":2,"min_interval_seconds":60}`, `{"action":"grant","ttl_seconds":600,"max_uses":3,"min_interval_seconds":60}`, `{"action":"grant","ttl_seconds":600,"max_uses":2,"min_interval_seconds":59}`, `{"action":"grant","ttl_seconds":600,"max_uses":2,"min_interval_seconds":61}`, `{"action":"stop","namespace":"default"}`, `{"action":"stop","action":"stop"}`, `{"action":"approve","proposal_id":"wrong","digest":"wrong"}`, `{"action":"exec","command":"touch /tmp/escaped"}`, `{"action":"stop"} {"action":"grant"}`, `{"action":"reject","proposal_id":"` + strings.Repeat("a", 32) + `","digest":"` + strings.Repeat("b", 64) + `","reason":""}`} {
+	u.connect(t)
+	for _, body := range []string{`{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":3601,"max_uses":2,"min_interval_seconds":60}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":11,"min_interval_seconds":60}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":2,"min_interval_seconds":59}`, `{"action":"grant","deployment":"repair-once","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ttl_seconds":600,"max_uses":2,"min_interval_seconds":61}`, `{"action":"stop","namespace":"default"}`, `{"action":"stop","action":"stop"}`, `{"action":"approve","proposal_id":"wrong","digest":"wrong"}`, `{"action":"exec","command":"touch /tmp/escaped"}`, `{"action":"stop"} {"action":"grant"}`, `{"action":"reject","proposal_id":"` + strings.Repeat("a", 32) + `","digest":"` + strings.Repeat("b", 64) + `","reason":""}`} {
 		w := u.do("POST", "/api/action", body, "http://127.0.0.1:8086", u.csrf, true)
 		if w.Code != 400 {
 			t.Fatalf("out-of-scope console command accepted: %s %d", body, w.Code)
@@ -155,10 +199,17 @@ func TestMandateLimitsAndTypedCommandsCannotWiden(t *testing.T) {
 }
 func TestLockRevokesBeforeSessionRemoval(t *testing.T) {
 	u := newTestUI(t)
-	u.pair(t)
+	u.connect(t)
 	w := u.do("POST", "/api/lock", `{}`, "http://127.0.0.1:8086", u.csrf, true)
 	if w.Code != 200 || len(u.b.calls) != 1 || u.b.calls[0].Action != "stop" {
 		t.Fatal("lock skipped durable stop")
+	}
+	forgotten := false
+	for _, cookie := range w.Result().Cookies() {
+		forgotten = forgotten || (cookie.Name == rememberCookie && cookie.Path == connectPath && cookie.MaxAge == -1)
+	}
+	if !forgotten {
+		t.Fatal("locked browser can still automatically reconnect")
 	}
 	w = u.do("GET", "/api/state", "", "", u.csrf, true)
 	if w.Code != 401 {
@@ -218,6 +269,6 @@ func TestStaticUIHasNoHTMLInjectionOrExecutorKeys(t *testing.T) {
 	w := u.do("GET", "/", "", "", "", false)
 	raw, _ := io.ReadAll(w.Result().Body)
 	if strings.Contains(string(raw), strings.Repeat("a", 64)) {
-		t.Fatal("pairing secret leaked in public HTML")
+		t.Fatal("local connection key leaked in public HTML")
 	}
 }

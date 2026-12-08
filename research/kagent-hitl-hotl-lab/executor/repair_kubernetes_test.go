@@ -26,14 +26,14 @@ func TestRepairEvictionIsOnlyNamedUIDVersionPreconditionedPOST(t *testing.T) {
 	})
 	repair := &RepairKube{k, "fixture"}
 	pod := RepairPod{Name: "repair-once-rs-bad", UID: "pod-uid", Version: "14", Fault: true, Phase: "Running"}
-	if err := repair.Evict(context.Background(), pod); err == nil {
+	if err := repair.Evict(context.Background(), repairName, pod); err == nil {
 		t.Fatal("PDB refusal ignored")
 	}
 	if calls != 1 {
 		t.Fatal("unexpected retry/delete fallback")
 	}
 	pod.Name = "foreign"
-	if err := repair.Evict(context.Background(), pod); err == nil {
+	if err := repair.Evict(context.Background(), repairName, pod); err == nil {
 		t.Fatal("foreign eviction accepted")
 	}
 	if calls != 1 {
@@ -84,7 +84,7 @@ func TestRepairObservationSeparatesDeploymentReplicasFromPDB(t *testing.T) {
 		}
 		respond(w, 200, value)
 	})
-	s, err := (&RepairKube{k, "fixture"}).Observe(context.Background())
+	s, err := (&RepairKube{k, "fixture"}).Observe(context.Background(), repairName)
 	if err != nil || s.DeploymentReplicas != 2 || s.DesiredHealthy != 1 || len(s.Pods) != 2 {
 		t.Fatalf("actual Deployment and PDB counts conflated: %+v %v", s, err)
 	}

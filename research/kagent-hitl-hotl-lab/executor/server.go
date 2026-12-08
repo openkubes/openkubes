@@ -34,6 +34,16 @@ func (e *Engine) mcp(key string) http.Handler {
 	return mcpTransport(key, toolDefinitions, e.call, "A human must record a fresh one-time approval of this exact proposal through the independent operator CLI. Chat and UI approval alone grant no authority.")
 }
 
+func (e *Engine) diagnosticMCP(key string) http.Handler {
+	definitions := func() []any { return []any{inspectDeploymentTool()} }
+	return mcpTransport(key, definitions, func(r *http.Request, name string, args json.RawMessage) (any, error) {
+		if name != "inspect_deployment" {
+			return nil, fmt.Errorf("SCOPE_DENIED: diagnostic client is read-only")
+		}
+		return e.call(r, name, args)
+	}, "")
+}
+
 func mcpTransport(key string, definitions func() []any, invoke func(*http.Request, string, json.RawMessage) (any, error), permissionHint string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !authorized(r, key) {
@@ -113,10 +123,28 @@ func mcpTransport(key string, definitions func() []any, invoke func(*http.Reques
 	})
 }
 
-func toolDefinitions() []any { return flatToolDefinitions() }
+func toolDefinitions() []any { return append(flatToolDefinitions(), inspectDeploymentTool()) }
+
+func inspectDeploymentTool() any {
+	return map[string]any{"name": "inspect_deployment", "description": "Read deployment state, owned rollout revisions, warning events, declared resources and bounded log indicators in kagent-lab. Does not grant authority.",
+		"inputSchema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"name"},
+			"properties": map[string]any{"name": map[string]string{"type": "string"}}}}
+}
 
 func (e *Engine) call(r *http.Request, name string, args json.RawMessage) (any, error) {
 	switch name {
+	case "inspect_deployment":
+		var input struct {
+			Name string `json:"name"`
+		}
+		if err := decodeStrict(bytes.NewReader(args), &input); err != nil {
+			return nil, err
+		}
+		kube, ok := e.api.(*KubeAPI)
+		if !ok {
+			return nil, fmt.Errorf("inspection unavailable")
+		}
+		return kube.diagnose(r.Context(), input.Name)
 	case "propose_change":
 		var input ToolChange
 		if err := decodeStrict(bytes.NewReader(args), &input); err != nil {
@@ -281,7 +309,18 @@ func main() {
 				respond(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
-			s, err := api.Get(r.Context(), c)
+			var s Snapshot
+			var err error
+			if c.Action == restoreAction {
+				var facts rolloutFacts
+				facts, err = api.rolloutFacts(r.Context(), c.Name)
+				d := facts.object
+				if err == nil {
+					s = Snapshot{UID: d.Metadata.UID, Version: d.Metadata.Version, Generation: d.Metadata.Generation, SpecDigest: digest(d.Spec), Value: d.Spec["template"]}
+				}
+			} else {
+				s, err = api.Get(r.Context(), c)
+			}
 			if err != nil {
 				respond(w, 409, map[string]string{"error": err.Error()})
 				return
@@ -304,6 +343,7 @@ func main() {
 	go serve("127.0.0.1:9090", e.admin(readKey("/keys/operator")))
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", e.mcp(readKey("/keys/client")))
+	mux.Handle("/diagnose", e.diagnosticMCP(readKey("/keys/diagnose")))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		defer e.mu.Unlock()

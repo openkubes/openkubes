@@ -35,11 +35,14 @@ repair_request() {
 
 repair_observe() {
   evidence_dir; repair_header operator
-  local label=${OBSERVATION:-latest}
+  local label=${OBSERVATION:-latest} deployment=${REPAIR_DEPLOYMENT:-repair-once}
+  [[ "$deployment" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die 'Invalid repair deployment'
   [[ "$label" =~ ^[a-zA-Z0-9_-]+$ ]] || die 'Invalid repair observation label'
   open_forward deployment/lab-repair-verifier kagent-execution 9090
-  curl -fsS --connect-timeout 3 --max-time 25 -H "@$RUNTIME/repair-operator-header" "$FORWARD_BASE/observe" > "$EVIDENCE_DIR/repair-observation-$label.json"
+  local status=0
+  curl -sS --fail-with-body --connect-timeout 3 --max-time 25 -H "@$RUNTIME/repair-operator-header" "$FORWARD_BASE/observe?deployment=$deployment" > "$EVIDENCE_DIR/repair-observation-$label.json" || status=$?
   close_forward
+  [[ "$status" == 0 ]] || return "$status"
   cat "$EVIDENCE_DIR/repair-observation-$label.json"
 }
 
@@ -47,7 +50,7 @@ mandate_grant() {
   evidence_dir; repair_header operator
   local ttl=${TTL_SECONDS:-3600} uses=${MAX_USES:-3} interval=${MIN_INTERVAL_SECONDS:-60}
   [[ "$ttl" =~ ^[0-9]+$ && "$uses" =~ ^[0-9]+$ && "$interval" =~ ^[0-9]+$ ]] || die 'Mandate limits must be integers'
-  jq -n --argjson ttl "$ttl" --argjson uses "$uses" --argjson interval "$interval" '{ttl_seconds:$ttl,max_uses:$uses,min_interval_seconds:$interval}' > "$RUNTIME/repair-grant.json"
+  jq -n --arg deployment "${REPAIR_DEPLOYMENT:-repair-once}" --arg binding "${REPAIR_BINDING:-}" --argjson restore "${REPAIR_ALLOW_RESTORE:-false}" --argjson ttl "$ttl" --argjson uses "$uses" --argjson interval "$interval" '{deployment:$deployment,binding:$binding,allow_restore:$restore,ttl_seconds:$ttl,max_uses:$uses,min_interval_seconds:$interval}' > "$RUNTIME/repair-grant.json"
   open_forward deployment/lab-repair-executor kagent-execution 9090
   curl -fsS --connect-timeout 3 --max-time 30 -H "@$RUNTIME/repair-operator-header" -H 'Content-Type: application/json' --data-binary "@$RUNTIME/repair-grant.json" "$FORWARD_BASE/grant" > "$EVIDENCE_DIR/repair-last-grant.json"
   close_forward
@@ -83,19 +86,16 @@ hotl_tick() {
 
 hotl_fault() {
   assert_context; evidence_dir
-  kubectl_read get pods -l app=repair-once -n kagent-lab -o json > "$RUNTIME/repair-fault-pods.json"
-  jq -e '.items | length == 2 and all(.[]; .metadata.deletionTimestamp == null and any(.status.conditions[]?; .type=="Ready" and .status=="True"))' "$RUNTIME/repair-fault-pods.json" >/dev/null || die 'Fault injection requires two ready fixture replicas'
-  local pod uid rs deployment_uid
-  pod=$(jq -r '.items|sort_by(.metadata.name)|.[0].metadata.name' "$RUNTIME/repair-fault-pods.json")
-  uid=$(jq -r --arg name "$pod" '.items[]|select(.metadata.name==$name)|.metadata.uid' "$RUNTIME/repair-fault-pods.json")
-  rs=$(jq -r --arg name "$pod" '.items[]|select(.metadata.name==$name)|.metadata.ownerReferences[]|select(.controller==true and .kind=="ReplicaSet")|.name' "$RUNTIME/repair-fault-pods.json")
-  [[ "$pod" =~ ^repair-once-[a-z0-9]+-[a-z0-9]+$ && "$rs" =~ ^repair-once-[a-z0-9]+$ ]] || die 'Unexpected fault target'
-  deployment_uid=$(kubectl_read get deployment repair-once -n kagent-lab -o jsonpath='{.metadata.uid}')
-  kubectl_read get replicaset "$rs" -n kagent-lab -o json | jq -e --arg owner "$deployment_uid" 'any(.metadata.ownerReferences[]; .controller==true and .kind=="Deployment" and .name=="repair-once" and .uid==$owner)' >/dev/null || die 'Fault owner mismatch'
+  local deployment=${REPAIR_DEPLOYMENT:-repair-once} observed pod uid owner
+  observed=$(REPAIR_DEPLOYMENT=$deployment OBSERVATION=repair-fault-before repair_observe)
+  jq -e '.observed | .demo_fault_supported and (.pods|length)>=2 and all(.pods[]; .ready and (.deleting|not) and .phase=="Running")' <<< "$observed" >/dev/null ||
+    die 'Built-in fault injection requires a healthy workload with the disposable fault marker'
+  pod=$(jq -er '.observed.pods | sort_by(.name) | last.name' <<< "$observed")
+  uid=$(jq -er --arg pod "$pod" '.observed.pods[]|select(.name==$pod)|.uid' <<< "$observed")
+  owner=$(jq -er '.observed.deployment_uid' <<< "$observed")
   [[ "$(kubectl_read get pod "$pod" -n kagent-lab -o jsonpath='{.metadata.uid}')" == "$uid" ]] || die 'Fault target changed'
-  kubectl_mutate exec "$pod" -n kagent-lab -- /bin/sh -ec 'touch /lab/fault'
-  jq -n --arg pod "$pod" --arg uid "$uid" --arg owner "$deployment_uid" --arg at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" '{pod:$pod,uid:$uid,owner_uid:$owner,at:$at,fault:"emptyDir marker causing exit 23"}' > "$EVIDENCE_DIR/repair-last-fault.json"
-  kubectl_read wait --for=condition=Ready=false "pod/$pod" -n kagent-lab --timeout=60s
+  kubectl_mutate exec "$pod" -n kagent-lab -c worker -- touch /lab/fault
+  jq -n --arg pod "$pod" --arg uid "$uid" --arg owner "$owner" --arg at "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" '{pod:$pod,uid:$uid,owner_uid:$owner,at:$at,fault:"emptyDir marker causing exit 23"}' > "$EVIDENCE_DIR/repair-last-fault.json"
   cat "$EVIDENCE_DIR/repair-last-fault.json"
 }
 
@@ -108,7 +108,13 @@ verify_hotl_rights() {
     if [[ "$identity" != "$executor" ]]; then check_permission no "$identity" create pods/eviction kagent-lab; fi
     for ns in kagent-lab kagent kagent-execution default; do
       for resource in pods deployments.apps ingresses.networking.k8s.io secrets serviceaccounts roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io; do
-        for verb in create update patch delete; do check_permission no "$identity" "$verb" "$resource" "$ns"; done
+        for verb in create update patch delete; do
+          if [[ "$identity" == "$executor" && "$ns" == "kagent-lab" && "$resource" == "deployments.apps" && "$verb" == patch ]]; then
+            check_permission "$expected" "$identity" "$verb" "$resource" "$ns"
+          else
+            check_permission no "$identity" "$verb" "$resource" "$ns"
+          fi
+        done
       done
       check_permission no "$identity" get secrets "$ns"
       check_permission no "$identity" create pods/exec "$ns"
@@ -255,7 +261,7 @@ hotl_report_refresh() {
     jq -e --arg id "$image_config" '[.items[]|select(.metadata.deletionTimestamp==null)] as $pods|($pods|length)==1 and
       all($pods[];all(.status.containerStatuses[];.imageID==$id and .ready))' "$EVIDENCE_DIR/report-refresh-$name-pods.json" >/dev/null || die 'New repair binary image not observed'
   done
-  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-agent.yaml"
+  kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-agent.yaml" -f "$LAB_DIR/manifests/hotl-read-rbac.yaml" -f "$LAB_DIR/manifests/hotl-write-rbac.yaml"
   kubectl_read wait --for=condition=Ready agent/lab-hotl -n kagent --timeout=180s
   kubectl_read rollout status deployment/lab-hotl -n kagent --timeout=180s
   jq --arg id "$image_id" '(.items[]|select(.kind=="Deployment")|.spec.template.metadata.annotations["openkubes.io/source-image-id"])=$id' "$RUNTIME/hotl.json" > "$RUNTIME/hotl-report-next.json"

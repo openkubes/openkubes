@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-live-demo
+  namespace: kagent-lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: my-live-demo
+  template:
+    metadata:
+      labels:
+        app: my-live-demo
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: ["sleep", "86400"]
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "test ! -e /state/unready"]
+            periodSeconds: 2
+            failureThreshold: 1
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: state
+          emptyDir: {}

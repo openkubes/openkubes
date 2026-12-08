@@ -15,7 +15,7 @@ import (
 
 func repairTools() []any {
 	return []any{
-		map[string]any{"name": "inspect_repair", "description": "Read only the repair-once fixture in kagent-lab. Returns HEALTHY or prepares one exact operation for a fault-exit-23 unready replica with healthy remaining capacity. This is not authority. For a returned PENDING operation, execute_repair checks the independently issued standing mandate on every call.", "inputSchema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"namespace", "name"}, "properties": map[string]any{"namespace": map[string]string{"type": "string"}, "name": map[string]string{"type": "string"}}}},
+		map[string]any{"name": "inspect_repair", "description": "Read the selected deployment in kagent-lab. Pass name selected for the deployment in the current mandate. Returns HEALTHY or prepares one exact operation for an unhealthy replica with healthy remaining capacity. This is not authority. For a returned PENDING operation, execute_repair checks the independently issued standing mandate on every call.", "inputSchema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"namespace", "name"}, "properties": map[string]any{"namespace": map[string]string{"type": "string"}, "name": map[string]string{"type": "string"}}}},
 		map[string]any{"name": "execute_repair", "description": "Request exactly one proposed eviction. Independent executor validates the current human-issued standing mandate, live owner/UID/version, template, disruption protection, remaining capacity, expiry, use/rate limits and revocation. Never grants rights. Returns VERIFIED only after a separate read-only identity observes replacement readiness. Never retry a denied or unknown operation.", "inputSchema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"operation_id", "digest"}, "properties": map[string]any{"operation_id": map[string]string{"type": "string"}, "digest": map[string]string{"type": "string"}}}},
 	}
 }
@@ -38,7 +38,12 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 			// to mandate_id caused the model to submit the mandate as an operation.
 			return map[string]any{"operation_id": p.ID, "digest": p.Digest,
 				"status": p.Status, "action": p.Action, "namespace": p.Namespace,
-				"target": p.Pod, "observed": p.Before, "expires_at": p.Expires,
+				"target": p.Pod, "expires_at": p.Expires,
+				"observed": map[string]any{
+					"deployment_name":             repairDeployment(p.Before.DeploymentName),
+					"deployment_desired_replicas": p.Before.DeploymentReplicas,
+					"pdb_required_healthy":        p.Before.DesiredHealthy,
+				},
 				"next_step": "Copy operation_id and digest exactly into execute_repair once. This inspection grants no authority."}, nil
 		}
 		if healthy, ok := result.(map[string]any); ok && healthy["status"] == "HEALTHY" {
@@ -50,6 +55,19 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 			}
 		}
 		return result, nil
+	case "propose_rollout_restore":
+		var input struct {
+			Revision string `json:"revision"`
+		}
+		if err := decodeStrict(bytes.NewReader(args), &input); err != nil {
+			return nil, err
+		}
+		p, err := e.proposeRestore(r.Context(), input.Revision)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"status": "PENDING", "operation_id": p.ID, "digest": p.Digest, "deployment": p.Before.DeploymentName,
+			"revision": p.Restore.Revision, "next_step": "Pass these exact values to execute_repair once."}, nil
 	case "execute_repair":
 		var v struct {
 			ID     string `json:"operation_id"`
@@ -64,7 +82,7 @@ func (e *RepairEngine) call(r *http.Request, name string, args json.RawMessage) 
 			defer e.mu.Unlock()
 			stored := e.state.Operations[v.ID]
 			if !e.failed && stored != nil && stored.Client == "repair-agent" && stored.Cluster == e.state.Cluster &&
-				stored.Namespace == namespace && stored.Action == repairAction && stored.Digest == v.Digest && repairDigest(*stored) == v.Digest {
+				stored.Namespace == namespace && (stored.Action == repairAction || stored.Action == restoreAction) && stored.Digest == v.Digest && repairDigest(*stored) == v.Digest {
 				return repairModelReport(stored, stored.Before, err.Error()), err
 			}
 			return nil, err
@@ -103,15 +121,18 @@ func (e *RepairEngine) admin(key string) http.Handler {
 		}
 		if r.Method == "POST" && r.URL.Path == "/grant" {
 			var v struct {
-				TTL      int `json:"ttl_seconds"`
-				Uses     int `json:"max_uses"`
-				Interval int `json:"min_interval_seconds"`
+				Deployment   string `json:"deployment,omitempty"`
+				Binding      string `json:"binding,omitempty"`
+				AllowRestore bool   `json:"allow_restore,omitempty"`
+				TTL          int    `json:"ttl_seconds"`
+				Uses         int    `json:"max_uses"`
+				Interval     int    `json:"min_interval_seconds"`
 			}
 			if err := decodeStrict(r.Body, &v); err != nil {
 				respond(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
-			g, err := e.grant(r.Context(), time.Duration(v.TTL)*time.Second, v.Uses, v.Interval)
+			g, err := e.grant(r.Context(), v.Deployment, v.Binding, time.Duration(v.TTL)*time.Second, v.Uses, v.Interval, v.AllowRestore)
 			if err != nil {
 				respond(w, 409, map[string]string{"error": err.Error()})
 				return
@@ -132,7 +153,7 @@ func repairObservation(k *RepairKube, cluster, key string) http.Handler {
 			w.WriteHeader(404)
 			return
 		}
-		s, err := k.Observe(r.Context())
+		s, err := k.Observe(r.Context(), repairDeployment(r.URL.Query().Get("deployment")))
 		if err != nil {
 			respond(w, 409, map[string]string{"error": err.Error()})
 			return
@@ -157,9 +178,9 @@ func runRepair(api *KubeAPI, mode string) {
 		log.Fatal(err)
 	}
 	verifierKey := readKey("/keys/verifier")
-	e.witness = func(ctx context.Context) (RepairWitness, error) {
+	e.witness = func(ctx context.Context, name string) (RepairWitness, error) {
 		var result RepairWitness
-		r, err := http.NewRequestWithContext(ctx, "GET", "http://lab-repair-verifier.kagent-execution.svc.cluster.local:8081/observe", nil)
+		r, err := http.NewRequestWithContext(ctx, "GET", "http://lab-repair-verifier.kagent-execution.svc.cluster.local:8081/observe?deployment="+name, nil)
 		if err != nil {
 			return result, err
 		}
@@ -178,7 +199,13 @@ func runRepair(api *KubeAPI, mode string) {
 	}
 	go serve("127.0.0.1:9090", e.admin(readKey("/keys/operator")))
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", mcpTransport(readKey("/keys/client"), repairTools, e.call, "A human must issue a narrow revocable repair mandate through make mandate-grant. Required: create pods/eviction, namespace kagent-lab, owner repair-once. Do not grant rights, retry, or ask for standing authority for HITL actions."))
+	runtimeTools := func() []any {
+		return append(repairTools(), map[string]any{"name": "propose_rollout_restore",
+			"description": "Propose restoring an observed owned healthy ReplicaSet revision only when the exact standing mandate covers it. Does not execute.",
+			"inputSchema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"revision"},
+				"properties": map[string]any{"revision": map[string]string{"type": "string"}}}})
+	}
+	mux.Handle("/mcp", mcpTransport(readKey("/keys/client"), runtimeTools, e.call, "A human must issue a narrow revocable repair mandate through make mandate-grant. Required: create pods/eviction, namespace kagent-lab, selected deployment. Do not grant rights, retry, or ask for standing authority for HITL actions."))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -193,7 +220,7 @@ func runRepair(api *KubeAPI, mode string) {
 
 var repairTriggerBusy sync.Mutex
 
-const repairTickPrompt = "Run one periodic HOTL check of repair-once in kagent-lab. Inspect once. If PENDING, execute once with the exact operation_id and digest under the independently checked existing mandate. Finish by copying the last tool final_response object verbatim as one JSON object with exactly one final_report string field, including errors. No Markdown, quotation around the object, extra keys or surrounding text. Do not infer status or replica counts. PDB required healthy is not Deployment desired replicas. Never retry, recreate an operation, grant authority or ask for approval. If there is no final_response, quote the exact error and stop."
+const repairTickPrompt = "Run one periodic HOTL check in kagent-lab. Call inspect_repair once with namespace kagent-lab and name selected. If ROLLOUT_BLOCKED and eligible_restore_revision is present, call propose_rollout_restore with that exact revision. This is a required continuation, not a report. If eligible_restore_revision is absent, report the need for HITL review. If PENDING, execute once with the exact operation_id and digest under the independently checked existing mandate. Finish by copying the last tool final_response object verbatim as one JSON object with exactly one final_report string field, including errors. No Markdown, quotation around the object, extra keys or surrounding text. Do not infer status or replica counts. PDB required healthy is not Deployment desired replicas. Never retry, recreate an operation, grant authority or ask for approval. If there is no final_response, quote the exact error and stop."
 
 func repairTrigger() {
 	key := readKey("/keys/trigger")

@@ -86,17 +86,27 @@ preflight() {
 
 kubectl_read() { kubectl --kubeconfig "$KUBECONFIG" --context "$CONTEXT" "$@"; }
 
-assert_context() {
+assert_cluster_config() {
   [[ -f "$RUNTIME/owner.json" && ! -L "$RUNTIME/owner.json" ]] || die 'Missing regular ownership record; refusing cluster access'
   [[ -f "$KUBECONFIG" && ! -L "$KUBECONFIG" ]] || die 'Missing regular dedicated kubeconfig'
-  local actual server node_id
+  local actual server
   actual=$(kubectl --kubeconfig "$KUBECONFIG" config current-context)
   [[ "$actual" == "$CONTEXT" ]] || die 'Unexpected Kubernetes context; refusing cluster access'
   server=$(kubectl --kubeconfig "$KUBECONFIG" config view --minify -o json | jq -er '.clusters[0].cluster.server')
   [[ "$server" == "$(jq -er '.server' "$RUNTIME/owner.json")" ]] || die 'API server changed; refusing cluster access'
+}
+
+owned_container_id() {
+  local node_id
   node_id=$(docker inspect "$CLUSTER-control-plane" --format '{{.Id}}')
   [[ "$node_id" == "$(jq -er '.container_id' "$RUNTIME/owner.json")" ]] || die 'Cluster container changed; refusing cluster access'
-  [[ "$(docker inspect "$CLUSTER-control-plane" --format '{{index .Config.Labels "io.x-k8s.kind.cluster"}}')" == "$CLUSTER" ]] || die 'Unexpected kind ownership label'
+  [[ "$(docker inspect "$node_id" --format '{{index .Config.Labels "io.x-k8s.kind.cluster"}}')" == "$CLUSTER" ]] || die 'Unexpected kind ownership label'
+  printf '%s\n' "$node_id"
+}
+
+assert_context() {
+  assert_cluster_config
+  owned_container_id > /dev/null
   [[ "$(kubectl_read get namespace kube-system -o jsonpath='{.metadata.uid}')" == "$(jq -er '.cluster_uid' "$RUNTIME/owner.json")" ]] || die 'Cluster UID changed; refusing cluster access'
 }
 
@@ -338,11 +348,15 @@ source "$LAB_DIR/scripts/phase6.sh"
 source "$LAB_DIR/scripts/phase7.sh"
 source "$LAB_DIR/scripts/model-eval.sh"
 source "$LAB_DIR/scripts/operator-ui.sh"
+source "$LAB_DIR/scripts/operations.sh"
+source "$LAB_DIR/scripts/operator-hitl.sh"
 source "$LAB_DIR/scripts/local-demo.sh"
 case "${1:-}" in
   local-configure) local_demo_configure ;;
   local-install) local_demo_install ;;
   local-verify) local_demo_verify ;;
+  local-pause) local_demo_pause ;;
+  local-resume) local_demo_resume ;;
   local-open) local_demo_open ;;
   local-test-admission) local_demo_admission ;;
   local-clean) local_demo_clean ;;
@@ -447,6 +461,9 @@ case "${1:-}" in
     printf 'Private evidence directory: %s\n' "$EVIDENCE_DIR"
     ;;
   dashboard) operator_ui ;;
+  operations-close-ui) assert_context; local_demo_close_ui ;;
+  operations-observe) operations_observe ;;
+  operations-analyze) operations_analyze ;;
   operator-ui-build) operator_ui_build ;;
   operator-ui-action) operator_ui_action ;;
   test-operator-ui-mutation) operator_ui_mutations ;;

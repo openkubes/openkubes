@@ -44,7 +44,7 @@ func (b *MakeBackend) Run(parent context.Context, c Command) (json.RawMessage, e
 	id := Token()[:32]
 	request := filepath.Join(dir, "request-"+id+".json")
 	response := filepath.Join(dir, "response-"+id+".json")
-	if c.Action == "snapshot" {
+	if c.Action == "snapshot" || c.Action == "verify_incident" {
 		defer os.Remove(request)
 		defer os.Remove(response)
 		defer os.Remove(filepath.Join(dir, "command-"+id+".log"))

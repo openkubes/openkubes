@@ -1,7 +1,7 @@
 #!/bin/sh
 # Isolated mutations of the host human boundary; never weaken the running UI.
 set -eu
-for mutation in origin csrf expiry pairing native-origin limits duplicates make-data; do
+for mutation in origin csrf expiry browser-proof native-origin limits duplicates make-data; do
  rm -rf /tmp/operator-ui-mutant
  cp -R /original /tmp/operator-ui-mutant
  cd /tmp/operator-ui-mutant
@@ -18,13 +18,13 @@ for mutation in origin csrf expiry pairing native-origin limits duplicates make-
    ;;
   expiry)
    sed -i 's/!s.config.Now().Before(sess.expires)/false/' operatorui/server.go
-   test_name=TestPairingIsSingleUseAndCookieIsIsolated
+   test_name=TestReusableLinkAndOperatorSessionExpiry
    reason='expired operator session accepted'
    ;;
-  pairing)
-   sed -i 's/s.pairUsed || /false || /' operatorui/server.go
-   test_name=TestPairingIsSingleUseAndCookieIsIsolated
-   reason='pairing link reused'
+  browser-proof)
+   sed -i 's/\[\]byte(s.rememberSignature(payload))/[]byte(sig)/' operatorui/server.go
+   test_name=TestBrowserReconnectAcrossRestartRequiresValidProof
+   reason='unexpected reconnect decision: got 200 want 401'
    ;;
   native-origin)
    sed -i 's/n.Hostname() != "localhost"/false/' operatorui/server.go
@@ -32,7 +32,7 @@ for mutation in origin csrf expiry pairing native-origin limits duplicates make-
    reason='native iframe shares operator cookie host'
    ;;
   limits)
-   sed -i 's/c.TTL > 600/c.TTL > 3600/' operatorui/server.go
+   sed -i 's/c.TTL > 3600/c.TTL > 7200/' operatorui/server.go
    test_name=TestMandateLimitsAndTypedCommandsCannotWiden
    reason='out-of-scope console command accepted'
    ;;

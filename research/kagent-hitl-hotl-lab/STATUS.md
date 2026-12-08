@@ -827,3 +827,34 @@ one of two mandate uses remained; zero additional authorized intents and the
 original independent unchanged-state proofs all passed. All mandates are revoked,
 repair checks suspended and Jobs inactive. The three older reference seals
 (740 / 140 / 219 files) verified unchanged.
+
+## Selectable HOTL deployments — 2026-12-08
+
+The operator console lists Deployments in the owned `kagent-lab` namespace.
+The local test used `demo-web-ops`, three replicas and a manually injected
+Pod-local exit-42 fault. An actual scheduled kagent check replaced the affected
+Pod. The independent verifier observed 3/3 Ready, two preserved healthy Pod
+UIDs and one replacement. A one-hour, ten-use mandate consumed one use.
+
+After revocation, another manual fault and a fixed check yielded
+`MANDATE_REVOKED_OR_STOPPED` before expiry, with nine usages remaining.
+The independent unchanged-state proof passed. An earlier fixed check had
+been safely denied for a model-copy digest mismatch. The test target was
+restored after the final check. The scheduler is suspended and the mandate
+revoked. The user's existing Deployment edits were preserved.
+
+## Self-service deployment walkthrough — 2026-12-08
+
+The existing repair-once readiness probe rejected an invalid shell option.
+Correcting the probe left the three requested replicas in place and the
+rollout stabilized. test-daniel enrolled after the operator created its
+missing same-selector disruption budget. Its Deployment was unchanged.
+
+A separately created self-service-check Deployment scaled from two to three
+through one exact HITL approval and the independent before/after verifier.
+The operator added the PDB and caused a Pod-local persistent readiness fault
+through kubectl. A real scheduled check replaced the affected Pod, kept the
+other two Pod UIDs and returned to three Ready. The independent repair proof
+passed. HOTL was revoked and suspended after the test. Actual RBAC allowed
+the executor to patch the scale subresource in kagent-lab and denied a full
+Deployment patch, cross-namespace scale and an agent-identity scale.

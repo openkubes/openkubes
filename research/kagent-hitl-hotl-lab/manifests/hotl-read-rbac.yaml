@@ -6,11 +6,9 @@ metadata:
 rules:
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [repair-once]
     verbs: [get]
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
-    resourceNames: [repair-once]
     verbs: [get]
   - apiGroups: [apps]
     resources: [replicasets]

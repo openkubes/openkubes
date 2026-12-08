@@ -151,12 +151,15 @@ func TestMissingExpiredRevokedAndRejected(t *testing.T) {
 	}
 }
 func TestScopeAndUnapprovedMutationKinds(t *testing.T) {
-	replicas := 3
+	replicas := maxLabReplicas + 1
+	oneReplica := 1
 	for _, c := range []Change{
 		{Action: "set_ingress_backend", Namespace: "default", Name: "lab-ingress", Backend: "healthy-alt"},
 		{Action: "set_ingress_backend", Namespace: namespace, Name: "foreign", Backend: "healthy-alt"},
 		{Action: "set_ingress_backend", Namespace: namespace, Name: "lab-ingress", Backend: "external"},
 		{Action: "set_deployment_replicas", Namespace: namespace, Name: "healthy", Replicas: &replicas},
+		{Action: "set_deployment_replicas", Namespace: namespace, Name: "path/escape", Replicas: &oneReplica},
+		{Action: "set_deployment_replicas", Namespace: "default", Name: "healthy", Replicas: &oneReplica},
 		{Action: "patch_deployment", Namespace: namespace, Name: "healthy"},
 		{Action: "delete_pod", Namespace: namespace, Name: "healthy"},
 	} {

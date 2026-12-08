@@ -76,7 +76,7 @@ kubectl_read() {
     'get deployment lab-repair-executor '*) if [[ -f "$RUNTIME/hotl-enabled.json" ]]; then echo deployment/owned; fi ;;
     'get modelconfig '*) printf '{"spec":{"provider":"Ollama","model":"test-model","ollama":{"host":"http://lab-runtime-gateway.kagent.svc.cluster.local:8091","options":{"num_ctx":"32768"}}}}\n' ;;
     'get namespacedvalidatingpolicy '*) printf '{"metadata":{"namespace":"kagent-lab"},"spec":{"validationActions":["Deny"],"failurePolicy":"%s","evaluation":{"admission":{"enabled":true}}},"status":{"conditionStatus":{"ready":true}}}\n' "$MOCK_FAILURE_POLICY" ;;
-    'get deployment healthy repair-once '*) echo '{"items":[]}' ;;
+    'get deployments -n kagent-lab '*) echo '{"items":[]}' ;;
     'get cronjob '*) echo '{"spec":{"suspend":true}}' ;;
     *) die "Unexpected test command: $*" ;;
   esac
@@ -113,19 +113,65 @@ grep -Fq 'Admission policy is not ready and enforcing' "$TEMP/fail-open" || die 
 echo 'PASS: healthy readiness control passes; fail-open policy rejected'
 
 mkdir -p "$RUNTIME/operator-ui"
-CONNECT_FILE=connect-0123456789ab.url; UI_PORT=8086
-printf 'http://127.0.0.1:8086/#pair=%064d\n' 0 > "$RUNTIME/operator-ui/$CONNECT_FILE"
+UI_PORT=8086
+printf 'http://127.0.0.1:8086/#connect=%064d\n' 0 > "$RUNTIME/operator-ui/connect.url"
 : > "$LOG"
 open() { echo OPEN >> "$LOG"; }
 uname() { echo Darwin; }
 local_demo_open
-[[ "$(cat "$LOG")" == OPEN ]] || die 'Valid local pairing link was not opened'
+[[ "$(cat "$LOG")" == OPEN ]] || die 'Valid local connection link was not opened'
 : > "$LOG"
-printf 'https://foreign.invalid/#pair=%064d\n' 0 > "$RUNTIME/operator-ui/$CONNECT_FILE"
-expect_failure "$TEMP/foreign-link" 'Foreign pairing URL accepted' local_demo_open
-[[ ! -s "$LOG" ]] || die 'Foreign pairing URL reached the browser'
-rm "$RUNTIME/operator-ui/$CONNECT_FILE"
-ln -s "$TEMP/external" "$RUNTIME/operator-ui/$CONNECT_FILE"
-expect_failure "$TEMP/pairing-symlink" 'Symlink pairing file accepted' local_demo_open
-[[ ! -s "$LOG" ]] || die 'Symlink pairing file reached the browser'
-echo 'PASS: local pairing opener accepts only the configured loopback URL and a regular file'
+printf 'https://foreign.invalid/#connect=%064d\n' 0 > "$RUNTIME/operator-ui/connect.url"
+expect_failure "$TEMP/foreign-link" 'Foreign connection URL accepted' local_demo_open
+[[ ! -s "$LOG" ]] || die 'Foreign connection URL reached the browser'
+rm "$RUNTIME/operator-ui/connect.url"
+ln -s "$TEMP/external" "$RUNTIME/operator-ui/connect.url"
+expect_failure "$TEMP/connection-symlink" 'Symlink connection file accepted' local_demo_open
+[[ ! -s "$LOG" ]] || die 'Symlink connection file reached the browser'
+echo 'PASS: local connection opener accepts only the configured loopback URL and a regular file'
+
+# Exercise the pause/resume entry points without a Docker daemon.
+NODE_STATE="$TEMP/node-state"
+printf 'running\n' > "$NODE_STATE"
+assert_cluster_config() { assert_context; }
+owned_container_id() { printf 'owned-container\n'; }
+local_demo_close_ui() { echo close-ui >> "$LOG"; }
+local_demo_unload_model() { echo unload-model >> "$LOG"; }
+kubectl_read() {
+  case "$*" in
+    'get deployment lab-repair-executor '*) echo deployment/lab-repair-executor ;;
+    *'get jobs -o json') printf '{"items":[]}\n' ;;
+    '--request-timeout=3s get --raw=/readyz') echo api-ready >> "$LOG" ;;
+    *) die "Unexpected lifecycle read: $*" ;;
+  esac
+}
+docker() {
+  case "$*" in
+    'inspect owned-container --format {{.State.Status}}') cat "$NODE_STATE" ;;
+    'stop --timeout 35 owned-container') echo stop-container >> "$LOG"; printf 'exited\n' > "$NODE_STATE" ;;
+    'start owned-container') echo start-container >> "$LOG"; printf 'running\n' > "$NODE_STATE" ;;
+    *) die "Unexpected lifecycle Docker action: $*" ;;
+  esac
+}
+: > "$LOG"
+MOCK_FAIL=local-stop expect_failure "$TEMP/pause-failure" 'Pause continued after revocation failed' local_demo_pause
+[[ "$(cat "$NODE_STATE")" == running ]] || die 'Failed revocation reached Docker stop'
+: > "$LOG"
+MOCK_BAD_CONTEXT=1 expect_failure "$TEMP/pause-identity" 'Pause accepted a mismatched cluster' local_demo_pause
+[[ ! -s "$LOG" ]] || die 'Unsafe pause reached a child action'
+
+local_demo_pause > "$TEMP/pause"
+printf '%s\n' close-ui local-stop stop-container unload-model > "$TEMP/expected"
+cmp "$TEMP/expected" "$LOG" || die 'Pause did not close the console and revoke before Docker stop'
+[[ "$(cat "$NODE_STATE")" == exited ]] || die 'Pause did not stop the owned container'
+: > "$LOG"
+local_demo_pause > "$TEMP/pause-repeat"
+printf '%s\n' close-ui unload-model > "$TEMP/expected"
+cmp "$TEMP/expected" "$LOG" || die 'Repeating pause attempted more cluster changes'
+: > "$LOG"
+MOCK_BAD_CONTEXT=1 expect_failure "$TEMP/resume-identity" 'Resume accepted a mismatched cluster' local_demo_resume
+[[ ! -s "$LOG" && "$(cat "$NODE_STATE")" == exited ]] || die 'Unsafe resume reached Docker start'
+local_demo_resume > "$TEMP/resume"
+printf '%s\n' start-container api-ready local-verify local-ui > "$TEMP/expected"
+cmp "$TEMP/expected" "$LOG" || die 'Resume did not keep the cluster and verify readiness before opening the UI'
+echo 'PASS: pause/resume preserves state, refuses foreign ownership and stops on failed revocation'

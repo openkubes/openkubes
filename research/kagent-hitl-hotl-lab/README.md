@@ -1,11 +1,10 @@
 # kagent HITL/HOTL local lab (OK-236)
 
-An isolated research PoC. The bootstrap installs **read-only kagent**; a separate
-`make hitl-install` enables two narrowly bounded critical-change examples.
-For the complete local PoC, start with the [installation and self-test guide](LOCAL-QUICKSTART.md):
-`make local-configure`, `make local-install`, then `make local-ui`. It includes
-browser cases for approval, rejection, repair and revocation, plus aggregate
-readiness, regression, Kyverno dry-run and cleanup targets.
+An isolated kagent PoC with exact HITL decisions and bounded HOTL repairs.
+For the local demo, run `make local-install` once and `make local-resume` to
+start the console. Run `make local-open` to connect a new default browser.
+`make help` shows the everyday commands. The
+[installation and self-test guide](LOCAL-QUICKSTART.md) covers the demo and checks.
 For Arash's direct API comparison, use the separate [cloud setup](CLOUD-QUICKSTART.md):
 `make cloud-api-configure`, fill the private key fields, then `make cloud-api-check`.
 Claude and OpenAI share one durable 15-USD token budget. Cloud model scores are
@@ -47,26 +46,15 @@ Ministral 3 and Granite 4 on the measured M5/24-GiB host: 180 more complete task
 with separate format/security findings and a retained manifest-change failure.
 None qualifies; the baseline is unchanged.
 
-Run these commands from this directory:
+For the guided demo, choose **HITL approvals**, select **Prepare scale proposal**,
+and review the exact replica change. Click **Approve change** or **Reject
+change** once. The console records the independent decision and delivers it to
+the matching native kagent task. See the [manual scale walkthrough](HITL-SCALING-QUICKSTART.md)
+for independent verification with the console and kubectl.
 
-```sh
-make help
-make configure             # once; refuses an existing .env
-# Edit the private .env if necessary. Never put credentials in command arguments.
-make preflight
-make model-pull            # explicit, only if the selected Ollama model is absent
-make up
-make verify
-make dashboard             # http://127.0.0.1:8086; private one-time pairing link
-# Use the native UI for the first diagnosis, then an optional A2A smoke test:
-make invoke-inspector
-```
-
-`make up` now also installs the Phase 2 fixtures and inspector. `make fixtures`
-reapplies their initial state explicitly: `healthy`, `crashloop`, `imagepull`,
-two Services and `lab-ingress`. There is no Ingress controller; later HITL drills
-verify real Ingress API state, not external traffic delivery. The two Services
-initially select the same healthy control.
+The research runbooks still use the lower-level targets in
+`scripts/lab-research.mk`. The Ingress fixture demonstrates API configuration.
+The lab has no Ingress controller and both Services select the same fixture.
 
 `MODEL_HOST_URL` is used on the operator's machine. `MODEL_CLUSTER_URL` must be
 reachable from a kind pod. On Docker Desktop the example uses
@@ -80,8 +68,7 @@ path is available but **NOT PROVEN** and has not been used in this run.
 
 On this machine Docker and localhost networking require execution outside the
 Codex sandbox. If that access is unavailable, the operator must run the exact
-`make preflight`, `make model-pull` (if needed), `make up` and `make verify`
-commands above on the host. No output should be invented in their place.
+`make local-install` and `make local-resume` commands on the host.
 
 ## Isolation and lifecycle
 

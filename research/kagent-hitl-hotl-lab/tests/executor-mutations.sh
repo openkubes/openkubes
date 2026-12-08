@@ -23,7 +23,7 @@ do
       reason='invalid actual snapshot'
       ;;
     autoscaler)
-      sed -i 's/ref\["name"\] == "healthy"/ref["name"] == "not-healthy"/' kubernetes.go
+      sed -i 's/ref\["name"\] == c.Name/ref["name"] == "not-selected"/' kubernetes.go
       test_name=TestLiveScaleSnapshotRequiresOwnershipAndKnownState/hpa
       reason='unsafe live state accepted: hpa'
       ;;

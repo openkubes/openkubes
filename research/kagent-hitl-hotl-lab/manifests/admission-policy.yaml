@@ -78,6 +78,7 @@ spec:
     - message: 'OK236 workload intent: image, command and arguments cannot change through update'
       expression: >-
         request.operation != 'UPDATE' ||
+        request.userInfo.username in ['system:serviceaccount:kagent-execution:lab-executor', 'system:serviceaccount:kagent-execution:lab-repair-executor'] ||
         variables.containers.map(c, {'name':c.name, 'image':c.image,
           'command':has(c.command) ? c.command : [], 'args':has(c.args) ? c.args : []}) ==
         variables.oldContainers.map(c, {'name':c.name, 'image':c.image,

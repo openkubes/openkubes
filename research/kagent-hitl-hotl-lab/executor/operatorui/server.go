@@ -4,7 +4,9 @@ package operatorui
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
@@ -15,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,23 +26,33 @@ import (
 //go:embed web/*
 var assets embed.FS
 
+var deploymentNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+
 type Command struct {
-	Action     string `json:"action"`
-	ProposalID string `json:"proposal_id,omitempty"`
-	Digest     string `json:"digest,omitempty"`
-	ApprovalID string `json:"approval_id,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	TTL        int    `json:"ttl_seconds,omitempty"`
-	Uses       int    `json:"max_uses,omitempty"`
-	Interval   int    `json:"min_interval_seconds,omitempty"`
+	IncidentID   string `json:"incident_id,omitempty"`
+	TargetUID    string `json:"target_uid,omitempty"`
+	AllowRestore bool   `json:"allow_restore,omitempty"`
+	Prompt       string `json:"prompt,omitempty"`
+	Deployment   string `json:"deployment,omitempty"`
+	Replicas     *int   `json:"replicas,omitempty"`
+	Binding      string `json:"binding,omitempty"`
+	Action       string `json:"action"`
+	ProposalID   string `json:"proposal_id,omitempty"`
+	Digest       string `json:"digest,omitempty"`
+	ApprovalID   string `json:"approval_id,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	TTL          int    `json:"ttl_seconds,omitempty"`
+	Uses         int    `json:"max_uses,omitempty"`
+	Interval     int    `json:"min_interval_seconds,omitempty"`
 }
 type Backend interface {
 	Run(context.Context, Command) (json.RawMessage, error)
 }
 type Config struct {
-	Origin, NativeOrigin, PairToken string
-	Backend                         Backend
-	Now                             func() time.Time
+	Origin, NativeOrigin, LocalKey string
+	Backend                        Backend
+	Operations                     *Operations
+	Now                            func() time.Time
 }
 type session struct {
 	csrf    string
@@ -48,7 +61,6 @@ type session struct {
 type Server struct {
 	config   Config
 	mu       sync.Mutex
-	pairUsed bool
 	sessions map[string]session
 	handler  http.Handler
 }
@@ -69,8 +81,8 @@ func New(c Config) (*Server, error) {
 	if e != nil || n.Scheme != "http" || n.Hostname() != "localhost" || n.Port() == "" || n.Path != "" || n.User != nil || n.RawQuery != "" || n.Fragment != "" {
 		return nil, fmt.Errorf("native iframe must use separate localhost origin")
 	}
-	if !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(c.PairToken) || c.Backend == nil {
-		return nil, fmt.Errorf("missing local pairing/backend")
+	if !digestPattern.MatchString(c.LocalKey) || c.Backend == nil {
+		return nil, fmt.Errorf("missing local connection key/backend")
 	}
 	if c.Now == nil {
 		c.Now = time.Now
@@ -142,8 +154,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.URL.Path == "/api/pair" && r.Method == "POST" {
-		s.pair(w, r)
+	if r.URL.Path == connectPath && r.Method == "POST" {
+		s.connect(w, r)
 		return
 	}
 	cookie, e := r.Cookie("ok236_operator")
@@ -163,6 +175,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == "/api/operations" && r.Method == "GET" && s.config.Operations != nil:
+		send(w, 200, s.config.Operations.Snapshot())
 	case r.URL.Path == "/api/state" && r.Method == "GET":
 		data, err := s.config.Backend.Run(r.Context(), Command{Action: "snapshot"})
 		s.result(w, data, err)
@@ -172,6 +186,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if err != nil || validate(cmd, keys) != nil {
 			fail(w, 400, "Invalid or out-of-scope operator action")
 			return
+		}
+		if cmd.Action == "review_incident" {
+			incident, ok := s.config.Operations.review(cmd.IncidentID)
+			if !ok {
+				fail(w, 409, "Select an active incident with fresh Kubernetes evidence.")
+				return
+			}
+			cmd.Action, cmd.Deployment, cmd.TargetUID = "ask_hitl", incident.Name, incident.UID
+			cmd.Prompt = "Diagnose Deployment " + incident.Name + " in kagent-lab from current evidence. Propose a repair only for this Deployment. Prefer an observed healthy revision if the current rollout is failing."
 		}
 		data, err := s.config.Backend.Run(r.Context(), cmd)
 		s.result(w, data, err)
@@ -186,6 +209,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		delete(s.sessions, cookie.Value)
 		s.mu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: "ok236_operator", Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+		setRememberCookie(w, "", -1)
 		send(w, 200, map[string]bool{"locked": true})
 	default:
 		fail(w, 404, "Unknown operator route")
@@ -197,24 +221,65 @@ func cookieValue(c *http.Cookie) string {
 	}
 	return c.Value
 }
-func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
+
+const (
+	connectPath    = "/api/connect"
+	rememberCookie = "ok236_local_browser"
+	rememberFor    = 30 * 24 * time.Hour
+)
+
+func setRememberCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: rememberCookie, Value: value, Path: connectPath,
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
+}
+
+func (s *Server) rememberSignature(payload string) string {
+	mac := hmac.New(sha256.New, []byte(s.config.LocalKey))
+	_, _ = io.WriteString(mac, "ok236-browser-v1:"+s.config.Origin+":"+payload)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) canReconnect(r *http.Request, now time.Time) bool {
+	c, err := r.Cookie(rememberCookie)
+	payload, sig, _ := strings.Cut(cookieValue(c), ".")
+	expiry, nonce, _ := strings.Cut(payload, "-")
+	until, parseErr := strconv.ParseInt(expiry, 10, 64)
+	return err == nil && parseErr == nil && digestPattern.MatchString(nonce) &&
+		now.Before(time.Unix(until, 0)) && hmac.Equal([]byte(sig), []byte(s.rememberSignature(payload)))
+}
+
+func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 	var v struct {
-		Token string `json:"token"`
+		Key string `json:"key"`
 	}
 	keys, err := decode(r.Body, &v)
-	if err != nil || len(keys) != 1 || !keys["token"] {
-		fail(w, 400, "Invalid pairing request")
+	if err != nil || len(keys) > 1 || (len(keys) == 1 && !keys["key"]) {
+		fail(w, 400, "Invalid local connection request")
+		return
+	}
+	now := s.config.Now()
+	if keys["key"] {
+		if subtle.ConstantTimeCompare([]byte(v.Key), []byte(s.config.LocalKey)) != 1 {
+			fail(w, 401, "Invalid local connection link")
+			return
+		}
+		payload := strconv.FormatInt(now.Add(rememberFor).Unix(), 10) + "-" + Token()
+		setRememberCookie(w, payload+"."+s.rememberSignature(payload), int(rememberFor/time.Second))
+	} else if !s.canReconnect(r, now) {
+		fail(w, 401, "Open the private local connection link once in this browser")
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pairUsed || subtle.ConstantTimeCompare([]byte(v.Token), []byte(s.config.PairToken)) != 1 {
-		fail(w, 401, "Invalid or already used local pairing link")
-		return
+	for token, session := range s.sessions {
+		if !now.Before(session.expires) {
+			delete(s.sessions, token)
+		}
 	}
-	s.pairUsed = true
+	previous, _ := r.Cookie("ok236_operator")
+	delete(s.sessions, cookieValue(previous))
 	token := Token()
-	sess := session{Token(), s.config.Now().Add(30 * time.Minute)}
+	sess := session{Token(), now.Add(30 * time.Minute)}
 	s.sessions[token] = sess
 	http.SetCookie(w, &http.Cookie{Name: "ok236_operator", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 1800})
 	send(w, 200, map[string]any{"csrf": sess.csrf, "expires_at": sess.expires, "native_origin": s.config.NativeOrigin})
@@ -291,12 +356,35 @@ func validate(c Command, keys map[string]bool) error {
 		if !idPattern.MatchString(c.ApprovalID) {
 			return fmt.Errorf("approval")
 		}
-	case "grant":
-		add("ttl_seconds", "max_uses", "min_interval_seconds")
-		if c.TTL < 1 || c.TTL > 600 || c.Uses < 1 || c.Uses > 2 || c.Interval != 60 {
+	case "review_incident":
+		add("incident_id")
+		if !idPattern.MatchString(c.IncidentID) {
+			return fmt.Errorf("invalid incident")
+		}
+	case "ask_hitl":
+		add("prompt")
+		if strings.TrimSpace(c.Prompt) == "" || len(c.Prompt) > 2000 || strings.ContainsRune(c.Prompt, 0) {
+			return fmt.Errorf("invalid workload request")
+		}
+	case "baseline_scale":
+		add("deployment", "replicas")
+		if (c.Deployment != "" || c.Replicas != nil) &&
+			(!deploymentNamePattern.MatchString(c.Deployment) || c.Replicas == nil || *c.Replicas < 1 || *c.Replicas > 10) {
+			return fmt.Errorf("select a deployment and 1–10 replicas")
+		}
+	case "select_repair", "prepare_pdb", "grant":
+		add("deployment")
+		if !deploymentNamePattern.MatchString(c.Deployment) {
+			return fmt.Errorf("deployment name")
+		}
+		if c.Action != "grant" {
+			break
+		}
+		add("ttl_seconds", "max_uses", "min_interval_seconds", "binding", "allow_restore")
+		if !digestPattern.MatchString(c.Binding) || c.TTL < 1 || c.TTL > 3600 || c.Uses < 1 || c.Uses > 10 || c.Interval != 60 {
 			return fmt.Errorf("mandate limits")
 		}
-	case "start", "stop", "fault", "tick", "baseline_scale", "baseline_ingress", "proof_repair", "proof_revocation":
+	case "start", "stop", "fault", "tick", "baseline_ingress", "proof_repair", "proof_revocation":
 	default:
 		return fmt.Errorf("unsupported action")
 	}

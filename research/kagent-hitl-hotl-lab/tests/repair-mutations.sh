@@ -11,7 +11,7 @@ for mutation in revoke capacity digest witness ttl wire report-count report-stat
    reason='pre-submit stop did not deny'
    ;;
   capacity)
-   sed -i 's/s.CurrentHealthy < 1/s.CurrentHealthy < 0/; s/ready != 1/ready > 2/' repair_kubernetes.go
+   sed -i 's/s.CurrentHealthy < s.DesiredHealthy/false/; s/ready != len(s.Pods)-1 || ready < s.DesiredHealthy/false/' repair_kubernetes.go
    test_name=TestRepairCandidateRequiresRemainingHealthyCapacity
    reason='zero healthy capacity allowed repair'
    ;;
@@ -61,7 +61,7 @@ for mutation in revoke capacity digest witness ttl wire report-count report-stat
    reason='conflated deployment/PDB or replacement counts'
    ;;
   report-witness)
-   sed -i 's/requestError == "" \&\& p.Status == "VERIFIED" \&\& p.Witness != nil \&\& p.Witness.Observed.DeploymentReplicas == 2 \&\& repaired(\*p, \*p.Witness)/p.Witness != nil/' reporting.go
+   sed -i 's/requestError == "" \&\& p.Status == "VERIFIED" \&\& p.Witness != nil \&\& p.Witness.Observed.DeploymentReplicas >= 2 \&\& repaired(\*p, \*p.Witness)/p.Witness != nil/' reporting.go
    test_name=TestRepairReportsActualCountsAndIndependentReplacement
    reason='report invented independent verification'
    ;;
@@ -71,7 +71,7 @@ for mutation in revoke capacity digest witness ttl wire report-count report-stat
    reason='MCP denial lost actual terminal report/error semantics'
    ;;
   observation-count)
-   sed -i 's/DeploymentReplicas: int(d.Spec\["replicas"\].(float64))/DeploymentReplicas: 1/' repair_kubernetes.go
+   sed -i 's/DeploymentReplicas: int(replicas)/DeploymentReplicas: 1/' repair_kubernetes.go
    test_name=TestRepairObservationSeparatesDeploymentReplicasFromPDB
    reason='actual Deployment and PDB counts conflated'
    ;;

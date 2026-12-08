@@ -1,35 +1,72 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenKubes · Local operator</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
 <body>
-<header><div class="brand"><span class="mark">OK</span><div><strong>OpenKubes</strong><small>Local operator console</small></div></div><div class="header-right"><span id="connection" class="badge">Locked</span><button id="refresh" disabled>Refresh state</button></div></header>
+<header><div class="brand"><span class="mark">OK</span><div><strong>OpenKubes</strong><small>Kubernetes operations</small></div></div><div class="header-right"><span id="connection" class="badge">Locked</span><button id="refresh" disabled>Refresh state</button></div></header>
 <div id="notice" role="status" class="notice" hidden></div>
-<main id="locked" class="unlock"><div class="unlock-card"><span class="eyebrow">HUMAN OPERATOR</span><h1>Connect to your local lab</h1><p>This console records independent approvals and bounded mandates. Agent conversations stay in the separate native kagent surface.</p><label for="pair-token">One-time local connection token</label><input id="pair-token" type="password" autocomplete="off" spellcheck="false"><button id="pair" class="primary">Connect operator session</button><p class="muted">Use the private connection link created when the local console starts. No executor key is sent to this page.</p></div></main>
+<main id="locked" class="unlock"><div class="unlock-card"><h1>Open the local lab</h1><p>Open the private link once in this browser. The browser will remember this lab.</p><button id="connect" class="primary">Reconnect this browser</button><details><summary>First time in this browser?</summary><p>Run <code>make local-open</code> to use your default browser. In another browser, copy the link with <code>pbcopy &lt; .runtime/operator-ui/connect.url</code> and paste it into the address bar.</p></details></div></main>
 <main id="workspace" class="workspace" hidden>
-<section class="chat-pane"><div class="chat-toolbar"><div class="tabs"><button id="tab-hitl" class="selected">HITL chat</button><button id="tab-hotl">HOTL chat</button><button id="tab-inspector">Inspector</button></div><button id="latest" disabled>Open latest HOTL check</button></div><iframe id="native" title="Native kagent conversation" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe></section>
-<aside>
-<div class="scope"><span class="eyebrow">OWNED DISPOSABLE LAB</span><strong>ok-hitl-hotl-lab</strong><span>Namespace · kagent-lab</span><small id="observed">Waiting for authoritative state…</small></div>
-<div class="panel-tabs"><button id="panel-hitl" class="selected">Approvals</button><button id="panel-hotl">Mandates & repair</button></div>
-<section id="hitl-controls" class="controls">
-<h2>HITL · exact one-time decisions</h2><p class="muted">Capture a baseline, ask in the native chat, then review the trusted proposal here. After recording your decision, confirm it in the native approval card.</p>
-<div class="button-row"><button id="prepare-scale">Prepare scale demo</button><button id="prepare-ingress">Prepare ingress demo</button></div>
-<div id="prompt-box" hidden><label for="prompt">Paste this into a new native chat</label><textarea id="prompt" readonly rows="4"></textarea><button id="copy-prompt">Copy prompt</button></div>
-<div class="mini-state"><span id="healthy-state">healthy · unknown</span><span id="ingress-state">Ingress · unknown</span></div>
-<h3>Pending proposals</h3><div id="proposals"><p class="muted">Loading…</p></div>
-<details><summary>Recent terminal decisions</summary><div id="decisions"></div></details>
+<section class="chat-pane">
+<div class="chat-toolbar"><div class="tabs"><button id="tab-operations" class="selected">Operations</button><button id="tab-hitl">HITL approvals</button><button id="tab-hotl">Automation rules</button><button id="tab-inspector">Inspector</button></div><button id="latest" hidden disabled>Open latest HOTL check</button></div>
+<section id="operations-overview" class="overview" aria-label="Cluster operations">
+ <div class="overview-heading">
+  <div><h1>Cluster health</h1><p>ok-hitl-hotl-lab / kagent-lab</p></div>
+  <button id="ops-stop" class="danger" disabled>Pause automation &amp; revoke</button>
+ </div>
+ <p id="ops-freshness" class="muted">Waiting for Kubernetes observations…</p>
+ <div id="ops-metrics" class="ops-metrics"></div>
+ <div class="ops-grid">
+  <section class="ops-panel"><h2>Active incidents</h2><div id="active-incidents"></div></section>
+  <div>
+   <section class="ops-panel"><h2>HITL approvals</h2><div id="approval-queue"></div></section>
+   <section class="ops-panel"><h2>Automation history</h2><div id="ops-history"></div></section>
+  </div>
+ </div>
+ <section class="ops-panel"><h2>Completed incidents</h2><div id="closed-incidents"></div></section>
 </section>
-<section id="hotl-controls" class="controls" hidden>
-<h2>HOTL · bounded restoration</h2><p class="muted">Only evict one unhealthy exit-23 replica of repair-once, preserving the healthy peer. No Deployment or Ingress change is covered.</p>
+<section id="hitl-controls" hidden class="controls hitl-demo">
+<h2>Review a cluster change</h2><p class="muted">Request a repair or change in kagent-lab. Review its scope, impact and diff before approving.</p>
+<label>Request or describe a problem<textarea id="hitl-request" rows="3" maxlength="1800" placeholder="Diagnose test-daniel. Propose a safe repair for its failed rollout."></textarea></label>
+<div class="button-row"><button id="ask-hitl" class="primary">Ask kagent</button></div>
+<details><summary>Demo shortcuts</summary>
+<div class="grant-fields"><label>Deployment<select id="scale-target"></select></label><label>New replica count<input id="scale-value" type="number" min="1" max="10" step="1"></label></div>
+<div class="mini-state"><span id="healthy-state">Workload state pending</span><span id="ingress-state">Ingress backend · unknown</span></div>
+<div class="button-row"><button id="prepare-scale">Prepare scale proposal</button><button id="prepare-ingress">Prepare ingress demo</button></div>
+</details>
+<div id="proposals" aria-live="polite"></div><pre id="hitl-proof" hidden></pre>
+</section>
+<iframe id="native" hidden title="Native kagent conversation" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+</section>
+<aside id="hotl-controls" hidden>
+<div class="scope"><strong>ok-hitl-hotl-lab</strong><span>Namespace · kagent-lab</span><small id="observed">Waiting for authoritative state…</small></div>
+<section class="controls">
+<h2>Automation rules</h2>
+<p class="muted">Target one deployment in kagent-lab. A mandate permits one unhealthy pod to be replaced per repair. Rollback is optional.</p>
+<label>Deployment<select id="repair-target"></select></label>
 <div id="repair-state" class="state-card"></div>
+<button id="prepare-pdb" hidden>Set up disruption protection</button>
 <div id="mandate-state" class="state-card"></div>
-<div class="grant-fields"><label>Expiry<select id="ttl"><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="600" selected>10 minutes</option></select></label><label>Maximum uses<select id="uses"><option value="1">1 repair</option><option value="2" selected>2 repairs</option></select></label></div>
+<div class="grant-fields"><label>Expiry<select id="ttl"><option value="600">10 minutes</option><option value="1800">30 minutes</option><option value="3600" selected>1 hour</option></select></label><label>Maximum uses<select id="uses"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label></div>
 <p class="muted">Minimum interval is fixed at 60 seconds. Each grant pins the current owner, approved spec and PDB. No automatic renewal.</p>
+<label class="consent"><input type="checkbox" id="allow-restore"> Allow rollback to the currently healthy configuration</label>
+<button id="request-hitl" hidden>Investigate with HITL</button>
 <button id="grant" class="primary">Review & grant mandate</button>
 <div class="button-row"><button id="start">Start periodic checks</button><button id="stop" class="danger">Revoke & stop</button></div>
-<h3>Local test controls</h3><div class="button-row"><button id="fault">Inject fixture fault</button><button id="tick">Run one fixed check</button></div><p class="muted">Fault injection requires two Ready fixture Pods. A fixed check creates no authority and can demonstrate denial after revocation.</p>
+<details><summary>Local test controls</summary><div class="button-row"><button id="fault">Inject fixture fault</button><button id="tick">Run one fixed check</button></div><p class="muted">Use your own workload fault, or inject a disposable fault on a compatible demo deployment. A fixed check can show a denial after revocation.</p></details>
 <div class="button-row"><button id="proof-repair">Verify current repair</button><button id="proof-revocation">Verify revocation</button></div>
 <h3>Current mandate operations</h3><div id="operations"></div>
 </section>
 <section class="proof-section"><details><summary>Last independent proof · inspect scope and time</summary><pre id="proof">No check recorded in this console.</pre></details></section>
 </aside></main>
-<dialog id="review"><div class="dialog-body"><span class="eyebrow">INDEPENDENT OPERATOR DECISION</span><h2 id="review-title">Review exact scope</h2><p id="review-explanation"></p><p id="review-error" role="alert" class="review-error" hidden></p><pre id="review-data"></pre><label id="reason-label" for="reason">Rejection reason <small>(required for rejection)</small></label><textarea id="reason" rows="3" maxlength="512" placeholder="Explain why this exact proposal is rejected"></textarea><label class="consent"><input id="consent" type="checkbox">I reviewed this exact target and its limits.</label><div class="dialog-actions"><button id="cancel">Cancel</button><button id="reject" class="danger">Record rejection</button><button id="confirm" class="primary">Record approval</button></div></div></dialog>
+<dialog id="review" aria-labelledby="review-title" aria-describedby="review-explanation">
+ <div class="dialog-body">
+  <span class="eyebrow">INDEPENDENT OPERATOR DECISION</span>
+  <h2 id="review-title">Review exact scope</h2>
+  <p id="review-explanation"></p>
+  <dl id="review-facts" class="review-facts" hidden></dl>
+  <details id="review-technical"><summary>Technical details</summary><pre id="review-data"></pre></details>
+  <p id="review-error" role="alert" class="review-error" hidden></p>
+  <label class="consent"><input id="consent" type="checkbox">I reviewed this exact target and its limits.</label>
+  <div class="dialog-actions"><button id="cancel">Cancel</button><button id="confirm" class="primary">Record approval</button></div>
+ </div>
+</dialog>
 </body></html>

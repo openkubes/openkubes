@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"time"
@@ -39,10 +40,10 @@ func apiPath(c Change) string {
 	if c.Action == "set_ingress_backend" {
 		return "/apis/networking.k8s.io/v1/namespaces/" + namespace + "/ingresses/lab-ingress"
 	}
-	return "/apis/apps/v1/namespaces/" + namespace + "/deployments/healthy/scale"
+	return "/apis/apps/v1/namespaces/" + namespace + "/deployments/" + c.Name + "/scale"
 }
 
-func (k *KubeAPI) request(ctx context.Context, method, path string, body any) (map[string]any, error) {
+func (k *KubeAPI) response(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var data []byte
 	var err error
 	if body != nil {
@@ -70,10 +71,19 @@ func (k *KubeAPI) request(ctx context.Context, method, path string, body any) (m
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		resp.Body.Close()
 		return nil, APIStatusError{resp.StatusCode}
 	}
+	return resp, nil
+}
+
+func (k *KubeAPI) request(ctx context.Context, method, path string, body any) (map[string]any, error) {
+	resp, err := k.response(ctx, method, path, body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
 	var result map[string]any
 	err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result)
 	return result, err
@@ -82,6 +92,9 @@ func (k *KubeAPI) request(ctx context.Context, method, path string, body any) (m
 func (k *KubeAPI) Get(ctx context.Context, c Change) (Snapshot, error) {
 	if err := validateChange(c); err != nil {
 		return Snapshot{}, err
+	}
+	if c.Action == imageAction || c.Action == restoreAction {
+		return k.rolloutChange(ctx, c)
 	}
 	obj, err := k.request(ctx, http.MethodGet, apiPath(c), nil)
 	if err != nil {
@@ -95,6 +108,9 @@ func (k *KubeAPI) Get(ctx context.Context, c Change) (Snapshot, error) {
 	if !ok {
 		return Snapshot{}, fmt.Errorf("missing spec")
 	}
+	if gitOpsMetadata(meta) {
+		return Snapshot{}, fmt.Errorf("GITOPS_MANAGED: repair the declared state in the source repository")
+	}
 	s := Snapshot{SpecDigest: digest(spec)}
 	s.UID, _ = meta["uid"].(string)
 	s.Version, _ = meta["resourceVersion"].(string)
@@ -105,7 +121,7 @@ func (k *KubeAPI) Get(ctx context.Context, c Change) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("missing identity/version")
 	}
 	if c.Action == "set_deployment_replicas" {
-		deployment, err := k.request(ctx, http.MethodGet, "/apis/apps/v1/namespaces/"+namespace+"/deployments/healthy", nil)
+		deployment, err := k.request(ctx, http.MethodGet, "/apis/apps/v1/namespaces/"+namespace+"/deployments/"+c.Name, nil)
 		if err != nil {
 			return Snapshot{}, err
 		}
@@ -113,6 +129,9 @@ func (k *KubeAPI) Get(ctx context.Context, c Change) (Snapshot, error) {
 		ds, ok := deployment["spec"].(map[string]any)
 		if !ok || dm["uid"] != s.UID || dm["resourceVersion"] != s.Version {
 			return Snapshot{}, fmt.Errorf("TARGET_CHANGED_DURING_OBSERVATION")
+		}
+		if gitOpsMetadata(dm) {
+			return Snapshot{}, fmt.Errorf("GITOPS_MANAGED: repair the declared state in the source repository")
 		}
 		s.SpecDigest = digest(ds)
 		if gen, ok := dm["generation"].(float64); ok {
@@ -132,12 +151,12 @@ func (k *KubeAPI) Get(ctx context.Context, c Change) (Snapshot, error) {
 			item, _ := raw.(map[string]any)
 			hs, _ := item["spec"].(map[string]any)
 			ref, _ := hs["scaleTargetRef"].(map[string]any)
-			if ref["kind"] == "Deployment" && ref["name"] == "healthy" {
+			if ref["kind"] == "Deployment" && ref["name"] == c.Name {
 				return Snapshot{}, fmt.Errorf("AUTOSCALER_OWNS_TARGET")
 			}
 		}
 		n, ok := spec["replicas"].(float64)
-		if !ok || (n != 1 && n != 2) {
+		if !ok || n < 0 || math.Trunc(n) != n {
 			return Snapshot{}, fmt.Errorf("missing replicas")
 		}
 		s.Value = int(n)
@@ -197,14 +216,23 @@ func (k *KubeAPI) Patch(ctx context.Context, c Change, patch []map[string]any) e
 	}
 	uid, _ := patch[0]["value"].(string)
 	version, _ := patch[1]["value"].(string)
-	field := "/spec/replicas"
-	if c.Action == "set_ingress_backend" {
-		field = "/spec/rules/0/http/paths/0/backend/service/name"
+	snapshot := Snapshot{UID: uid, Version: version}
+	path := apiPath(c)
+	if c.Action == imageAction || c.Action == restoreAction {
+		current, err := k.rolloutChange(ctx, c)
+		if err != nil {
+			return err
+		}
+		if current.UID != uid || current.Version != version {
+			return fmt.Errorf("TARGET_CHANGED")
+		}
+		snapshot = current
+		path = workloadPath(c.Name)
 	}
-	expected := []map[string]any{{"op": "test", "path": "/metadata/uid", "value": uid}, {"op": "test", "path": "/metadata/resourceVersion", "value": version}, {"op": "replace", "path": field, "value": desired(c)}}
-	if uid == "" || version == "" || digest(patch) != digest(expected) {
+	field, value := changeValue(c, snapshot)
+	if uid == "" || version == "" || field == "" || digest(patch) != digest(checkedPatch(snapshot, field, value)) {
 		return fmt.Errorf("UNEXPECTED_PATCH")
 	}
-	_, err := k.request(ctx, http.MethodPatch, apiPath(c), patch)
+	_, err := k.request(ctx, http.MethodPatch, path, patch)
 	return err
 }

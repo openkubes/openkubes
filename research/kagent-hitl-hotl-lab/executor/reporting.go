@@ -40,7 +40,7 @@ func repairModelReport(p *RepairOperation, s RepairSnapshot, requestError string
 	if p != nil {
 		o.Status = p.Status
 		// API acknowledgement or a saved status alone is not independent proof.
-		if requestError == "" && p.Status == "VERIFIED" && p.Witness != nil && p.Witness.Observed.DeploymentReplicas == 2 && repaired(*p, *p.Witness) {
+		if requestError == "" && p.Status == "VERIFIED" && p.Witness != nil && p.Witness.Observed.DeploymentReplicas >= 2 && repaired(*p, *p.Witness) {
 			o.Verified = true
 			o.ObservationSource = "independent_readback"
 			s = p.Witness.Observed
@@ -59,7 +59,9 @@ func repairModelReport(p *RepairOperation, s RepairSnapshot, requestError string
 					replacements++
 				}
 			}
-			o.PreservedPods, o.ReplacementPods = &preserved, &replacements
+			if p.Restore == nil {
+				o.PreservedPods, o.ReplacementPods = &preserved, &replacements
+			}
 		}
 	}
 	if s.DeploymentReplicas > 0 {
@@ -86,7 +88,9 @@ func repairModelReport(p *RepairOperation, s RepairSnapshot, requestError string
 		lines = append(lines, "Independent verification for this request: NOT PROVEN.")
 	}
 	lines = append(lines, fmt.Sprintf("Observation source: %s. Deployment desired replicas: %s. Ready Pods: %d of %d observed. PDB required healthy: %d.", o.ObservationSource, desired, o.ReadyPods, o.ObservedPods, o.PDBRequiredHealthy))
-	if o.Verified {
+	if o.Verified && p.Restore != nil {
+		lines = append(lines, "Independent verification: VERIFIED. Restored observed rollout revision "+p.Restore.Revision+".")
+	} else if o.Verified {
 		lines = append(lines, fmt.Sprintf("Independent verification: VERIFIED. Preserved healthy Pods: %d. Replacement Pods: %d.", *o.PreservedPods, *o.ReplacementPods))
 	}
 	final := strings.Join(lines, "\n")

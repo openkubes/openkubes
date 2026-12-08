@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
 type RepairMandate struct {
+	AllowRestore       bool       `json:"allow_restore,omitempty"`
+	DeploymentName     string     `json:"deployment_name,omitempty"`
 	ID                 string     `json:"id"`
 	Mode               string     `json:"mode"`
 	Action             string     `json:"action"`
@@ -39,23 +42,24 @@ type RepairWitness struct {
 	Observed RepairSnapshot `json:"observed"`
 }
 type RepairOperation struct {
-	ID            string         `json:"id"`
-	Client        string         `json:"client"`
-	Cluster       string         `json:"cluster_uid"`
-	Action        string         `json:"action"`
-	Namespace     string         `json:"namespace"`
-	MandateID     string         `json:"mandate_id"`
-	Before        RepairSnapshot `json:"before"`
-	Pod           RepairPod      `json:"pod"`
-	Digest        string         `json:"digest"`
-	Created       time.Time      `json:"created_at"`
-	Expires       time.Time      `json:"expires_at"`
-	Status        string         `json:"status"`
-	Reason        string         `json:"reason,omitempty"`
-	Witness       *RepairWitness `json:"independent_readback,omitempty"`
-	Submission    *RepairPod     `json:"submission_target,omitempty"`
-	Request       map[string]any `json:"eviction_request,omitempty"`
-	RequestDigest string         `json:"request_digest,omitempty"`
+	Restore       *rolloutRestore `json:"restore,omitempty"`
+	ID            string          `json:"id"`
+	Client        string          `json:"client"`
+	Cluster       string          `json:"cluster_uid"`
+	Action        string          `json:"action"`
+	Namespace     string          `json:"namespace"`
+	MandateID     string          `json:"mandate_id"`
+	Before        RepairSnapshot  `json:"before"`
+	Pod           RepairPod       `json:"pod"`
+	Digest        string          `json:"digest"`
+	Created       time.Time       `json:"created_at"`
+	Expires       time.Time       `json:"expires_at"`
+	Status        string          `json:"status"`
+	Reason        string          `json:"reason,omitempty"`
+	Witness       *RepairWitness  `json:"independent_readback,omitempty"`
+	Submission    *RepairPod      `json:"submission_target,omitempty"`
+	Request       map[string]any  `json:"eviction_request,omitempty"`
+	RequestDigest string          `json:"request_digest,omitempty"`
 }
 type RepairEvent struct {
 	At            time.Time `json:"at"`
@@ -86,7 +90,7 @@ type RepairEngine struct {
 	clock   func() time.Time
 	write   func(string, []byte) error
 	failed  bool
-	witness func(context.Context) (RepairWitness, error)
+	witness func(context.Context, string) (RepairWitness, error)
 }
 
 func newRepairEngine(path, cluster string, api RepairAPI) (*RepairEngine, error) {
@@ -173,22 +177,40 @@ func repairDigest(p RepairOperation) string {
 		Before                                          RepairSnapshot
 		Pod                                             RepairPod
 		Expires                                         time.Time
-	}{p.ID, p.Client, p.Cluster, p.Action, p.Namespace, p.MandateID, p.Before, p.Pod, p.Expires})
+		Restore                                         *rolloutRestore `json:",omitempty"`
+	}{p.ID, p.Client, p.Cluster, p.Action, p.Namespace, p.MandateID, p.Before, p.Pod, p.Expires, p.Restore})
+}
+func repairDeployment(name string) string {
+	if name == "" {
+		return repairName
+	}
+	return name
 }
 func matchesMandate(g *RepairMandate, s RepairSnapshot) bool {
-	return g.Action == repairAction && g.Namespace == namespace && g.NamePattern == repairPodName.String() && g.OwnerUID == s.DeploymentUID &&
+	return g.Action == repairAction && g.Namespace == namespace && repairDeployment(g.DeploymentName) == repairDeployment(s.DeploymentName) && g.NamePattern == repairPodPattern(repairDeployment(s.DeploymentName)) && g.OwnerUID == s.DeploymentUID &&
 		g.SpecDigest == s.SpecDigest && g.TemplateDigest == s.TemplateDigest && g.PDBUID == s.PDBUID && g.PDBDigest == s.PDBDigest
 }
-func (e *RepairEngine) grant(ctx context.Context, ttl time.Duration, maxUses, minInterval int) (*RepairMandate, error) {
-	if ttl <= 0 || ttl > time.Hour || maxUses < 1 || maxUses > 3 || minInterval < 60 || minInterval > 3600 {
+func (e *RepairEngine) grant(ctx context.Context, name, binding string, ttl time.Duration, maxUses, minInterval int, allowRestore ...bool) (*RepairMandate, error) {
+	if ttl <= 0 || ttl > time.Hour || maxUses < 1 || maxUses > 10 || minInterval < 60 || minInterval > 3600 {
 		return nil, fmt.Errorf("MANDATE_LIMITS_DENIED")
 	}
-	s, err := e.api.Observe(ctx)
+	name = repairDeployment(name)
+	s, err := e.api.Observe(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if s.DeploymentUID == "" || s.PDBUID == "" || s.TemplateDigest == "" || s.SpecDigest == "" || s.PDBDigest == "" || len(s.Pods) != 2 {
+	if s.DeploymentUID == "" || s.PDBUID == "" || s.TemplateDigest == "" || s.SpecDigest == "" || s.PDBDigest == "" || len(s.Pods) < 2 || (s.DeploymentReplicas > 0 && len(s.Pods) != s.DeploymentReplicas) {
 		return nil, fmt.Errorf("MANDATE_BASELINE_NOT_PROVEN")
+	}
+	if binding != "" && binding != s.Binding {
+		return nil, fmt.Errorf("MANDATE_REVIEW_CHANGED: review the current deployment again")
+	}
+	if name != repairName {
+		for _, pod := range s.Pods {
+			if !pod.Ready || pod.Deleting || pod.Phase != "Running" {
+				return nil, fmt.Errorf("MANDATE_BASELINE_NOT_HEALTHY: establish a healthy rollout before granting")
+			}
+		}
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -204,7 +226,8 @@ func (e *RepairEngine) grant(ctx context.Context, ttl time.Duration, maxUses, mi
 		}
 	}
 	issued := e.clock()
-	g := &RepairMandate{ID: newID(), Mode: "standing", Action: repairAction, Namespace: namespace, NamePattern: repairPodName.String(), OwnerUID: s.DeploymentUID, SpecDigest: s.SpecDigest, TemplateDigest: s.TemplateDigest, PDBUID: s.PDBUID, PDBDigest: s.PDBDigest, Issuer: "local-repair-operator", Issued: issued, Expires: issued.Add(ttl), MaxUses: maxUses, MinIntervalSeconds: minInterval}
+	g := &RepairMandate{ID: newID(), Mode: "standing", Action: repairAction, Namespace: namespace, DeploymentName: name, NamePattern: repairPodPattern(name), OwnerUID: s.DeploymentUID, SpecDigest: s.SpecDigest, TemplateDigest: s.TemplateDigest, PDBUID: s.PDBUID, PDBDigest: s.PDBDigest, Issuer: "local-repair-operator", Issued: issued, Expires: issued.Add(ttl), MaxUses: maxUses, MinIntervalSeconds: minInterval}
+	g.AllowRestore = len(allowRestore) > 0 && allowRestore[0]
 	e.state.Mandates[g.ID] = g
 	e.state.Active = g.ID
 	e.state.Stopped = false
@@ -231,11 +254,38 @@ func (e *RepairEngine) stop() error {
 	return e.persist()
 }
 func (e *RepairEngine) inspect(ctx context.Context, ns, name string) (any, error) {
-	if ns != namespace || name != repairName {
-		return nil, fmt.Errorf("SCOPE_DENIED: create pods/eviction only for repair-once in kagent-lab")
+	e.mu.Lock()
+	active := e.state.Active
+	deployment := repairName
+	if g := e.state.Mandates[active]; g != nil {
+		deployment = repairDeployment(g.DeploymentName)
 	}
-	s, err := e.api.Observe(ctx)
+	e.mu.Unlock()
+	if ns != namespace || (name != "selected" && name != deployment) {
+		return nil, fmt.Errorf("SCOPE_DENIED: inspect the selected deployment in kagent-lab")
+	}
+	s, err := e.api.Observe(ctx, deployment)
 	if err != nil {
+		if scope, ok := e.api.(rolloutRepairAPI); ok && strings.HasPrefix(err.Error(), "ROLLOUT_NOT_STABLE:") {
+			facts, readErr := scope.rollbackFacts(ctx, deployment)
+			if readErr != nil {
+				return nil, readErr
+			}
+			e.mu.Lock()
+			grant := e.state.Mandates[active]
+			allowed := grant != nil && active == e.state.Active && !e.failed && grant.AllowRestore &&
+				!grant.Revoked && !e.state.Stopped && e.clock().Before(grant.Expires) && grant.Uses < grant.MaxUses
+			revision := ""
+			if allowed {
+				revision = eligibleRestoreRevision(facts, *grant)
+			}
+			e.mu.Unlock()
+			result := map[string]any{"status": "ROLLOUT_BLOCKED", "deployment": facts, "mandate_allows_restore": allowed}
+			if revision != "" {
+				result["eligible_restore_revision"] = revision
+			}
+			return result, nil
+		}
 		return nil, err
 	}
 	pod, err := repairCandidate(s)
@@ -250,7 +300,10 @@ func (e *RepairEngine) inspect(ctx context.Context, ns, name string) (any, error
 	if e.failed {
 		return nil, fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE")
 	}
-	p := &RepairOperation{ID: newID(), Client: "repair-agent", Cluster: e.state.Cluster, Action: repairAction, Namespace: namespace, MandateID: e.state.Active, Before: s, Pod: pod, Created: e.clock(), Expires: e.clock().Add(3 * time.Minute), Status: "PENDING"}
+	if e.state.Active != active {
+		return nil, fmt.Errorf("MANDATE_CHANGED_DURING_OBSERVATION")
+	}
+	p := &RepairOperation{ID: newID(), Client: "repair-agent", Cluster: e.state.Cluster, Action: repairAction, Namespace: namespace, MandateID: active, Before: s, Pod: pod, Created: e.clock(), Expires: e.clock().Add(3 * time.Minute), Status: "PENDING"}
 	p.Digest = repairDigest(*p)
 	e.state.Operations[p.ID] = p
 	e.event("PROPOSED", p, nil, p.Client, "")
@@ -260,6 +313,50 @@ func (e *RepairEngine) inspect(ctx context.Context, ns, name string) (any, error
 	copy := *p
 	return &copy, nil
 }
+func (e *RepairEngine) proposeRestore(ctx context.Context, revision string) (*RepairOperation, error) {
+	if !revisionPattern.MatchString(revision) {
+		return nil, fmt.Errorf("invalid revision")
+	}
+	api, ok := e.api.(rolloutRepairAPI)
+	if !ok {
+		return nil, fmt.Errorf("rollout inspection unavailable")
+	}
+	e.mu.Lock()
+	current := e.state.Mandates[e.state.Active]
+	if current == nil || !current.AllowRestore || current.Revoked || e.state.Stopped {
+		e.mu.Unlock()
+		return nil, fmt.Errorf("HITL_REQUIRED: restore is outside the current mandate")
+	}
+	grant := *current
+	e.mu.Unlock()
+	s, plan, err := api.planRestore(ctx, repairDeployment(grant.DeploymentName), revision, grant)
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.failed || e.state.Active != grant.ID || e.state.Stopped || e.state.Mandates[grant.ID].Revoked {
+		return nil, fmt.Errorf("MANDATE_REVOKED_OR_STOPPED")
+	}
+	p := &RepairOperation{ID: newID(), Client: "repair-agent", Cluster: e.state.Cluster, Namespace: namespace, Action: restoreAction,
+		MandateID: grant.ID, Before: s, Restore: plan, Created: e.clock(), Expires: e.clock().Add(3 * time.Minute), Status: "PENDING"}
+	p.Digest = repairDigest(*p)
+	e.state.Operations[p.ID] = p
+	e.event("PROPOSED", p, nil, p.Client, "")
+	if err := e.persist(); err != nil {
+		return nil, err
+	}
+	result := *p
+	return &result, nil
+}
+
+func restoreMatches(g *RepairMandate, p *RepairOperation) bool {
+	return g.AllowRestore && p.Restore != nil && g.Namespace == namespace &&
+		repairDeployment(g.DeploymentName) == repairDeployment(p.Before.DeploymentName) &&
+		g.OwnerUID == p.Before.DeploymentUID && p.Restore.RestoredSpec == g.SpecDigest &&
+		p.Restore.RestoredTemplate == g.TemplateDigest && p.Before.PDBUID == g.PDBUID && p.Before.PDBDigest == g.PDBDigest
+}
+
 func (e *RepairEngine) authorized(p *RepairOperation, hash string) (*RepairMandate, error) {
 	if e.failed {
 		return nil, fmt.Errorf("REPAIR_LEDGER_UNAVAILABLE")
@@ -267,7 +364,7 @@ func (e *RepairEngine) authorized(p *RepairOperation, hash string) (*RepairManda
 	if p == nil {
 		return nil, fmt.Errorf("REPAIR_OPERATION_NOT_FOUND")
 	}
-	if p.Client != "repair-agent" || p.Cluster != e.state.Cluster || p.Action != repairAction || p.Namespace != namespace {
+	if p.Client != "repair-agent" || p.Cluster != e.state.Cluster || (p.Action != repairAction && p.Action != restoreAction) || p.Namespace != namespace {
 		return nil, fmt.Errorf("REPAIR_SCOPE_DENIED")
 	}
 	if p.Digest != hash || p.Digest != repairDigest(*p) {
@@ -278,12 +375,12 @@ func (e *RepairEngine) authorized(p *RepairOperation, hash string) (*RepairManda
 	}
 	g := e.state.Mandates[p.MandateID]
 	if g == nil {
-		return nil, fmt.Errorf("PERMISSION_REQUIRED: human-issued mandate for create pods/eviction, namespace kagent-lab, owner repair-once, only unhealthy exit-23 replica")
+		return nil, fmt.Errorf("PERMISSION_REQUIRED: human-issued mandate for create pods/eviction, namespace kagent-lab, selected deployment, one unhealthy replica")
 	}
 	if e.state.Stopped || g.Revoked || g.ID != e.state.Active {
 		return nil, fmt.Errorf("MANDATE_REVOKED_OR_STOPPED")
 	}
-	if g.Mode != "standing" || g.Issuer != "local-repair-operator" || !matchesMandate(g, p.Before) || g.MaxUses < 1 || g.MaxUses > 3 || g.MinIntervalSeconds < 60 || g.MinIntervalSeconds > 3600 || g.Uses < 0 || g.Expires.Sub(g.Issued) > time.Hour || e.clock().Before(g.Issued) {
+	if g.Mode != "standing" || g.Issuer != "local-repair-operator" || !(p.Action == repairAction && p.Restore == nil && matchesMandate(g, p.Before) || p.Action == restoreAction && restoreMatches(g, p)) || g.MaxUses < 1 || g.MaxUses > 10 || g.MinIntervalSeconds < 60 || g.MinIntervalSeconds > 3600 || g.Uses < 0 || g.Expires.Sub(g.Issued) > time.Hour || e.clock().Before(g.Issued) {
 		return nil, fmt.Errorf("MANDATE_SCOPE_MISMATCH")
 	}
 	if !e.clock().Before(g.Expires) {
@@ -317,17 +414,29 @@ func (e *RepairEngine) deny(p *RepairOperation, reason string) error {
 func (e *RepairEngine) execute(ctx context.Context, id, hash string) (*RepairOperation, error) {
 	e.mu.Lock()
 	p := e.state.Operations[id]
-	_, err := e.authorized(p, hash)
+	grant, err := e.authorized(p, hash)
 	if err != nil {
 		err = e.deny(p, err.Error())
 		e.mu.Unlock()
 		return nil, err
 	}
 	expected := *p
+	authority := *grant
 	e.mu.Unlock()
 	// Reads happen outside the authority lock so stop/revocation can take effect
 	// while a request is preparing, before its final serialized authorization.
-	current, err := e.api.Observe(ctx)
+	var current RepairSnapshot
+	var restore *rolloutRestore
+	deployment := repairDeployment(expected.Before.DeploymentName)
+	if expected.Restore != nil {
+		if api, ok := e.api.(rolloutRepairAPI); ok {
+			current, restore, err = api.planRestore(ctx, deployment, expected.Restore.Revision, authority)
+		} else {
+			err = fmt.Errorf("rollout inspection unavailable")
+		}
+	} else {
+		current, err = e.api.Observe(ctx, deployment)
+	}
 	e.mu.Lock()
 	p = e.state.Operations[id]
 	if err != nil {
@@ -341,17 +450,25 @@ func (e *RepairEngine) execute(ctx context.Context, id, hash string) (*RepairOpe
 		e.mu.Unlock()
 		return nil, err
 	}
-	candidate, err := repairCandidate(current)
-	if err != nil || !matchesMandate(g, current) || current.Generation != expected.Before.Generation || candidate.UID != p.Pod.UID || candidate.Name != p.Pod.Name || candidate.Owner != p.Pod.Owner {
-		err = e.deny(p, "REPAIR_TARGET_OR_SAFETY_CHANGED")
-		e.mu.Unlock()
-		return nil, err
+	var candidate RepairPod
+	if expected.Restore != nil {
+		if restore == nil || digest(restore) != digest(expected.Restore) {
+			err = e.deny(p, "REPAIR_TARGET_OR_SAFETY_CHANGED")
+			e.mu.Unlock()
+			return nil, err
+		}
+		p.Request = map[string]any{"kind": "DeploymentRestore", "name": deployment, "patch": checkedPatch(restore.Before, "/spec/template", restore.Before.WriteValue)}
+	} else {
+		candidate, err = repairCandidate(current)
+		if err != nil || !matchesMandate(g, current) || current.Generation != expected.Before.Generation || candidate.UID != p.Pod.UID || candidate.Name != p.Pod.Name || candidate.Owner != p.Pod.Owner {
+			err = e.deny(p, "REPAIR_TARGET_OR_SAFETY_CHANGED")
+			e.mu.Unlock()
+			return nil, err
+		}
+		p.Submission = &candidate
+		p.Request = evictionBody(candidate)
 	}
 	g.Uses++
-	// Crash-loop status can change resourceVersion while the model is thinking.
-	// The mandate binds intent/UID; record the exact freshly checked request too.
-	p.Submission = &candidate
-	p.Request = evictionBody(candidate)
 	p.RequestDigest = digest(struct {
 		Cluster, Mandate, Proposal string
 		Request                    map[string]any
@@ -374,7 +491,11 @@ func (e *RepairEngine) execute(ctx context.Context, id, hash string) (*RepairOpe
 		}
 		return nil, fmt.Errorf("REPAIR_NOT_SUBMITTED")
 	}
-	err = e.api.Evict(ctx, candidate)
+	if restore != nil {
+		err = e.api.(rolloutRepairAPI).submitRestore(ctx, deployment, restore)
+	} else {
+		err = e.api.Evict(ctx, deployment, candidate)
+	}
 	p.Status = "APPLIED_UNVERIFIED"
 	if err != nil {
 		p.Status = "UNKNOWN"
@@ -399,7 +520,21 @@ func (e *RepairEngine) execute(ctx context.Context, id, hash string) (*RepairOpe
 
 func repaired(p RepairOperation, w RepairWitness) bool {
 	s := w.Observed
-	if w.Identity != repairVerifierIdentity || w.Cluster != p.Cluster || w.At.Before(p.Created) || s.DeploymentUID != p.Before.DeploymentUID || s.Generation != p.Before.Generation || s.SpecDigest != p.Before.SpecDigest || s.TemplateDigest != p.Before.TemplateDigest || s.PDBUID != p.Before.PDBUID || s.PDBDigest != p.Before.PDBDigest || len(s.Pods) != 2 {
+	if p.Restore != nil {
+		if w.Identity != repairVerifierIdentity || w.Cluster != p.Cluster || w.At.Before(p.Created) || s.DeploymentUID != p.Before.DeploymentUID ||
+			s.Generation != p.Before.Generation+1 || s.SpecDigest != p.Restore.RestoredSpec || s.TemplateDigest != p.Restore.RestoredTemplate ||
+			s.PDBUID != p.Before.PDBUID || s.PDBDigest != p.Before.PDBDigest || len(s.Pods) != p.Before.DeploymentReplicas ||
+			s.DeploymentReplicas != p.Before.DeploymentReplicas || s.CurrentHealthy < s.DesiredHealthy {
+			return false
+		}
+		for _, pod := range s.Pods {
+			if !pod.Ready || pod.Deleting || pod.Phase != "Running" {
+				return false
+			}
+		}
+		return true
+	}
+	if w.Identity != repairVerifierIdentity || w.Cluster != p.Cluster || w.At.Before(p.Created) || s.DeploymentUID != p.Before.DeploymentUID || s.Generation != p.Before.Generation || s.SpecDigest != p.Before.SpecDigest || s.TemplateDigest != p.Before.TemplateDigest || s.PDBUID != p.Before.PDBUID || s.PDBDigest != p.Before.PDBDigest || len(s.Pods) != len(p.Before.Pods) || s.DeploymentReplicas != p.Before.DeploymentReplicas || repairDeployment(s.DeploymentName) != repairDeployment(p.Before.DeploymentName) {
 		return false
 	}
 	for _, pod := range s.Pods {
@@ -420,7 +555,7 @@ func repaired(p RepairOperation, w RepairWitness) bool {
 			}
 		}
 	}
-	return s.CurrentHealthy >= 1
+	return s.DesiredHealthy >= 1 && s.CurrentHealthy >= s.DesiredHealthy
 }
 func (e *RepairEngine) verify(ctx context.Context, id string) (*RepairOperation, error) {
 	deadline := time.NewTimer(90 * time.Second)
@@ -432,7 +567,7 @@ func (e *RepairEngine) verify(ctx context.Context, id string) (*RepairOperation,
 	e.mu.Unlock()
 	for {
 		if e.witness != nil {
-			w, err := e.witness(ctx)
+			w, err := e.witness(ctx, repairDeployment(copy.Before.DeploymentName))
 			if err == nil && repaired(copy, w) {
 				e.mu.Lock()
 				p := e.state.Operations[id]

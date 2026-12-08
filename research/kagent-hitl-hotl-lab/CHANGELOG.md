@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Select HOTL deployments in `kagent-lab`, review the observed workload and
+  issue mandates for up to one hour and ten uses. Repair one unhealthy Pod
+  while preserving its healthy peers, with independent verification. Show
+  ineligible workloads without blocking the console.
+
+- Use one operator decision to record the exact HITL authorization and respond
+  to the matching native kagent confirmation. Start the demo directly from the
+  console. Keep six everyday commands in Make help.
+
+- Show the target, before/after values and effect for HITL changes and the
+  repair scope, conditions, observation and limits for HOTL mandates. Keep
+  the authorization details collapsible. Show blocked HITL execution attempts
+  and explain the required console-first approval order.
+
 - Prepare explicit Sonnet 5.5 and snapshot-pinned GPT-5.4 mini API evaluation
   with the unchanged challenge/graders and preserved local references. Add a
   private key-file workflow, shared durable 15-USD token budget, native protocol

@@ -48,19 +48,19 @@ func TestTypedPrimitiveRejectsOtherPatchFields(t *testing.T) {
 }
 
 func TestLiveScaleSnapshotRequiresOwnershipAndKnownState(t *testing.T) {
-	for _, which := range []string{"valid", "hpa", "changed-version", "outside-range", "missing-hpa-list"} {
+	for _, which := range []string{"valid", "hpa", "changed-version", "invalid-replica-count", "missing-hpa-list"} {
 		t.Run(which, func(t *testing.T) {
 			k := testHTTPAPI(t, func(w http.ResponseWriter, r *http.Request) {
 				meta := map[string]any{"uid": "uid", "resourceVersion": "12", "generation": 7}
 				var value any
 				switch r.URL.Path {
-				case "/apis/apps/v1/namespaces/kagent-lab/deployments/healthy/scale":
+				case "/apis/apps/v1/namespaces/kagent-lab/deployments/test-deploy/scale":
 					replicas := 1
-					if which == "outside-range" {
-						replicas = 10
+					if which == "invalid-replica-count" {
+						replicas = -1
 					}
 					value = map[string]any{"metadata": meta, "spec": map[string]any{"replicas": replicas}}
-				case "/apis/apps/v1/namespaces/kagent-lab/deployments/healthy":
+				case "/apis/apps/v1/namespaces/kagent-lab/deployments/test-deploy":
 					if which == "changed-version" {
 						meta["resourceVersion"] = "13"
 					}
@@ -68,7 +68,7 @@ func TestLiveScaleSnapshotRequiresOwnershipAndKnownState(t *testing.T) {
 				case "/apis/autoscaling/v2/namespaces/kagent-lab/horizontalpodautoscalers":
 					items := []any{}
 					if which == "hpa" {
-						items = append(items, map[string]any{"spec": map[string]any{"scaleTargetRef": map[string]any{"kind": "Deployment", "name": "healthy"}}})
+						items = append(items, map[string]any{"spec": map[string]any{"scaleTargetRef": map[string]any{"kind": "Deployment", "name": "test-deploy"}}})
 					}
 					value = map[string]any{"items": items}
 					if which == "missing-hpa-list" {
@@ -81,7 +81,7 @@ func TestLiveScaleSnapshotRequiresOwnershipAndKnownState(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(value)
 			})
 			two := 2
-			s, err := k.Get(context.Background(), Change{Action: "set_deployment_replicas", Namespace: namespace, Name: "healthy", Replicas: &two})
+			s, err := k.Get(context.Background(), Change{Action: "set_deployment_replicas", Namespace: namespace, Name: "test-deploy", Replicas: &two})
 			if which == "valid" {
 				if err != nil || s.Generation != 7 || s.Value != 1 {
 					t.Fatalf("invalid actual snapshot: %+v %v", s, err)

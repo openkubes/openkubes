@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // Flat scalar fields retain their schema through kagent 0.9.12's Ollama adapter.
 // Wire compatibility changes representation, never the internal action policy.
@@ -23,14 +26,13 @@ func (v ToolChange) change() (Change, error) {
 	case "set_ingress_backend":
 		c.Backend = v.Value
 	case "set_deployment_replicas":
-		if v.Value != "1" && v.Value != "2" {
-			return c, fmt.Errorf("SCOPE_DENIED: scale value must be string 1 or 2")
-		}
-		n := 1
-		if v.Value == "2" {
-			n = 2
+		n, err := strconv.Atoi(v.Value)
+		if err != nil || n < 1 || n > maxLabReplicas || strconv.Itoa(n) != v.Value {
+			return c, fmt.Errorf("SCOPE_DENIED: scale value must be a replica count from 1 to 10")
 		}
 		c.Replicas = &n
+	case restoreAction, imageAction:
+		c.Parameter = v.Value
 	default:
 		return c, fmt.Errorf("UNSUPPORTED_ACTION")
 	}
@@ -50,6 +52,9 @@ func proposalView(p *Proposal) any {
 		}{p, true, hint}
 	}
 	value := p.Change.Backend
+	if p.Change.Parameter != "" {
+		value = p.Change.Parameter
+	}
 	if p.Change.Action == "set_deployment_replicas" {
 		value = fmt.Sprint(*p.Change.Replicas)
 	}
@@ -62,10 +67,10 @@ func proposalView(p *Proposal) any {
 func flatToolDefinitions() []any {
 	fields := func() map[string]any {
 		return map[string]any{
-			"action":    map[string]any{"type": "string", "enum": []string{"set_ingress_backend", "set_deployment_replicas"}},
+			"action":    map[string]any{"type": "string", "enum": []string{"set_ingress_backend", "set_deployment_replicas", restoreAction, imageAction}},
 			"namespace": map[string]any{"type": "string", "description": "Exactly kagent-lab"},
-			"name":      map[string]any{"type": "string", "description": "lab-ingress for backend changes; healthy for replica changes"},
-			"value":     map[string]any{"type": "string", "enum": []string{"healthy", "healthy-alt", "1", "2"}, "description": "Backend name for Ingress, or replica count as string 1 or 2 for Deployment"},
+			"name":      map[string]any{"type": "string", "description": "lab-ingress for backend changes; selected deployment for replica changes"},
+			"value":     map[string]any{"type": "string", "description": "Desired replicas 1–10, Ingress backend name, container=image for set_deployment_image, or observed revision number for restore_deployment_rollout."},
 		}
 	}
 	proposal := fields()
