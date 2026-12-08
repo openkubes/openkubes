@@ -16,6 +16,16 @@ Daniel explicitly authorized isolated lab development and testing. The current
 [risk classification](RISK-CLASSIFICATION.md) supersedes the earlier assumption
 that one resource kind alone determines the control tier.
 
+> **Current-code note (2026-12-08, productization audit).** This page records the
+> Checkpoint 1 design. The code has since grown; see [ADR-AUDIT.md](ADR-AUDIT.md)
+> L-1…L-5. In short: HITL now has four actions (`set_ingress_backend`,
+> `set_deployment_replicas` for any Deployment with 1–10 replicas,
+> `set_deployment_image`, `restore_deployment_rollout`); the HITL write Role allows
+> `patch` on all `deployments` and `deployments/scale` in `kagent-lab`; the HOTL write
+> Role also allows `patch deployments` (pinned-template restore); and the issuer is
+> the constant `local-operator` / `local-repair-operator`, not derived from a key ID.
+> The successor design is [ADR-Platform-036](../../architecture/decisions/ADR-Platform-036-human-authorized-workload-mutation.md).
+
 ## Decision and smallest action set
 
 Use a small **Go MCP executor**, deployed separately for each tier, with separate

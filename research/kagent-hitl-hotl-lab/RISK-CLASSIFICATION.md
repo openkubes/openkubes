@@ -6,6 +6,11 @@ This supersedes the earlier resource-kind-only wording. These allocations are
 our conservative research policy, inferred from Kubernetes behavior; Kubernetes
 does not assign HITL/HOTL classes itself. No production exception is established.
 
+> **Current-code note (2026-12-08).** The lab now also has a typed HITL
+> `set_deployment_image` action (one container's image) and HITL/HOTL rollout
+> restore. Still no generic patch tool, but images are not restricted by registry
+> (audit S6). The Phase 4 rows below describe the original examples.
+
 ## Decision rule
 
 Assess the **exact operation and live target**, not just its kind. Consider

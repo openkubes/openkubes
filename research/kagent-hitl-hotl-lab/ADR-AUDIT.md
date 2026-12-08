@@ -98,7 +98,7 @@ is relative to the product target, not to the disposable lab.
 | S1 | Medium | HITL marks **every** patch error `UNKNOWN` (`core.go:466-470`). That includes 4xx responses such as a failed JSON-Patch `test` precondition (422) or 409, where Kubernetes definitely did not apply the change. HOTL distinguishes `REFUSED` for 4xx (`repair.go:502-505`). | One classifier for both tiers: definitive refusal (4xx) → `REFUSED`; transport error / timeout / 5xx → `UNKNOWN`. |
 | S2 | High | A HITL `UNKNOWN` blocks nothing (L-9). A second approved change can run against a target whose previous mutation outcome is unknown. | `UNKNOWN`/`UNVERIFIED` blocks further writes **per target** in both modes, until reconciled (Workstream 2). |
 | S3 | High | The witness is not cryptographically bound. The executor (writer) fetches an unsigned witness response over plain HTTP and writes `VERIFIED` itself. A compromised executor or anything on the network path can fabricate verification. The verifier's identity is a self-asserted string. | The witness signs its attestation with its own key (or writes to the store under its own DB identity), and the engine verifies it. mTLS between components (Workstream 4). |
-| S4 | Medium | The read-only `/diagnose` MCP endpoint is served by the **write-capable** HITL executor process under its SA (`server.go:346`), and that SA also holds `pods/log` (`hitl-read-rbac.yaml`, `hitl-diagnose`). A dispatch bug would expose write tools to the diagnostic credential. | Diagnostics run in a separate read-only process and identity. |
+| S4 | High (raised in §6) | The read-only `/diagnose` MCP endpoint is served by the **write-capable** HITL executor process under its SA (`server.go:346`), and that SA also holds `pods/log` (`hitl-read-rbac.yaml`, `hitl-diagnose`). A dispatch bug would expose write tools to the diagnostic credential. | Diagnostics run in a separate read-only process and identity. |
 | S5 | Medium | Diagnostics drop API errors silently (021-3). | Collectors return explicit `unavailable` + reason. |
 | S6 | Medium | `set_deployment_image` accepts any reference matching `^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,255}$` (`core.go:229`): any registry, tags allowed. Admission exempts both executors from the "workload intent" rule (`admission-policy.yaml:81`). The human approval is the only control. | Policy-as-code: registry allow-list and optional digest-pinning requirement per namespace/policy. |
 | S7 | Low | Write RBAC is namespace-wide for Deployments (L-2, L-3). Name and field scope are enforced only by the executor plus Kyverno. | Accept as RBAC's granularity limit, but document it, and generate per-policy RBAC from the capability registry instead of hand-written Roles. |
@@ -143,3 +143,34 @@ the deciders' call ("AI may argue; only humans merge").
 | D4 | SQLite driver | `modernc.org/sqlite` (pure Go, no cgo, works in the alpine builder and distroless images). |
 | D5 | OIDC provider for the lab | Dex in the kind lab (static users, no external IdP); Keycloak stays the platform profile per ADR-015. |
 | D6 | Git provider for `propose_git_pr` | GitHub first behind a provider interface; a local Gitea in kind for offline/e2e tests. |
+
+## 6. Addendum (Step 2, 2026-12-08): ADRs missing from this branch
+
+The Step 1 audit read only the ADRs present on this branch. Its merge base with
+the local `origin/main` ref is 233 commits behind, and that ref (last fetched
+2026-08-18) contains **ADR-028 to ADR-035**, which this branch lacks. Three of
+them bear directly on this work and were read in Step 2:
+
+| ADR (status on main) | Relevance | Effect on the design |
+|---|---|---|
+| ADR-030 Cluster Lifecycle Control-Plane Execution Model (Proposed) | Defines the **Contract Executor** role: non-authoritative, typed semantic operations, no generic command endpoint, negative RBAC conformance tests | ADR-036 adopts the role name and its conformance obligations for workload mutation |
+| ADR-034 `ok up` / authorized desired-state transitions (Proposed) | Claim-before-accept; outcomes `ACCEPTED` / `PRECONDITION_FAILED` / `ALREADY_ACCEPTED` / `INDETERMINATE`; recovery by inspecting durable state for the exact transition tuple | ADR-036 maps `REFUSED`→`PRECONDITION_FAILED` and `UNKNOWN`→`INDETERMINATE`; reconciliation follows §12; the transition-ID annotation makes the tuple inspectable on Kubernetes objects |
+| ADR-035 Hybrid intent and control-plane execution (Proposed, extends ADR-015) | Agents are untrusted authoring consumers (INV-035-1…8); WYSIWYS approval binding of the rendered review artifact; MCP surface must not be built by subtracting methods from a mutating API; **scoped standing approvals require a separate ADR** | ADR-036 binds `review_digest`, keeps agents off every authorizing or executing endpoint, and is that separate ADR for HOTL, limited to deterministic (non-agent) origination |
+
+ADR-015 is identical on main. ADR-021 on main only adds the Profile B conformance
+stub. Neither changes a verdict above.
+
+**Sharpened finding S4.** The lab's read-only `/diagnose` MCP endpoint is
+`Engine.call` with every tool except `inspect_deployment` filtered out
+(`server.go:37-45`). ADR-035 §5 names exactly this, deriving the agent surface by
+subtracting methods from a mutating API, as non-conforming. Severity raised to
+**High** for the product.
+
+**Numbering.** ADR-028 and ADR-029 are taken on main, so the new ADR is
+provisionally **ADR-Platform-036**. The number must be rechecked against the real
+remote before merge.
+
+**Decision D7 (new).** Rebase `feat/ok-236-productize-control-plane` onto current
+`main` before code work starts (Step 3), or only at PR time? Recommendation: rebase
+at the start of Step 3, after a fresh `git fetch`, so ADR-030/034/035 are in the tree
+and relative links from ADR-036 resolve.

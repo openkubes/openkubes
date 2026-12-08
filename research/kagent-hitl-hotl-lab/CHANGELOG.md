@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Productization (OK-236, 2026-12-08): back up the PoC on
+  `backup/ok-236-poc-snapshot-2026-12-08`; fix the safety-test sandbox (missing
+  `operations.sh`) and re-arm the no-op `primitive` executor mutation; add the
+  [ADR audit](ADR-AUDIT.md) and the [productization workflow](PRODUCTIZATION-WORKFLOW.md).
+- Correction: the console's repair-grant caps are 1 hour and 10 uses with a fixed
+  60-second interval. The older entry further down that states 600 seconds and
+  two uses describes an earlier version.
+
 - Select HOTL deployments in `kagent-lab`, review the observed workload and
   issue mandates for up to one hour and ten uses. Repair one unhealthy Pod
   while preserving its healthy peers, with independent verification. Show

@@ -50,8 +50,8 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 | # | Step | Deliverable | Status |
 |---|---|---|---|
 | 0 | Backup + baseline | backup branch, WIP snapshot commit, baseline gate run, 2 pre-existing test defects fixed | ✅ |
-| 1 | ADR and design-doc audit | `ADR-AUDIT.md` in this directory: every claim in ADR-015, ADR-021 (plus 001, 011, 017 where they touch this) and the lab's design docs checked against code, marked accurate / inaccurate / unverified, with proposed corrections | ⏸ |
-| 2 | New ADR + contracts (**Checkpoint 1**) | ADR for the unified control plane; specs for engine interfaces, policy-as-code schema (YAML + JSON Schema), DB ledger schema (SQL migrations), `UNKNOWN`/`UNVERIFIED` reconciliation state machine, OIDC identity model; ADR corrections applied; open decisions listed | ⬜ |
+| 1 | ADR and design-doc audit | `ADR-AUDIT.md` in this directory: every claim in ADR-015, ADR-021 (plus 001, 011, 017 where they touch this) and the lab's design docs checked against code, marked accurate / inaccurate / unverified, with proposed corrections | ✅ |
+| 2 | New ADR + contracts (**Checkpoint 1**) | ADR for the unified control plane; specs for engine interfaces, policy-as-code schema (YAML + JSON Schema), DB ledger schema (SQL migrations), `UNKNOWN`/`UNVERIFIED` reconciliation state machine, OIDC identity model; ADR corrections applied; open decisions listed | ⏸ |
 
 ### Phase 1: Unified engine, policy, store, `client-go`
 
@@ -127,3 +127,19 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
   written by the writer) and S9 (no per-human identity) rate high for the product.
 - Proposed ADR actions and decisions D1–D6 are listed for Step 2 / Checkpoint 1.
 - Live-cluster claims: NOT PROVEN in this step (no cluster access used).
+
+### Step 2: New ADR and contracts (Checkpoint 1)
+
+- Decisions D1–D6 accepted as recommended (recorded in
+  `research/ok-control-plane/README.md`). New open decision **D7**: when to rebase
+  onto `main` (see ADR-AUDIT.md §6).
+- New: `architecture/decisions/ADR-Platform-036-human-authorized-workload-mutation.md`
+  (Proposed, number provisional). Small draft amendments appended to ADR-015 and
+  ADR-021; their statuses are unchanged.
+- New contracts under `research/ok-control-plane/spec/`: engine, policy (JSON Schema +
+  semantics + two examples), ledger schema (SQLite) with store/audit/retention spec,
+  reconciliation state machine, identity model, normative OpenAPI.
+- Lab docs: dated current-code notes in AUTHORIZATION-DESIGN, AUTHORIZATION-RECORDS,
+  RISK-CLASSIFICATION, CHANGELOG; `research/README.md` index updated.
+- Audit addendum: ADR-030/034/035 exist on `main` but not on this branch; they were
+  read and applied. S4 raised to High.

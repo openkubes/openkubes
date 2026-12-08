@@ -16,6 +16,8 @@ inside it.
 |---|---|
 | [`requirements-inventory.md`](requirements-inventory.md) | requirements collection, pre-ADR |
 | [`kagent-standalone/`](kagent-standalone/README.md) | OK-129 standalone kagent operations PoC — lab manifests and the access-profile renderer |
+| [`kagent-hitl-hotl-lab/`](kagent-hitl-hotl-lab/README.md) | OK-236 human-in/on-the-loop authorization lab on kind — evidence and parity baseline |
+| [`ok-control-plane/`](ok-control-plane/README.md) | OK-236 productization of that lab (ADR-Platform-036 draft) — contracts first, code from Step 3 |
 
 ## Promoting something out of here
 

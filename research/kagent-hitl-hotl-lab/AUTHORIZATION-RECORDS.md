@@ -4,6 +4,14 @@ These are the current lab formats, distinct from the original illustrative
 proposal in AUTHORIZATION-DESIGN.md. Use the operator Make commands; do not edit
 ledger files. Fragments below use placeholders and are not issued authority.
 
+> **Current-code note (2026-12-08).** Repair mandates are no longer limited to
+> `repair-once`: `name_pattern` is `^<deployment>-[a-z0-9]+-[a-z0-9]+$`, and records
+> also carry `deployment_name`, `allow_restore` and `revoked_at`. Operations have a
+> `restore` variant and the statuses `REFUSED`, `NOT_SUBMITTED` and `DENIED`; HITL
+> proposals can end `EXPIRED_BEFORE_SUBMIT`. The "UNKNOWN blocks later mutation" rule
+> below applies to repair only: a HITL `UNKNOWN` blocks nothing (audit S2). See
+> [ADR-AUDIT.md](ADR-AUDIT.md) L-9, L-11.
+
 ## Critical-change approval
 
 The HITL ledger has schema `ok236.authorization/v1`, a cluster UID and maps of
