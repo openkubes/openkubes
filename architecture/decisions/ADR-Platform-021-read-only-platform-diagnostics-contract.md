@@ -91,6 +91,12 @@ Consumers receive the identical API contract everywhere; unavailable evidence is
 - `propose_remediation` — declared Phase 2 option, still non-executing (the contract remains read-only in effect; "Read-Only" in the title survives Phase 2).
 - `execute_approved_remediation` — **separate ADR required** (per ADR-015), with human approval, RBAC, audit trail, policy enforcement, rollback, blast-radius limits, and four-eyes principle for PROD. Deliberately NOT listed as a peer method in this contract.
 
+  *Amendment 2026-12-08 (draft, OK-236):* ADR-Platform-036 is that separate ADR.
+  Execution remains outside this contract. Remediation intents produced by an LLM
+  use the non-executing `propose_remediation` shape and are untrusted candidate input
+  to ADR-036; diagnostics consumed there must still report unavailable evidence
+  explicitly (contract test 5).
+
 ### Authorization model
 
 - Consumers hold no Kubernetes credentials. They call the contract endpoint only.

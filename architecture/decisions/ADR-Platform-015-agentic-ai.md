@@ -331,6 +331,26 @@ this section is treated as Accepted (see Review status above).
 
 Relates: OK-14, OK-92, OK-87, OK-89, OK-90, ADR-Platform-021.
 
+## Amendment (2026-12-08, draft): write access is governed by ADR-Platform-036
+
+**Review status:** Draft for human review (OK-236). Not accepted; changes no status.
+
+Decision 5 ("agents are read-only by default … any future write-capable agent
+requires its own ADR") and the Out-of-Scope entry for auto-remediation and
+agent-initiated mutations remain true **for agents**. ADR-Platform-036 is the
+separate ADR that the Revisit trigger "a use case requires write access" asks for:
+
+- Agents still hold no Kubernetes write identity and no authorizing API. They may
+  only *propose* typed changes and supply diagnoses (ADR-036 §1, §12).
+- Mutations of workloads are executed by an independent Contract Executor, and only
+  under human-issued authority: a one-time approval of the exact proposal, or a
+  revocable standing mandate for a HOTL-eligible action (ADR-036 §2, §3).
+- Bounded automatic repair under a standing mandate ("HOTL") is therefore no longer
+  categorically out of scope. It is governed by ADR-036, never originated by an
+  agent, and limited to the actions that ADR lists.
+- AR-1 is re-assessed in ADR-036 for the proposal path. The read-only containment
+  argument here continues to hold for the agent itself.
+
 ## References
 
 - OK-14 — PoC: OpenClaw + Open WebUI Tandem Architecture (incl. kagent evaluation questions)
