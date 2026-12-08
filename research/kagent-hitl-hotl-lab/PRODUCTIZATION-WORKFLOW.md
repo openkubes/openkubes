@@ -51,13 +51,13 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 |---|---|---|---|
 | 0 | Backup + baseline | backup branch, WIP snapshot commit, baseline gate run, 2 pre-existing test defects fixed | ✅ |
 | 1 | ADR and design-doc audit | `ADR-AUDIT.md` in this directory: every claim in ADR-015, ADR-021 (plus 001, 011, 017 where they touch this) and the lab's design docs checked against code, marked accurate / inaccurate / unverified, with proposed corrections | ✅ |
-| 2 | New ADR + contracts (**Checkpoint 1**) | ADR for the unified control plane; specs for engine interfaces, policy-as-code schema (YAML + JSON Schema), DB ledger schema (SQL migrations), `UNKNOWN`/`UNVERIFIED` reconciliation state machine, OIDC identity model; ADR corrections applied; open decisions listed | ⏸ |
+| 2 | New ADR + contracts (**Checkpoint 1**) | ADR for the unified control plane; specs for engine interfaces, policy-as-code schema (YAML + JSON Schema), DB ledger schema (SQL migrations), `UNKNOWN`/`UNVERIFIED` reconciliation state machine, OIDC identity model; ADR corrections applied; open decisions listed | ✅ |
 
 ### Phase 1: Unified engine, policy, store, `client-go`
 
 | # | Step | Deliverable | Status |
 |---|---|---|---|
-| 3 | Module scaffold + dependency strategy | new Go module at the target path approved at Checkpoint 1; pinned `go.sum`; offline-reproducible builds; aggregate `make verify` target; no behavior | ⬜ |
+| 3 | Module scaffold + dependency strategy | new Go module at the target path approved at Checkpoint 1; pinned `go.sum`; offline-reproducible builds; aggregate `make verify` target; no behavior | ✅ |
 | 4 | Policy-as-Code registry | typed policy loader + validator + JSON Schema; the lab's hard-coded namespace, fixtures and replica cap expressed as a policy file; parity tests | ⬜ |
 | 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ⬜ |
 | 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ⬜ |
@@ -143,3 +143,20 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
   RISK-CLASSIFICATION, CHANGELOG; `research/README.md` index updated.
 - Audit addendum: ADR-030/034/035 exist on `main` but not on this branch; they were
   read and applied. S4 raised to High.
+
+### Step 3: Module scaffold and dependency strategy
+
+- **D7 decided (2026-12-08): no rebase.** This feature branch stays on its current
+  base; ADR-030/034/035 are referenced, not merged in. Revisit at PR time.
+- New Go module `openkubes.org/research/ok-control-plane` (Go 1.27): a scaffold
+  binary that refuses to start, `internal/strictyaml` (ok-jcs-v1 YAML input rules)
+  and `spec/schema_test.go`, which validates both example policies against the
+  JSON Schema and checks that 11 broken variants are rejected at the expected field.
+- Dependencies (D3): `make deps` is the only networked target; pinned in `go.sum`:
+  `github.com/santhosh-tekuri/jsonschema/v6 v6.0.3`, `go.yaml.in/yaml/v3 v3.0.6`.
+  `make verify` (gofmt, vet, test, build, store checks, yamllint) runs offline.
+- Found and fixed while doing it: `gofmt .` descended into the module cache under
+  `.runtime/` and rewrote vendored test files; `go mod verify` caught it. Formatting
+  is now scoped to `cmd internal spec` and the cache was re-downloaded.
+- Deferred: removing the stray lab-root `kyverno.yaml` (L-21), to keep the lab
+  untouched before the demo.

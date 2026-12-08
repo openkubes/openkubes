@@ -32,3 +32,11 @@ and as the parity baseline until Step 19 of
 | D4 | SQLite via `modernc.org/sqlite` (pure Go). |
 | D5 | Dex in the kind lab as OIDC provider; Keycloak remains the platform profile. |
 | D6 | `propose_git_pr` against GitHub behind a provider interface; Gitea in kind for offline and e2e tests. |
+| D7 | No rebase onto `main` for now: the branch stays a PoC branch; revisit at PR time. |
+
+## Build
+
+```sh
+make deps     # once, needs network: resolves modules into .runtime/ and go.sum
+make verify   # offline gate: gofmt, vet, tests, build, ledger checks, yamllint
+```
