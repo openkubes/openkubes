@@ -1,14 +1,15 @@
 #!/bin/sh
-# Mutation test for the policy registry and ok-jcs-v1 (productization Step 4).
-# Each mutant breaks exactly one guard. It must still compile (go vet passes),
-# and `go test ./internal/...` must then fail. Runs inside the pinned builder
+# Mutation test for the policy registry and ok-jcs-v1 (Step 4) and the ledger
+# store (Step 5). Each mutant breaks exactly one guard. It must still compile
+# (go vet passes), and the tests of the package it names (default
+# ./internal/...) must then fail. Runs inside the pinned builder
 # with --network none (make mutation); never on the host.
 set -eu
 pass=0
 failed=0
 
-mutant() { # name file old new
-  name=$1 file=$2 old=$3 new=$4
+mutant() { # name file old new [package]
+  name=$1 file=$2 old=$3 new=$4 pkg=${5:-./internal/...}
   rm -rf /tmp/m && mkdir /tmp/m
   tar -C /src --exclude=./.runtime -cf - . | tar -C /tmp/m -xf -
   count=$(OLD="$old" awk 'BEGIN{o=ENVIRON["OLD"]} {s=$0; while ((i=index(s,o))>0) {n++; s=substr(s,i+length(o))}} END{print n+0}' "/tmp/m/$file")
@@ -19,10 +20,10 @@ mutant() { # name file old new
   if diff -q "/src/$file" "/tmp/m/$file" >/dev/null; then
     echo "BROKEN MUTATION $name: no change"; failed=$((failed+1)); return
   fi
-  if ! (cd /tmp/m && go vet ./internal/... >/tmp/vet.log 2>&1); then
+  if ! (cd /tmp/m && go vet "$pkg" >/tmp/vet.log 2>&1); then
     echo "BROKEN MUTATION $name: mutant does not compile"; sed -n 1,5p /tmp/vet.log; failed=$((failed+1)); return
   fi
-  if (cd /tmp/m && go test -count=1 ./internal/... >/tmp/test.log 2>&1); then
+  if (cd /tmp/m && go test -count=1 "$pkg" >/tmp/test.log 2>&1); then
     echo "SURVIVED $name"; failed=$((failed+1))
   else
     echo "killed   $name"; pass=$((pass+1))
@@ -65,6 +66,46 @@ mutant "JCS duplicate keys" $J 'if _, dup := o.values[key]; dup {' 'if _, dup :=
 mutant "JCS integer range" $J 'if err != nil || n > maxSafeInteger || n < -maxSafeInteger {' 'if err != nil {'
 mutant "JCS control characters raw" $J 'if r < 0x20 {' 'if r < 0 {'
 mutant "JCS invalid UTF-8" $J 'if !utf8.Valid(data) {' 'if !utf8.Valid(data) && false {'
+
+S=internal/store
+st() { mutant "$1" "$S/$2" "$3" "$4" ./internal/store/; }
+st "per-connection settings dropped" sqlite.go 'q.Add("_pragma", "foreign_keys(1)")' 'q.Add("_pragma", "foreign_keys(0)")'
+st "deferred write transactions" sqlite.go 'q.Set("_txlock", "immediate")' 'q.Set("_txlock", "deferred")'
+st "migration checksum ignored" sqlite.go 'if v != schemaVersion || c != checksum {' 'if false {'
+st "expired lease renewed" sqlite.go 'WHERE profile = ? AND holder = ? AND expires_at > ?' 'WHERE profile = ? AND holder = ? AND expires_at <> ?'
+st "claim without the lease" claim.go 'if errors.Is(err, sql.ErrNoRows) || (err == nil && (holder != req.Holder || leaseExp <= nowTS)) {' 'if errors.Is(err, sql.ErrNoRows) {'
+st "claim under a changed policy" claim.go 'case p.policy != policy:' 'case false:'
+st "claim of an expired proposal" claim.go 'case p.expires <= nowTS:' 'case false:'
+st "authorization of another proposal" claim.go 'case a.ProposalID != req.ProposalID || a.ProposalDigest != p.digest || a.ReviewDigest != p.review:' 'case false:'
+st "revoked authorization in preflight" claim.go 'case a.Status != "ISSUED":' 'case false:'
+st "expired authorization" claim.go 'case a.ExpiresAt <= nowTS:' 'case false:'
+st "mandate for another target" claim.go 'case m.Target != f.target || m.Action != p.action || m.RuleName != p.rule || m.ClusterUID != p.cluster:' 'case false:'
+st "expired mandate" claim.go 'case m.ExpiresAt <= nowTS:' 'case false:'
+st "mandate interval" claim.go 'now.Before(next) {' 'now.Before(next) && false {'
+st "mandate uses not counted" claim.go 'SET uses = uses + 1,' 'SET uses = uses + 0,'
+st "blocked target in preflight" claim.go 'AND target_name = ? AND cleared_at IS NULL' 'AND target_name = ? AND cleared_at IS NULL AND 0'
+st "UNKNOWN clears the block" claim.go 'if r.Status == StatusNotSubmitted || r.Status == StatusRefused {' 'if r.Status != StatusAppliedUnverified {'
+st "UNKNOWN keeps the mandate" claim.go 'if r.Status == StatusUnknown {' 'if false {'
+st "crash keeps the mandate" claim.go 's.suspendMandate(ctx, tx, mandateID, id,' 's.suspendMandate(ctx, tx, sql.NullString{}, id,'
+st "decision digest unchecked" authority.go 'if d.SubjectDigest != digest || (d.SubjectType == "proposal" && d.ReviewDigest != review) {' 'if (d.SubjectDigest != digest || (d.SubjectType == "proposal" && d.ReviewDigest != review)) && false {'
+st "services decide" authority.go 'if d.Actor.AuthMethod != "oidc" && d.Actor.AuthMethod != "dev" {' 'if false {'
+st "too few approvals" authority.go 'if approve < required {' 'if approve < 0 {'
+st "proposal digest trusted" authority.go 'if d != p.Digest || rd != p.ReviewDigest {' 'if (d != p.Digest || rd != p.ReviewDigest) && false {'
+st "mandate digest trusted" authority.go 'if d != m.Digest {' 'if d != m.Digest && false {'
+st "attestation before the claim" verify.go 'case a.ObservedAt <= op.ClaimedAt:' 'case false:'
+st "any attestation verifies" verify.go 'if opOf != operationID || purpose != "verification" || verdict != "SATISFIED" {' 'if false {'
+st "verify from any status" verify.go "SET status = 'VERIFIED' WHERE id = ? AND status = 'APPLIED_UNVERIFIED'" "SET status = 'VERIFIED' WHERE id = ?"
+st "reconcile a finished operation" verify.go 'if op.Status != StatusUnknown && op.Status != StatusUnverified {' 'if false {'
+st "stale reconciliation evidence" verify.go 'if s.now().Sub(observed) > r.MaxAttestationAge {' 'if s.now().Sub(observed) > r.MaxAttestationAge && false {'
+st "reconciliation approvals ignored" verify.go 'approvals(ctx, tx, "reconciliation", id, binding, approvalsRequired)' 'approvals(ctx, tx, "reconciliation", id, binding, 0)'
+st "chain hash unchecked" events.go 'if h != e.hash {' 'if h != e.hash && false {'
+st "chain link unchecked" events.go 'if e.prevHash != prev {' 'if false {'
+st "truncated tail undetected" events.go 'if highWater != maxSeq || count != maxSeq {' 'if count != maxSeq {'
+st "window not anchored" events.go 'if from > 1 {' 'if false {'
+st "export signature unchecked" events.go 'if !ed25519.Verify(pub, signed[:], sig) {' 'if !ed25519.Verify(pub, signed[:], sig) && false {'
+st "export chain unchecked" events.go 'if h != stored {' 'if h != stored && false {'
+st "archive ignores open blocks" archive.go 'AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.operation_id = o.id AND b.cleared_at IS NULL)))' 'AND 1))'
+st "archive flag left set" archive.go 'UPDATE maintenance SET archive_in_progress = 0' 'UPDATE maintenance SET archive_in_progress = 1'
 
 echo "mutation: $pass killed, $failed failed"
 [ "$failed" = 0 ]

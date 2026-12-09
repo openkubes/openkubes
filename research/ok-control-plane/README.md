@@ -18,7 +18,7 @@ and as the parity baseline until Step 19 of
 | Engine: roles, canonicalization, digests, plugin interface, execution sequence, error classification | [spec/engine.md](spec/engine.md) | `ok-jcs-v1`: [internal/jcs](internal/jcs/) tests (RFC 8785 vectors); the rest from Step 6 |
 | Normative HTTP API | [spec/api.openapi.yaml](spec/api.openapi.yaml) | YAML parse; OpenAPI lint from Step 3 |
 | Capability policy | [spec/policy.schema.json](spec/policy.schema.json), [spec/policy.md](spec/policy.md), [examples](spec/examples/) | [internal/policy](internal/policy/): loader rules P1–P12, evaluation, lab parity |
-| Ledger schema | [spec/store/0001_init.sqlite.sql](spec/store/0001_init.sqlite.sql), [spec/store.md](spec/store.md) | [smoke-test.sh](spec/store/smoke-test.sh), [mutation-test.sh](spec/store/mutation-test.sh) |
+| Ledger schema and store | [spec/store/0001_init.sqlite.sql](spec/store/0001_init.sqlite.sql), [spec/store.md](spec/store.md) | [internal/store](internal/store/): state machine, TOCTOU-safe claim, concurrency across handles, SIGKILL crash tests, chain tamper tests, signed export and archival; schema guards: [smoke-test.sh](spec/store/smoke-test.sh), [mutation-test.sh](spec/store/mutation-test.sh) |
 | `UNKNOWN`/`UNVERIFIED` reconciliation | [spec/reconciliation.md](spec/reconciliation.md) | store triggers now; Go tests from Step 8 |
 | Identity, roles, transport | [spec/identity.md](spec/identity.md) | Step 16–17 |
 
@@ -39,7 +39,7 @@ and as the parity baseline until Step 19 of
 ```sh
 make deps     # once, needs network: resolves modules into .runtime/ and go.sum
 make verify   # offline gate: gofmt, vet, tests, build, mutation, ledger checks, yamllint
-make mutation # 33 mutants of the policy and JCS guards; each must fail the tests
+make mutation # 71 mutants of the policy, JCS and store guards; each must fail the tests
 
 # Validate a policy (from the pinned builder; product binaries never need make):
 go run ./cmd/ok-control-plane policy check --control-plane-namespaces kagent-execution,kagent spec/examples/kagent-lab.policy.yaml
@@ -59,3 +59,15 @@ included; the policy does the same (open decision D8 in
 [spec/policy.md](spec/policy.md#open-decisions)). Lab-side, scale, ingress and
 eviction refusals are executed; image and restore refusals are cited from
 `rollout.go`.
+
+### Store (Step 5)
+
+[`internal/store`](internal/store/) implements the ledger on SQLite
+(`modernc.org/sqlite` v1.64.0, pure Go, no cgo). Every state change is one
+`BEGIN IMMEDIATE` transaction that re-reads what it depends on; `Claim` repeats
+every check of `Preflight` inside the transaction that consumes the authority.
+Every connection gets `foreign_keys`, `WAL`, `synchronous=FULL` and
+`busy_timeout` through the DSN. There is no capacity cap: a ledger with more than
+10 000 events and 300 operations keeps working and reopens (the lab disabled
+itself at 256/4096, audit S8). Retention archives finished records into a signed
+export before deleting them. The engine does not use the store yet (Step 6).

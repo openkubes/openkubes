@@ -61,7 +61,7 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 |---|---|---|---|
 | 3 | Module scaffold + dependency strategy | new Go module at the target path approved at Checkpoint 1; pinned `go.sum`; offline-reproducible builds; aggregate `make verify` target; no behavior | ✅ |
 | 4 | Policy-as-Code registry | typed policy loader + validator + JSON Schema; the lab's hard-coded namespace, fixtures and replica cap expressed as a policy file; parity tests | ✅ |
-| 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ⬜ |
+| 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ✅ |
 | 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ⬜ |
 | 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ⬜ |
 | 8 | Reconciliation API | engine + API for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual diff, authenticated acknowledgement; mutation tests | ⬜ |
@@ -190,3 +190,51 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
   evaluation, GitOps, mandates, images, JCS); all 34 are killed. The first run
   found a real gap: P6's own check had no test that reached it behind the
   schema; a direct test was added.
+
+### Step 5: Transactional store
+
+- Found at the start (2026-12-09): uncommitted work by another agent (opencode)
+  in `research/ok-control-plane`: a store draft plus an engine draft (Step 6).
+  Both are preserved verbatim on branch `wip/ok-236-opencode-draft`; the engine
+  draft was taken out of the worktree for Step 6. Review of the store draft found
+  fail-open defects, so the store was rewritten; the draft's `spec.StoreSchema`
+  embed and `modernc.org/sqlite` pin were kept. Defects found:
+  - `MarkVerified` and `CompleteReconciliation` cleared the block even when the
+    operation was not in the expected state (an `UNKNOWN` target could be
+    unblocked by a verification attestation);
+  - `ClaimOperation` consumed any ISSUED authorization without checking that it
+    belonged to the proposal, and checked no expiry, policy, mandate status,
+    interval or target binding;
+  - `PRAGMA foreign_keys`/`busy_timeout` reached only one pooled connection, and
+    transactions were deferred, not `BEGIN IMMEDIATE`;
+  - the windowed startup check required the first event of the window to start
+    at the zero hash, so the store would have refused to open past 10 000 events
+    (a new brick);
+  - archival deleted rows without exporting them, and deleting a mandate deleted
+    its `UNKNOWN` operations;
+  - the export signing key was random per process (signatures unverifiable after
+    a restart).
+- `internal/store`: `Store` interface and SQLite implementation. Every change is
+  one `BEGIN IMMEDIATE` transaction; `Claim` repeats all `Preflight` checks
+  (lease, cluster, active policy, proposal state and expiry, authorization
+  binding or mandate state/expiry/uses/interval/target, open block) in the
+  transaction that consumes the authority. Guarded updates must change exactly
+  one row. Digests of proposals, reviews and mandates are recomputed on insert.
+  Decisions must bind current digests; agents cannot decide.
+- Events: hash-chained with `seq` in the hash, anchored windowed startup check,
+  tail truncation detected via `sqlite_sequence`; signed JSONL audit export with
+  an offline verifier (`VerifyAuditExport`); signed archive export before any
+  deletion (`VerifyArchiveExport`).
+- Tests (`go test ./internal/store`, 38 tests): state machine and every claim
+  refusal (each leaves the ledger unchanged); 16 concurrent claims on one
+  authorization and 8 on one target across 4 store handles (exactly one wins);
+  40 revoke-vs-claim races (never both); real `SIGKILL` of a child process inside
+  and after the claim transaction; five tamper variants plus a rehashed event and
+  a re-signed export; >10 000 events and 300 operations without a cap.
+- Mutation: `make mutation` now has 71 mutants (34 policy/JCS + 37 store); all
+  killed. The first run showed 7 mutants that did not compile and one guard
+  (archive eligibility) that only a second guard backed up; a test for that case
+  was added.
+- Not yet: the engine and the binary do not use the store (Step 6); PostgreSQL
+  remains Step 18; the race detector needs cgo and is not available in the
+  offline builder (NOT PROVEN under `-race`).
