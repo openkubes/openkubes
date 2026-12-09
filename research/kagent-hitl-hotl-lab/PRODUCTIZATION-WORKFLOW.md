@@ -63,7 +63,7 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 | 4 | Policy-as-Code registry | typed policy loader + validator + JSON Schema; the lab's hard-coded namespace, fixtures and replica cap expressed as a policy file; parity tests | ✅ |
 | 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ✅ |
 | 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ✅ |
-| 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ⬜ |
+| 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ✅ |
 | 8 | Reconciliation API | engine + API for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual diff, authenticated acknowledgement; mutation tests | ⬜ |
 | 9 | Executor cut-over **[live]** | lab executor binaries run on the new engine with wire-compatible `/mcp`; offline parity suite; live lab HITL + HOTL re-verified | ⬜ |
 
@@ -298,3 +298,50 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
   `Witness` implementations, including the `NotSentError` contract); no
   reconciliation classification (`Suggest`, Step 8); the lab executors and the
   binary do not run the engine (Step 9). Nothing was run against a cluster.
+
+### Step 7: `client-go` adapter
+
+- Lab fix first (2026-12-09, commit `5342500`): `make local-resume` stopped at
+  `local-verify` because the Kyverno policy `lab-workload-boundary` was removed
+  deliberately, so the console never started. New `.env` key
+  `ADMISSION_POLICY=required|absent` (default `required`): with `absent`, a
+  missing policy is reported as NOT PROVEN instead of failing; a present policy
+  is still checked strictly; without the opt-in a missing policy still fails.
+  Three new mutants in `make test-local-workflow-mutation`.
+- Dependencies (D3): `k8s.io/client-go`, `k8s.io/api`, `k8s.io/apimachinery`
+  v0.37.4 and `sigs.k8s.io/controller-runtime` v0.25.3 (only for `envtest`).
+  `make deps` also downloads the envtest binaries v1.34.1 (the lab's kind
+  version) and checks the sha512 published by controller-tools; `make envtest`
+  runs offline and is part of `make verify`.
+- `internal/kube`: `Reader` (seven fixed kinds, quorum reads, answer checked
+  against the question), `Writer` (two guarded request shapes, no retries, no
+  redirects, §6 classification at the transport: only a failed dial is
+  `NOT_SUBMITTED`), `Witness` (own identity from SelfSubjectReview, cluster UID
+  from `kube-system`, never signs a failed read), `CheckSeparation` (three
+  distinct users, forbidden permissions by access review in scope and
+  cluster-wide, fails closed).
+- Tests: 20 unit tests (httptest API server for the writer: every status code,
+  Retry-After 429/500/503 sent once, 307/308 not followed, dial failure,
+  reset after send, timeout, truncated 2xx, 16 local refusals; fake dynamic
+  client and a crafted HTTP answer for reader and witness; fake clientset for
+  the separation check) and 9 `envtest` tests against kube-apiserver v1.34.1
+  with RBAC and three certificate users: live separation (including a witness
+  that gains a write role), read identities refused (403), server-side JSON
+  Patch and Eviction preconditions (422, 409, 429), and the engine end to end:
+  HITL scale executed once and verified by the real witness, replay refused,
+  revalidation refusing a changed and a recreated Deployment without consuming
+  the authorization, the API server refusing a change inside the race window
+  (`REFUSED`, block cleared), a misconfigured write identity (`REFUSED`), HOTL
+  eviction under a mandate with verification after the replacement Pod, and a
+  disruption budget refusing an eviction (429, mandate use counted, still
+  `ACTIVE`). Coverage of `internal/kube`: 95.2 %.
+- Found with envtest: for a Pod that is not Ready under a healthy budget,
+  kube-apiserver replaces the Eviction's `resourceVersion` precondition with
+  the version it read itself. The UID, not-Ready and budget checks still hold;
+  the pinned `resourceVersion` does not. Documented in `spec/engine.md` §10 and
+  recorded by a test that fails if the behaviour changes.
+- Mutation: 158 mutants (126 before + 32 kube); all killed. The envtest suite
+  is not mutated (each mutant would start an API server).
+- Not yet: the binary and the lab executors still do not use the adapter
+  (Step 9); real ServiceAccount tokens, the lab's RBAC and the kind cluster are
+  not exercised (envtest uses certificate users); no reconciliation (Step 8).

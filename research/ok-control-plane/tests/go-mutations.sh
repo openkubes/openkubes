@@ -1,6 +1,7 @@
 #!/bin/sh
 # Mutation test for the policy registry and ok-jcs-v1 (Step 4), the ledger
-# store (Step 5) and the authorization engine (Step 6). Each mutant breaks exactly one guard. It must still compile
+# store (Step 5), the authorization engine (Step 6) and the client-go adapter
+# (Step 7, unit tests only). Each mutant breaks exactly one guard. It must still compile
 # (go vet passes), and the tests of the package it names (default
 # ./internal/...) must then fail. Runs inside the pinned builder
 # with --network none (make mutation); never on the host.
@@ -165,6 +166,41 @@ en "scale verify without annotation" patch_plugins.go 'return ok && n == want.Re
 en "restore when rollout healthy" hotl_plugins.go 'if !r.blocked {' 'if false {'
 en "evict exit-code signal" hotl_plugins.go 'ok && slices.Contains(q.FixtureExitCodes, code)' 'ok && slices.Contains(q.FixtureExitCodes, code+1000)'
 en "unauthenticated proposer" engine.go 'if req.Proposer.ISS == "" || req.Proposer.SUB == "" || !slices.Contains([]string{"oidc", "dev", "service"}, req.Proposer.AuthMethod) {' 'if slices.Contains([]string{}, req.Proposer.AuthMethod) {'
+
+K=internal/kube
+kb() { mutant "$1" "$K/$2" "$3" "$4" ./internal/kube/; }
+kb "write retried on Retry-After" writer.go 'res := req.AbsPath(path...).Body(body).MaxRetries(0).Do(ctx)' 'res := req.AbsPath(path...).Body(body).MaxRetries(1).Do(ctx)'
+kb "redirect followed" writer.go 'error { return http.ErrUseLastResponse }' 'error { return nil }'
+kb "any transport error NOT_SUBMITTED" writer.go 'if errors.As(err, &d) {' 'if errors.As(err, &d) || err != nil {'
+kb "dial failure UNKNOWN" writer.go 'return nil, &dialError{err: err}' 'return nil, err'
+kb "3xx as success" writer.go 'case code >= 200 && code < 300:' 'case code >= 200 && code < 400:'
+kb "patch without preconditions" writer.go 'if !guarded(call.Patch) {' 'if false {'
+kb "uid test alone suffices" writer.go 'return uid && version' 'return uid || version'
+kb "empty test value accepted" writer.go 'if op.Op != "test" || !ok || v == "" {' 'if op.Op != "test" || !ok || len(v) < 0 {'
+kb "eviction without preconditions" writer.go 'if call.UID == "" || call.Version == "" {' 'if false {'
+kb "write name unchecked" writer.go 'if errs := validation.IsDNS1123Subdomain(call.Name); len(errs) > 0 {' 'if false {'
+kb "write namespace unchecked" writer.go 'if errs := validation.IsDNS1123Label(call.Namespace); len(errs) > 0 {' 'if false {'
+kb "Pod patchable" writer.go '"Ingress":    {"/apis/networking.k8s.io/v1", "ingresses"},' '"Ingress": {"/apis/networking.k8s.io/v1", "ingresses"}, "Pod": {"/api/v1", "pods"},'
+kb "Secrets readable" reader.go '"Ingress":                 {Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"},' '"Ingress": {Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}, "Secret": {Version: "v1", Resource: "secrets"},'
+kb "read namespace unchecked" reader.go 'if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {' 'if false {'
+kb "list answer trusted" reader.go 'if u.GetNamespace() != namespace || !sel.Matches(labels.Set(u.GetLabels())) {' 'if false {'
+kb "get answer trusted" reader.go 'if u.GetNamespace() != namespace || u.GetName() != name {' 'if false {'
+kb "missing object is an error" reader.go 'return nil, engine.ErrNotFound' 'return nil, err'
+kb "selector unvalidated" reader.go 'sel, err := labels.ValidatedSelectorFromSet(selector)' 'sel, err := labels.SelectorFromSet(selector), error(nil)'
+kb "witness for another cluster" witness.go 'if req.ClusterUID != w.clusterUID {' 'if false {'
+kb "failed target read signed" witness.go 'case !errors.Is(err, engine.ErrNotFound):' 'case false:'
+kb "failed object read signed" witness.go 'if err != nil && !errors.Is(err, engine.ErrNotFound) {' 'if false {'
+kb "failed list signed" witness.go 'ref.Selector); err != nil {' 'ref.Selector); err != nil && false {'
+kb "witness key unchecked" witness.go 'if len(wc.Key) != ed25519.PrivateKeySize || wc.KeyID == "" {' 'if wc.KeyID == "" {'
+kb "writer may be witness" identity.go 'if n.Reader == n.Writer || n.Writer == n.Witness || n.Reader == n.Witness {' 'if n.Reader == n.Writer || n.Reader == n.Witness {'
+kb "unanswered review ignored" identity.go '					errs = append(errs, err)' '					_ = err'
+kb "writer permissions unchecked" identity.go 'check("writer", n.Writer, ids.Writer, forbiddenForAll)' '// mutated'
+kb "witness may write" identity.go 'check("witness", n.Witness, ids.Witness, append(append([]Permission{}, forbiddenForAll...), writes...))' 'check("witness", n.Witness, ids.Witness, forbiddenForAll)'
+kb "cluster-wide grants unchecked" identity.go 'for _, ns := range append([]string{""}, scope...) {' 'for _, ns := range scope {'
+kb "anonymous identity" identity.go 'if r.Status.UserInfo.Username == "" {' 'if false {'
+kb "empty scope" identity.go 'if len(scope) == 0 {' 'if false {'
+kb "secret reads permitted" identity.go '{"get", "", "secrets", ""}, {"list", "", "secrets", ""},' '{"list", "", "secrets", ""},'
+kb "cluster without UID" identity.go 'if ns.UID == "" {' 'if false {'
 
 echo "mutation: $pass killed, $failed failed"
 [ "$failed" = 0 ]

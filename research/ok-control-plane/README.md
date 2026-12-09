@@ -15,7 +15,7 @@ and as the parity baseline until Step 19 of
 
 | Contract | File | Checked by |
 |---|---|---|
-| Engine: roles, canonicalization, digests, plugin interface, execution sequence, error classification | [spec/engine.md](spec/engine.md) | `ok-jcs-v1`: [internal/jcs](internal/jcs/) tests (RFC 8785 vectors); [internal/engine](internal/engine/): §5 sequence, §6 classification, §7 detector loop, five plugins, signed witness checks (in-memory cluster; `client-go` from Step 7) |
+| Engine: roles, canonicalization, digests, plugin interface, execution sequence, error classification | [spec/engine.md](spec/engine.md) | `ok-jcs-v1`: [internal/jcs](internal/jcs/) tests (RFC 8785 vectors); [internal/engine](internal/engine/): §5 sequence, §6 classification, §7 detector loop, five plugins, signed witness checks (in-memory cluster); [internal/kube](internal/kube/): `client-go` reader, writer and witness, identity separation; `envtest` (real kube-apiserver v1.34, RBAC) end to end through the engine |
 | Normative HTTP API | [spec/api.openapi.yaml](spec/api.openapi.yaml) | YAML parse; OpenAPI lint from Step 3 |
 | Capability policy | [spec/policy.schema.json](spec/policy.schema.json), [spec/policy.md](spec/policy.md), [examples](spec/examples/) | [internal/policy](internal/policy/): loader rules P1–P12, evaluation, lab parity |
 | Ledger schema and store | [spec/store/0001_init.sqlite.sql](spec/store/0001_init.sqlite.sql), [spec/store.md](spec/store.md) | [internal/store](internal/store/): state machine, TOCTOU-safe claim, concurrency across handles, SIGKILL crash tests, chain tamper tests, signed export and archival; schema guards: [smoke-test.sh](spec/store/smoke-test.sh), [mutation-test.sh](spec/store/mutation-test.sh) |
@@ -37,9 +37,10 @@ and as the parity baseline until Step 19 of
 ## Build
 
 ```sh
-make deps     # once, needs network: resolves modules into .runtime/ and go.sum
-make verify   # offline gate: gofmt, vet, tests, build, mutation, ledger checks, yamllint
-make mutation # 126 mutants of the policy, JCS, store and engine guards; each must fail the tests
+make deps     # once, needs network: modules into .runtime/ and go.sum, plus the sha512-pinned envtest binaries
+make verify   # offline gate: gofmt, vet, tests, envtest, build, mutation, ledger checks, yamllint
+make envtest  # internal/kube against a real kube-apiserver and etcd (envtest v1.34.1), offline
+make mutation # 158 mutants of the policy, JCS, store, engine and kube guards; each must fail the tests
 
 # Validate a policy (from the pinned builder; product binaries never need make):
 go run ./cmd/ok-control-plane policy check --control-plane-namespaces kagent-execution,kagent spec/examples/kagent-lab.policy.yaml
@@ -87,5 +88,49 @@ annotation. Plugins: `scale_deployment`, `set_deployment_image`,
 `set_ingress_backend` (HITL only), `restore_rollout`, `evict_unhealthy_pod`
 (HOTL-capable); `propose_git_pr` is refused until Step 15. The engine talks to
 Kubernetes only through the `LiveReader`, `Writer` and `Witness` interfaces;
-Step 7 provides them with `client-go`. The binary does not run the engine yet
+`internal/kube` implements them (Step 7). The binary does not run the engine yet
 (Step 9).
+
+### Kubernetes adapter (Step 7)
+
+[`internal/kube`](internal/kube/) implements the engine's interfaces with
+`client-go` v0.37.4, one identity each:
+
+- **Reader** (read identity): a fixed set of seven kinds the plugins need; no
+  Secrets or ConfigMaps. Every read is a quorum read (empty `resourceVersion`),
+  never a cache. It refuses an invalid namespace, name or selector and an answer
+  outside the namespace or selector it asked for.
+- **Writer** (write identity): only the two request shapes the engine produces, a
+  JSON Patch that tests `metadata.uid` and `metadata.resourceVersion` (Deployment,
+  Ingress) and an Eviction with UID and `resourceVersion` preconditions. Anything
+  else is refused before sending (`NOT_SUBMITTED`). client-go's Retry-After
+  retries are off (`MaxRetries(0)`) and redirects are not followed, so a request
+  reaches the API server at most once. An HTTP status is reported as such; only
+  a failed TCP dial counts as "not sent"; every other transport failure is left
+  to the engine as `UNKNOWN`.
+- **Witness** (witness identity): reads the requested objects and signs them
+  (`ok.attestation/v1`). It names itself with the user the API server
+  authenticates (SelfSubjectReview) and the cluster by the `kube-system`
+  namespace UID; it refuses to observe for another cluster and never signs a
+  failed read as "absent".
+- **`CheckSeparation`**: at start, the three identities must be different users;
+  none may hold wildcard, Secret, Pod create/exec, delete, impersonation, RBAC
+  escalation or token-minting permissions; the reader and witness may hold no
+  write. Checked by access reviews in every namespace in scope and cluster-wide;
+  an unanswerable review fails the check.
+
+`make envtest` runs a real kube-apiserver and etcd (v1.34.1, the lab's kind
+version) with RBAC and three certificate users, and drives the engine through
+HITL scale and HOTL eviction against it: execution and witness verification,
+revalidation refusing a changed or recreated object, the API server refusing a
+change inside the race window (422), a PodDisruptionBudget refusing an eviction
+(429), and a read identity refused (403).
+
+**Server behaviour found with envtest.** For a Pod that is *not Ready* under a
+healthy disruption budget, kube-apiserver replaces the Eviction's
+`resourceVersion` precondition with the version it read itself
+(`pkg/registry/core/pod/storage/eviction.go`). The UID precondition, the
+not-Ready check and the budget check still hold; the `resourceVersion` pin does
+not. A Ready Pod's stale `resourceVersion` is refused (409). The test
+`TestEnvServerEnforcesPreconditions` records this behaviour and fails if it
+changes.

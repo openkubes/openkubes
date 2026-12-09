@@ -238,6 +238,31 @@ keeps or tightens the contract.
   `min_interval_seconds` per process; the store independently refuses a
   submission inside the interval (`MANDATE_INTERVAL`), so a restart cannot
   shorten it.
+- **Eviction precondition (found in Step 7).** kube-apiserver replaces the
+  `resourceVersion` precondition of an Eviction for a Pod that is not Ready under
+  a healthy budget with the version it read itself. For that case the server
+  enforces the Pod UID, that the Pod is not Ready and that the budget is healthy,
+  not the pinned `resourceVersion`. A Ready Pod's `resourceVersion` is enforced.
 - **Proposers** must be authenticated principals (`oidc`, `dev` or `service`);
   `origin` is `human` or `agent` through `Propose`, `detector` only from the
   loop.
+
+## 11. Implementation notes (Step 7)
+
+`internal/kube` implements `LiveReader`, `Writer` and `Witness` with `client-go`.
+
+- **One HTTP request per submission.** `MaxRetries(0)` disables client-go's
+  Retry-After retries (default 10) and redirects are not followed. Go's transport
+  retries a non-idempotent request only when nothing was written.
+- **§6 at the transport.** An HTTP status is an `APIError` (2xx is `nil`); a
+  failed TCP dial is `NotSentError`; TLS failures, resets, timeouts and
+  cancellation are returned as they are, which the engine classifies `UNKNOWN`.
+  With a custom `rest.Config.Transport` no dial is observed, so nothing is ever
+  reported "not sent".
+- **The writer is an independent check.** It refuses, before sending, any call
+  that is not a guarded JSON Patch on a Deployment or Ingress or a preconditioned
+  Eviction of a Pod, and any invalid namespace or name.
+- **Witness identity** comes from SelfSubjectReview and the cluster UID from the
+  `kube-system` namespace, both with the witness's own credentials.
+- **Separation check** (`CheckSeparation`) runs access reviews for the three
+  identities; see the README for the forbidden permissions.
