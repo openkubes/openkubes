@@ -86,14 +86,29 @@ local_demo_verify() {
       .spec.ollama.host=="http://lab-runtime-gateway.kagent.svc.cluster.local:8091" and
       .spec.ollama.options.num_ctx==env.MODEL_NUM_CTX
     else .spec.openAI.baseUrl=="http://lab-runtime-gateway.kagent.svc.cluster.local:8091" end)' >/dev/null || die 'Installed model profile differs from .env'
-  kubectl_read get namespacedvalidatingpolicy lab-workload-boundary -n kagent-lab -o json | jq -e '
-    .metadata.namespace=="kagent-lab" and .spec.validationActions==["Deny"] and
-    .spec.failurePolicy=="Fail" and .spec.evaluation.admission.enabled==true and
-    .status.conditionStatus.ready==true' >/dev/null || die 'Admission policy is not ready and enforcing'
+  # A present policy is always checked strictly. Only an explicit
+  # ADMISSION_POLICY=absent in .env accepts a missing policy, and then the
+  # admission boundary is reported as NOT PROVEN instead of PASS.
+  local policy admission=enforced
+  policy=$(kubectl_read get namespacedvalidatingpolicy lab-workload-boundary -n kagent-lab --ignore-not-found -o json)
+  if [[ -z "$policy" ]]; then
+    [[ "${ADMISSION_POLICY:-required}" == absent ]] || die 'Admission policy is not ready and enforcing'
+    admission=absent
+  else
+    jq -e '
+      .metadata.namespace=="kagent-lab" and .spec.validationActions==["Deny"] and
+      .spec.failurePolicy=="Fail" and .spec.evaluation.admission.enabled==true and
+      .status.conditionStatus.ready==true' >/dev/null <<< "$policy" || die 'Admission policy is not ready and enforcing'
+  fi
   kubectl_read get deployments -n kagent-lab -o json | jq '
     [.items[]|{workload:.metadata.name,desired:.spec.replicas,ready:(.status.readyReplicas//0)}]'
   kubectl_read get cronjob lab-repair-check -n kagent-execution -o json | jq '{scheduler_suspended:.spec.suspend}'
-  printf 'PASS: full stack readiness, exact model profile and admission enforcement configuration.\n'
+  if [[ "$admission" == enforced ]]; then
+    printf 'PASS: full stack readiness, exact model profile and admission enforcement configuration.\n'
+  else
+    printf 'PASS: full stack readiness and exact model profile.\n'
+    printf 'NOT PROVEN: admission policy lab-workload-boundary is absent (ADMISSION_POLICY=absent); workloads are not bounded at admission.\n'
+  fi
   printf 'This is a read-only readiness check, not proof of a model response or an authorized effect.\n'
 }
 

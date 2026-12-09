@@ -6,15 +6,22 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 TEMP=$(mktemp -d "${TMPDIR:-/tmp}/ok236-local-workflow.XXXXXX")
 trap 'rm -rf "$TEMP"' EXIT
 if [[ "${1:-}" == --mutation ]]; then
-  sed 's/\.spec.failurePolicy=="Fail"/true/' "$ROOT/scripts/local-demo.sh" > "$TEMP/mutant.sh"
-  if bash "$0" "$TEMP/mutant.sh" > "$TEMP/result" 2>&1; then
-    cat "$TEMP/result"; echo 'FAIL: weakened readiness check escaped detection'; exit 1
-  fi
-  cat "$TEMP/result"
-  grep -Fxq 'FAIL: fail-open policy was reported ready' "$TEMP/result" || {
-    echo 'FAIL: readiness mutant failed for an unrelated reason'; exit 1;
+  mutant() {
+    local expression=$1 expected=$2
+    sed "$expression" "$ROOT/scripts/local-demo.sh" > "$TEMP/mutant.sh"
+    cmp -s "$ROOT/scripts/local-demo.sh" "$TEMP/mutant.sh" && { echo "FAIL: mutant did not apply: $expression"; exit 1; }
+    if bash "$0" "$TEMP/mutant.sh" > "$TEMP/result" 2>&1; then
+      cat "$TEMP/result"; echo 'FAIL: weakened readiness check escaped detection'; exit 1
+    fi
+    cat "$TEMP/result"
+    grep -Fxq "FAIL: $expected" "$TEMP/result" || {
+      echo 'FAIL: readiness mutant failed for an unrelated reason'; exit 1;
+    }
   }
-  echo 'PASS: removing fail-closed assertion caused the expected test failure'
+  mutant 's/\.spec.failurePolicy=="Fail"/true/' 'fail-open policy was reported ready'
+  mutant 's/== absent \]\] || die/!= x ]] || die/' 'missing policy was accepted without opt-in'
+  mutant 's/admission=absent$/admission=enforced/' 'Missing policy not reported as NOT PROVEN'
+  echo 'PASS: removing fail-closed assertions caused the expected test failures'
   exit 0
 fi
 source "${1:-$ROOT/scripts/local-demo.sh}"
@@ -75,7 +82,7 @@ kubectl_read() {
     'get namespacedvalidatingpolicies.'*) if [[ "$MOCK_POLICY" == 1 ]]; then echo policy/owned; fi ;;
     'get deployment lab-repair-executor '*) if [[ -f "$RUNTIME/hotl-enabled.json" ]]; then echo deployment/owned; fi ;;
     'get modelconfig '*) printf '{"spec":{"provider":"Ollama","model":"test-model","ollama":{"host":"http://lab-runtime-gateway.kagent.svc.cluster.local:8091","options":{"num_ctx":"32768"}}}}\n' ;;
-    'get namespacedvalidatingpolicy '*) printf '{"metadata":{"namespace":"kagent-lab"},"spec":{"validationActions":["Deny"],"failurePolicy":"%s","evaluation":{"admission":{"enabled":true}}},"status":{"conditionStatus":{"ready":true}}}\n' "$MOCK_FAILURE_POLICY" ;;
+    'get namespacedvalidatingpolicy '*) [[ "$MOCK_FAILURE_POLICY" != absent ]] || return 0; printf '{"metadata":{"namespace":"kagent-lab"},"spec":{"validationActions":["Deny"],"failurePolicy":"%s","evaluation":{"admission":{"enabled":true}}},"status":{"conditionStatus":{"ready":true}}}\n' "$MOCK_FAILURE_POLICY" ;;
     'get deployments -n kagent-lab '*) echo '{"items":[]}' ;;
     'get cronjob '*) echo '{"spec":{"suspend":true}}' ;;
     *) die "Unexpected test command: $*" ;;
@@ -110,7 +117,15 @@ echo 'PASS: cleanup refuses foreign ownership before any child operation'
 MOCK_FAILURE_POLICY=Fail local_demo_verify > "$TEMP/verify" 2>&1
 MOCK_FAILURE_POLICY=Ignore expect_failure "$TEMP/fail-open" 'fail-open policy was reported ready' local_demo_verify
 grep -Fq 'Admission policy is not ready and enforcing' "$TEMP/fail-open" || die 'Unrelated fail-open rejection'
-echo 'PASS: healthy readiness control passes; fail-open policy rejected'
+grep -Fxq 'PASS: full stack readiness, exact model profile and admission enforcement configuration.' "$TEMP/verify" || die 'Enforced policy not reported'
+MOCK_FAILURE_POLICY=absent expect_failure "$TEMP/absent" 'missing policy was accepted without opt-in' local_demo_verify
+grep -Fq 'Admission policy is not ready and enforcing' "$TEMP/absent" || die 'Unrelated missing-policy rejection'
+ADMISSION_POLICY=absent MOCK_FAILURE_POLICY=absent local_demo_verify > "$TEMP/absent-ok" 2>&1
+grep -Fq 'NOT PROVEN: admission policy lab-workload-boundary is absent' "$TEMP/absent-ok" || die 'Missing policy not reported as NOT PROVEN'
+if grep -Fq 'admission enforcement configuration' "$TEMP/absent-ok"; then die 'Missing policy reported as enforced'; fi
+ADMISSION_POLICY=absent MOCK_FAILURE_POLICY=Ignore expect_failure "$TEMP/absent-fail-open" 'opt-in relaxed a present fail-open policy' local_demo_verify
+grep -Fq 'Admission policy is not ready and enforcing' "$TEMP/absent-fail-open" || die 'Unrelated present-policy rejection'
+echo 'PASS: healthy readiness control passes; fail-open policy rejected; missing policy needs explicit opt-in and stays NOT PROVEN'
 
 mkdir -p "$RUNTIME/operator-ui"
 UI_PORT=8086
