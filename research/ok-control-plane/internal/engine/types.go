@@ -169,6 +169,10 @@ type Plugin interface {
 	// Satisfied decides VERIFIED from the witnessed objects: observed[i] holds
 	// the objects found for Observe(plan)[i] (none when a named object is gone).
 	Satisfied(plan Plan, transitionID string, observed [][]Object) bool
+
+	// Suggest classifies witnessed objects (same shape as for Satisfied) for
+	// the reconciliation of an UNKNOWN or UNVERIFIED operation.
+	Suggest(plan Plan, transitionID string, observed [][]Object) Comparison
 }
 
 // Refusal is a request the engine refused. Nothing was consumed or submitted.

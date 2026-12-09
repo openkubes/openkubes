@@ -134,3 +134,23 @@ not-Ready check and the budget check still hold; the `resourceVersion` pin does
 not. A Ready Pod's stale `resourceVersion` is refused (409). The test
 `TestEnvServerEnforcesPreconditions` records this behaviour and fails if it
 changes.
+
+### Reconciliation (Step 8)
+
+[`internal/engine/reconcile.go`](internal/engine/reconcile.go) clears the block
+an `UNKNOWN` or `UNVERIFIED` operation leaves, without touching the cluster:
+
+1. `CollectEvidence`: the witness observes the target again (purpose
+   `reconciliation`); the signed observation is checked and recorded, and the
+   plugin compares before / intended / actual and suggests one of
+   `MATCHES_INTENDED`, `MATCHES_BEFORE`, `DIVERGED`, `TARGET_GONE`.
+2. `Acknowledge`: a reconciler classifies the operation against that evidence
+   (attestation ID and payload digest) with a note. Under the lab policy this
+   completes: the operation becomes `RECONCILED` and the block is cleared. A
+   policy requiring two reconcilers leaves it pending for
+   `DecideReconciliation` by a second one.
+
+Only principals with the `reconciler` role may do this; a `dev` principal only
+under a lab policy. Nothing is re-submitted, consumed authority stays consumed
+and a suspended mandate stays suspended. There is no HTTP layer (D9): the console
+calls these functions directly. Details: [spec/reconciliation.md](spec/reconciliation.md).

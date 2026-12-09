@@ -54,6 +54,8 @@ type cluster struct {
 	answer  func(APICall) (applied bool, err error)
 	onRead  func(kind, name string)
 	blockPD bool // the PodDisruptionBudget refuses evictions (429)
+	// lost, when set, is returned after a write was applied: the answer was lost.
+	lost error
 }
 
 func newCluster() *cluster { return &cluster{objs: map[string]Object{}} }
@@ -142,7 +144,18 @@ func (c *cluster) List(_ context.Context, kind, namespace string, selector map[s
 	return out, nil
 }
 
-func (c *cluster) Do(_ context.Context, call APICall) error {
+func (c *cluster) Do(ctx context.Context, call APICall) error {
+	err := c.do(ctx, call)
+	c.mu.Lock()
+	lost := c.lost
+	c.mu.Unlock()
+	if err == nil && lost != nil {
+		return lost
+	}
+	return err
+}
+
+func (c *cluster) do(_ context.Context, call APICall) error {
 	c.mu.Lock()
 	c.writes = append(c.writes, call)
 	answer := c.answer

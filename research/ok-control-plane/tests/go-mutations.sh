@@ -1,7 +1,7 @@
 #!/bin/sh
 # Mutation test for the policy registry and ok-jcs-v1 (Step 4), the ledger
-# store (Step 5), the authorization engine (Step 6) and the client-go adapter
-# (Step 7, unit tests only). Each mutant breaks exactly one guard. It must still compile
+# store (Step 5), the authorization engine (Step 6), the client-go adapter
+# (Step 7, unit tests only) and reconciliation (Step 8). Each mutant breaks exactly one guard. It must still compile
 # (go vet passes), and the tests of the package it names (default
 # ./internal/...) must then fail. Runs inside the pinned builder
 # with --network none (make mutation); never on the host.
@@ -166,6 +166,27 @@ en "scale verify without annotation" patch_plugins.go 'return ok && n == want.Re
 en "restore when rollout healthy" hotl_plugins.go 'if !r.blocked {' 'if false {'
 en "evict exit-code signal" hotl_plugins.go 'ok && slices.Contains(q.FixtureExitCodes, code)' 'ok && slices.Contains(q.FixtureExitCodes, code+1000)'
 en "unauthenticated proposer" engine.go 'if req.Proposer.ISS == "" || req.Proposer.SUB == "" || !slices.Contains([]string{"oidc", "dev", "service"}, req.Proposer.AuthMethod) {' 'if slices.Contains([]string{}, req.Proposer.AuthMethod) {'
+
+# Reconciliation (Step 8).
+en "reconcile without role" reconcile.go 'case !slices.Contains(p.Roles, RoleReconciler):' 'case !slices.Contains(p.Roles, RoleReconciler) && len(p.Roles) > 99:'
+en "anonymous reconciler" reconcile.go 'case p.ISS == "" || p.SUB == "":' 'case false:'
+en "dev reconciler in production" reconcile.go '(p.AuthMethod != "dev" || e.cfg.Policy.Spec.Environment != "lab")' '(p.AuthMethod != "dev")'
+en "service principal reconciles" reconcile.go 'case p.AuthMethod != "oidc" && (p.AuthMethod != "dev" || e.cfg.Policy.Spec.Environment != "lab"):' 'case p.AuthMethod != "oidc" && p.AuthMethod != "dev" && p.AuthMethod != "service":'
+en "evidence for any operation" reconcile.go 'if op.Status != store.StatusUnknown && op.Status != store.StatusUnverified {' 'if false {'
+en "acknowledged payload unchecked" reconcile.go 'case att.PayloadDigest != a.PayloadDigest:' 'case false:'
+en "unbounded note" reconcile.go 'if a.Note == "" || len(a.Note) > maxNote {' 'if a.Note == "" {'
+en "requester approval not counted" reconcile.go 'SubjectDigest: rec.BindingDigest, Verdict: "approve", Actor: a.By}' 'SubjectDigest: rec.BindingDigest, Verdict: "reject", Reason: "x", Actor: a.By}'
+en "reconciliation quorum ignored" reconcile.go 'CompleteReconciliation(ctx, id, e.cfg.Policy.Spec.Approvals.Reconciliation.Required)' 'CompleteReconciliation(ctx, id, 1)'
+en "reject without reason" reconcile.go '(d.Verdict == "reject" && d.Reason == "")' 'false'
+en "Decide bypasses reconciler role" engine.go 'if d.SubjectType == "reconciliation" {' 'if false {'
+en "recreated target matches" suggest.go 'case target == nil || str(target, "metadata", "uid") != uid:' 'case target == nil:'
+en "unannotated change matches intended" suggest.go 'case annotated(target, tx) && intended:' 'case intended:'
+en "third value matches before" suggest.go 'case before && !intended:' 'case !intended:'
+en "scale generation ignored" suggest.go 'ok && n == before.Replicas && gen == before.Generation' 'ok && n == before.Replicas && gen >= 0'
+en "evict spec change ignored" suggest.go 'case spec != want.Pins.SpecDigest:' 'case false:'
+en "evicted pod presence ignored" suggest.go 'present = present || str(pod, "metadata", "uid") == want.Evicted' 'present = present && str(pod, "metadata", "uid") == want.Evicted'
+st "repeat decision by one actor" authority.go 'if earlier > 0 {' 'if false {'
+st "duplicate reconciliation" verify.go 'if dup > 0 {' 'if false {'
 
 K=internal/kube
 kb() { mutant "$1" "$K/$2" "$3" "$4" ./internal/kube/; }

@@ -113,6 +113,14 @@ func (s *SQLite) RecordDecision(ctx context.Context, d Decision) error {
 		if d.SubjectDigest != digest || (d.SubjectType == "proposal" && d.ReviewDigest != review) {
 			return refuse(CodeDigestMismatch, "decision does not bind the current %s digest", d.SubjectType)
 		}
+		var earlier int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM decisions WHERE subject_type = ? AND subject_id = ? AND actor_iss = ? AND actor_sub = ?`,
+			d.SubjectType, d.SubjectID, d.Actor.ISS, d.Actor.SUB).Scan(&earlier); err != nil {
+			return err
+		}
+		if earlier > 0 {
+			return refuse(CodeDecisionState, "%s already decided %s %s", d.Actor.SUB, d.SubjectType, d.SubjectID)
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO decisions (id, subject_type, subject_id, subject_digest, review_digest, verdict,
 			reason, actor_iss, actor_sub, actor_display, actor_groups, actor_roles, auth_method, created_at)
 			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

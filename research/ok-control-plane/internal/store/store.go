@@ -253,11 +253,19 @@ type ReconciliationRequest struct {
 }
 
 // Reconciliation is an opened reconciliation; deciders sign BindingDigest.
+// OpenReconciliation returns ID, OperationID, BindingDigest and Status; the
+// Reconciliation getter fills every field.
 type Reconciliation struct {
-	ID            string
-	OperationID   string
-	BindingDigest string
-	Status        string
+	ID             string
+	OperationID    string
+	AttestationID  string
+	Suggested      string
+	Classification string
+	Note           string
+	RequestedBy    Principal // ISS and SUB
+	CreatedAt      string
+	BindingDigest  string
+	Status         string // PENDING_APPROVAL | COMPLETED | REJECTED | EXPIRED
 }
 
 // Block is a fail-closed per-target block.
@@ -340,7 +348,9 @@ type Store interface {
 	MarkVerified(ctx context.Context, operationID, attestationID string) error
 	MarkUnverified(ctx context.Context, operationID string) error
 	OpenBlocks(ctx context.Context) ([]Block, error)
+	Attestation(ctx context.Context, id string) (Attestation, error)
 	OpenReconciliation(ctx context.Context, r ReconciliationRequest) (Reconciliation, error)
+	Reconciliation(ctx context.Context, id string) (Reconciliation, error)
 	CompleteReconciliation(ctx context.Context, id string, approvalsRequired int) error
 
 	SweepExpired(ctx context.Context) (int, error)

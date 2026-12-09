@@ -151,3 +151,13 @@ Other choices:
 - `IssueAuthorization(proposalID, approvalsRequired, ttl)`: the authorization
   expires after `policy.approvals.oneTime.ttlSeconds` or with its proposal,
   whichever is sooner (lab: 120 s, `core.go:361`).
+
+## Additions (Step 8)
+
+- `Attestation(id)` and `Reconciliation(id)` read back reconciliation evidence and
+  state. The target UID is not stored with an attestation; it is in the signed
+  `observed` payload.
+- `RecordDecision` refuses a second decision by the same principal on the same
+  subject (`DECISION_STATE`) instead of surfacing the unique-index violation.
+- `OpenReconciliation` refuses a reconciliation whose binding digest already
+  exists (`DECISION_STATE`), for the same reason.

@@ -252,7 +252,12 @@ func (e *Engine) encode(p *store.Proposal, plan Plan) error {
 // Decide records a human decision on a proposal, mandate or reconciliation.
 // Principals are authenticated by the caller (Step 16); the store accepts only
 // oidc and dev decisions and binds them to the subject's current digests.
+// Reconciliation decisions go through DecideReconciliation, which checks the
+// reconciler role.
 func (e *Engine) Decide(ctx context.Context, d store.Decision) error {
+	if d.SubjectType == "reconciliation" {
+		return refuse(store.CodeBadRequest, "reconciliation decisions go through DecideReconciliation")
+	}
 	return e.cfg.Store.RecordDecision(ctx, d)
 }
 

@@ -115,6 +115,38 @@ func (s *SQLite) OpenBlocks(ctx context.Context) ([]Block, error) {
 	return out, err
 }
 
+// Attestation reads one attestation. Target.UID is not stored and stays empty.
+func (s *SQLite) Attestation(ctx context.Context, id string) (Attestation, error) {
+	var a Attestation
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT id, operation_id, purpose, witness_identity, key_id, cluster_uid, namespace, target_kind,
+			target_name, observed_at, observed, payload_digest, signature, verdict FROM attestations WHERE id = ?`, id).Scan(
+			&a.ID, &a.OperationID, &a.Purpose, &a.WitnessIdentity, &a.KeyID, &a.ClusterUID, &a.Target.Namespace, &a.Target.Kind,
+			&a.Target.Name, &a.ObservedAt, &a.Observed, &a.PayloadDigest, &a.Signature, &a.Verdict)
+		if errors.Is(err, sql.ErrNoRows) {
+			return refuse(CodeNotFound, "attestation %s does not exist", id)
+		}
+		return err
+	})
+	return a, err
+}
+
+// Reconciliation reads one reconciliation.
+func (s *SQLite) Reconciliation(ctx context.Context, id string) (Reconciliation, error) {
+	var r Reconciliation
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT id, operation_id, attestation_id, suggested, classification, note, requested_by_iss,
+			requested_by_sub, created_at, binding_digest, status FROM reconciliations WHERE id = ?`, id).Scan(
+			&r.ID, &r.OperationID, &r.AttestationID, &r.Suggested, &r.Classification, &r.Note, &r.RequestedBy.ISS, &r.RequestedBy.SUB,
+			&r.CreatedAt, &r.BindingDigest, &r.Status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return refuse(CodeNotFound, "reconciliation %s does not exist", id)
+		}
+		return err
+	})
+	return r, err
+}
+
 var classifications = map[string]bool{"MATCHES_INTENDED": true, "MATCHES_BEFORE": true, "DIVERGED": true, "TARGET_GONE": true}
 
 // OpenReconciliation records a reconciler's classification of an UNKNOWN or
@@ -160,6 +192,13 @@ func (s *SQLite) OpenReconciliation(ctx context.Context, r ReconciliationRequest
 		binding, err := BindingDigest(op.ID, r.AttestationID, payloadDigest, r.Classification, r.Note)
 		if err != nil {
 			return err
+		}
+		var dup int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM reconciliations WHERE binding_digest = ?`, binding).Scan(&dup); err != nil {
+			return err
+		}
+		if dup > 0 {
+			return refuse(CodeDecisionState, "an identical reconciliation of operation %s already exists", op.ID)
 		}
 		now := s.ts()
 		rec = Reconciliation{ID: NewID(), OperationID: op.ID, BindingDigest: binding, Status: "PENDING_APPROVAL"}

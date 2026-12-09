@@ -493,9 +493,28 @@ func TestReconciliation(t *testing.T) {
 	if rec.BindingDigest != want {
 		t.Fatalf("binding digest %s, want %s", rec.BindingDigest, want)
 	}
+	_, err = f.s.OpenReconciliation(ctx, req)
+	wantCode(t, err, CodeDecisionState) // the identical acknowledgement again
+	got, err := f.s.Reconciliation(ctx, rec.ID)
+	f.must(err)
+	if got.Status != "PENDING_APPROVAL" || got.BindingDigest != want || got.AttestationID != evidence.ID || got.RequestedBy.SUB != "rita" ||
+		got.Suggested != req.Suggested || got.Classification != req.Classification || got.Note != req.Note || got.OperationID != op.ID {
+		t.Fatalf("reconciliation %+v", got)
+	}
+	_, err = f.s.Reconciliation(ctx, NewID())
+	wantCode(t, err, CodeNotFound)
+	att, err := f.s.Attestation(ctx, evidence.ID)
+	f.must(err)
+	if att.OperationID != op.ID || att.Purpose != "reconciliation" || att.PayloadDigest != evidence.PayloadDigest || att.Observed != evidence.Observed ||
+		att.Signature != evidence.Signature || att.ObservedAt != evidence.ObservedAt {
+		t.Fatalf("attestation %+v, want %+v", att, evidence)
+	}
+	_, err = f.s.Attestation(ctx, NewID())
+	wantCode(t, err, CodeNotFound)
 	wantCode(t, f.s.CompleteReconciliation(ctx, rec.ID, 1), CodeApprovalsMissing)
 	wantCode(t, f.decide("reconciliation", rec.ID, zeroHash, "", "approve", "rita"), CodeDigestMismatch)
 	f.must(f.decide("reconciliation", rec.ID, rec.BindingDigest, "", "approve", "rita"))
+	wantCode(t, f.decide("reconciliation", rec.ID, rec.BindingDigest, "", "approve", "rita"), CodeDecisionState)
 	wantCode(t, f.s.CompleteReconciliation(ctx, rec.ID, 2), CodeApprovalsMissing)
 	if got := f.q(`SELECT count(*) FROM blocks WHERE cleared_at IS NULL`); got != "1" {
 		t.Fatal("block cleared without enough approvals")

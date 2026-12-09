@@ -80,3 +80,46 @@ The store enforces the transitions (`store/0001_init.sqlite.sql`, trigger
 
 When the classification is `MATCHES_BEFORE` and the change is still wanted, the
 operator creates a **new** proposal from current live state.
+
+## Implementation notes (Step 8)
+
+Step 8 implements the workflow in the engine (`internal/engine/reconcile.go`,
+`suggest.go`). Under D9 there is no HTTP layer: the console (Step 12) calls
+`CollectEvidence`, `Acknowledge` and `DecideReconciliation` in-process. The
+endpoints above stay the contract if an HTTP API is added later.
+
+- **Caller.** All three require an issuer and subject, `auth_method` `oidc` (or
+  `dev` only when the policy's `environment` is `lab`) and the `reconciler` role
+  (`ROLE_REQUIRED`, `UNAUTHENTICATED`). Roles are set by whoever authenticated
+  the caller; without OIDC (D9) that is the console's static configuration.
+  `Decide` refuses `subject_type = reconciliation`, so the role check cannot be
+  bypassed through the generic decision path.
+- **Evidence** is signed by the witness and checked by the same rules as
+  verification (signature with a configured key, cluster, target, purpose
+  `reconciliation`, observed after the claim and not older than 60 s) before it
+  is recorded. A rejected observation is recorded only as a `WITNESS_REJECTED`
+  event. The response carries the comparison rows (`field`, `before`,
+  `intended`, `actual`) and `expires_at` (observation time plus
+  `reconciliationMaxAgeSeconds`).
+- **Suggestion.** `MATCHES_INTENDED` needs this operation's transition
+  annotation *and* the intended value; the annotation with another value is
+  `DIVERGED` (changed afterwards). `MATCHES_BEFORE` needs the before value and,
+  for Deployments, the pinned `metadata.generation`. The same change made by
+  another writer (no annotation) is `DIVERGED`. Eviction has no annotation: the
+  Deployment's UID and spec digest must equal the pins, then the evicted Pod's
+  UID absent is `MATCHES_INTENDED`, present is `MATCHES_BEFORE`.
+- **Acknowledgement** names the attestation and its payload digest
+  (`DIGEST_MISMATCH` otherwise); the attestation must be reconciliation evidence
+  for this operation (`ATTESTATION_INVALID`), and the note is 1–2000 bytes. The
+  suggestion stored with the reconciliation is recomputed from the recorded
+  attestation, never taken from the caller. The request is recorded as the
+  requester's approval of the binding digest; with
+  `approvals.reconciliation.required` 1 (lab) it completes at once, otherwise it
+  stays `PENDING_APPROVAL` for further distinct reconcilers. An identical
+  acknowledgement (same binding digest) is refused.
+- **Decisions.** Each principal decides a subject once (`DECISION_STATE`). A
+  `reject` needs a reason and closes the reconciliation as `REJECTED`; the block
+  stays, and a new acknowledgement on fresh or still-valid evidence can complete.
+- Nothing in this path writes to the cluster: the tests assert that the write
+  count does not change, the authorization stays `CONSUMED` and a suspended
+  mandate stays `SUSPENDED`.

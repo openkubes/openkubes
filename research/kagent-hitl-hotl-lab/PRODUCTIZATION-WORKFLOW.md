@@ -45,7 +45,13 @@ parity tests, which read `executor/testdata/policy-parity.json`).
 
 ## Steps
 
-Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
+Status legend: ✅ done · ⏸ awaiting review · ⬜ not started · ➖ deferred (D9)
+
+**D9 (2026-12-09): lean path.** The human chose to keep only what makes the new
+engine the one working path: Steps 8 (engine only, no HTTP layer), 9, 11, 12
+(simple) and 19. Step 10 only as far as Step 11 needs it. Steps 13–18 are
+deferred: the console keeps its local pairing link and static roles instead of
+OIDC; no mTLS, Helm, CI, PostgreSQL, GitOps PRs or extra diagnostics for now.
 
 ### Phase 0: Architecture, ADR review, contracts (docs only)
 
@@ -64,32 +70,32 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 | 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ✅ |
 | 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ✅ |
 | 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ✅ |
-| 8 | Reconciliation API | engine + API for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual diff, authenticated acknowledgement; mutation tests | ⬜ |
+| 8 | Reconciliation | engine functions for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual comparison, acknowledgement with role check; mutation tests. No HTTP layer (D9): the console calls the engine in-process | ✅ |
 | 9 | Executor cut-over **[live]** | lab executor binaries run on the new engine with wire-compatible `/mcp`; offline parity suite; live lab HITL + HOTL re-verified | ⬜ |
 
 ### Phase 2: Native operations backend and streaming
 
 | # | Step | Deliverable | Status |
 |---|---|---|---|
-| 10 | Native collectors + clients | informer-based operations collector replacing `operations.sh`/`operations.jq`; Go executor/A2A clients; output parity tests | ⬜ |
+| 10 | Native collectors + clients | only what Step 11 needs to drop `operations.sh`/`operations.jq` (D9) | ⬜ |
 | 11 | Native backend + SSE | `MakeBackend` replaced; no `exec.Command` in `operatorui`; SSE stream with `app.js` `EventSource` | ⬜ |
-| 12 | Reconciliation UI **[live]** | side-by-side intended/actual view and acknowledgement flow in the console; live lab check | ⬜ |
+| 12 | Reconciliation UI **[live]** | simple before/intended/actual view and acknowledgement in the console; live lab check | ⬜ |
 
 ### Phase 3: Deterministic orchestration, diagnostics, GitOps
 
 | # | Step | Deliverable | Status |
 |---|---|---|---|
-| 13 | Deterministic orchestration | UI/scheduled actions call the engine directly; LLM limited to RCA and structured intents; prompt state machines and `hotl_json.go` retired | ⬜ |
-| 14 | Expanded diagnostics | read-only collectors for Services, EndpointSlices, Ingresses, HPAs, PDBs, PVCs, ResourceQuotas, Node conditions; Secret-exclusion tests | ⬜ |
-| 15 | `propose_git_pr` action | HITL-only GitOps PR action behind a pluggable git provider; never merges | ⬜ |
+| 13 | Deterministic orchestration | UI/scheduled actions call the engine directly; LLM limited to RCA and structured intents; prompt state machines and `hotl_json.go` retired | ➖ |
+| 14 | Expanded diagnostics | read-only collectors for Services, EndpointSlices, Ingresses, HPAs, PDBs, PVCs, ResourceQuotas, Node conditions; Secret-exclusion tests | ➖ |
+| 15 | `propose_git_pr` action | HITL-only GitOps PR action behind a pluggable git provider; never merges | ➖ |
 
 ### Phase 4: IAM, transport, packaging, CI
 
 | # | Step | Deliverable | Status |
 |---|---|---|---|
-| 16 | OIDC authentication | pluggable OIDC; local-key mode only behind an explicit dev flag; identity in audit + role checks | ⬜ |
-| 17 | mTLS + hardening | TLS/mTLS between all components; read-only root FS, probes, requests/limits; updated Kyverno policies | ⬜ |
-| 18 | Packaging + CI | Helm chart; CI running unit, mutation, `envtest`, `kind` e2e, admission and RBAC checks; PostgreSQL store tests | ⬜ |
+| 16 | OIDC authentication | pluggable OIDC; local-key mode only behind an explicit dev flag; identity in audit + role checks | ➖ |
+| 17 | mTLS + hardening | TLS/mTLS between all components; read-only root FS, probes, requests/limits; updated Kyverno policies | ➖ |
+| 18 | Packaging + CI | Helm chart; CI running unit, mutation, `envtest`, `kind` e2e, admission and RBAC checks; PostgreSQL store tests | ➖ |
 | 19 | Parity, evidence, retirement **[live]** | full parity + security evidence; promotion package per `research/README.md`; old lab code paths retired | ⬜ |
 
 ## Step log
@@ -345,3 +351,39 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 - Not yet: the binary and the lab executors still do not use the adapter
   (Step 9); real ServiceAccount tokens, the lab's RBAC and the kind cluster are
   not exercised (envtest uses certificate users); no reconciliation (Step 8).
+
+### Step 8: Reconciliation (engine only, D9)
+
+- Scope cut first (2026-12-09, D9): the human chose the lean path, Steps 8
+  (engine only), 9, 11, 12 (simple) and 19; Steps 13–18 deferred. Step 8 has
+  no HTTP layer; `api.openapi.yaml` stays the contract for a later API.
+- `internal/engine/reconcile.go`: `CollectEvidence` (fresh witness
+  observation, purpose `reconciliation`, checked like verification evidence,
+  recorded with verdict `NOT_EVALUATED`), `Acknowledge` (binds attestation ID
+  and payload digest, note 1–2000 bytes, suggestion recomputed from the
+  recorded attestation, counts as the requester's approval, completes when the
+  policy's reconciliation quorum is met) and `DecideReconciliation` (further
+  distinct reconcilers; reject needs a reason). All three require the
+  `reconciler` role and an OIDC principal, or `dev` under a lab policy only.
+  `Decide` refuses reconciliation subjects so the role check cannot be bypassed.
+- `internal/engine/suggest.go`: a `Suggest` per plugin comparing before /
+  intended / actual: transition annotation *and* intended value for
+  `MATCHES_INTENDED`; before value and pinned generation for `MATCHES_BEFORE`;
+  a recreated or deleted target is `TARGET_GONE`; anything else `DIVERGED`.
+  Eviction decides by the Deployment pins and whether the evicted Pod's UID is
+  still present.
+- Store: `Attestation(id)`, `Reconciliation(id)`; a second decision by the same
+  principal and an identical reconciliation are refused with `DECISION_STATE`
+  instead of a unique-index error.
+- Tests: 10 engine reconciliation tests (lost answer after apply, eight
+  suggestion cases end to end, `UNVERIFIED`, mandate stays `SUSPENDED`, role
+  and authentication refusals incl. dev under a production policy, seven
+  acknowledgement refusals incl. stale evidence, two-reconciler quorum, reject
+  keeps the block, forged or foreign-key evidence and witness down) and 5
+  suggestion tests per plugin; store getter and repeat-decision tests. Every
+  test asserts that no write reaches the cluster. Coverage: engine 85.9 %,
+  store 80.5 %.
+- Mutation: 177 mutants (158 before + 19 reconciliation); all killed.
+- Not yet: nothing calls these functions outside tests (console: Steps 11/12);
+  no envtest run of reconciliation (the witness and store paths it uses are
+  covered by Step 7's envtest suite).
