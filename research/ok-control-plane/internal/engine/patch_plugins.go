@@ -96,7 +96,7 @@ func (Scale) Plan(ctx context.Context, env Env, t store.Target, params string) (
 	return Plan{
 		Target:     t,
 		Parameters: map[string]any{"replicas": *p.Replicas},
-		Before:     map[string]any{"uid": uid, "resourceVersion": version, "generation": gen, "replicas": current},
+		Before:     map[string]any{"uid": uid, "resourceVersion": version, "generation": gen, "spec_digest": SpecDigest(d), "replicas": current},
 		Expected:   map[string]any{"replicas": *p.Replicas},
 		Call:       APICall{Verb: "patch", Kind: "Deployment", Namespace: t.Namespace, Name: t.Name, Patch: patch},
 		Review: Object{
@@ -189,7 +189,7 @@ func (Image) Plan(ctx context.Context, env Env, t store.Target, params string) (
 	return Plan{
 		Target:     t,
 		Parameters: map[string]any{"container": p.Container, "image": p.Image},
-		Before:     map[string]any{"uid": uid, "resourceVersion": version, "generation": gen, "container": p.Container, "image": current},
+		Before:     map[string]any{"uid": uid, "resourceVersion": version, "generation": gen, "spec_digest": SpecDigest(d), "container": p.Container, "image": current},
 		Expected:   map[string]any{"container": p.Container, "image": p.Image},
 		Call:       APICall{Verb: "patch", Kind: "Deployment", Namespace: t.Namespace, Name: t.Name, Patch: patch},
 		Review: Object{
@@ -300,13 +300,15 @@ func (Ingress) Plan(ctx context.Context, env Env, t store.Target, params string)
 		return Plan{}, err
 	}
 	uid, version, _ := identity(ing)
+	gen, _ := integer(ing, "metadata", "generation")
 	t.UID = uid
 	return Plan{
 		Target:     t,
 		Parameters: map[string]any{"backend": p.Backend},
-		Before:     map[string]any{"uid": uid, "resourceVersion": version, "backend": current, "services": services},
-		Expected:   map[string]any{"backend": p.Backend},
-		Call:       APICall{Verb: "patch", Kind: "Ingress", Namespace: t.Namespace, Name: t.Name, Patch: patch},
+		Before: map[string]any{"uid": uid, "resourceVersion": version, "generation": gen, "spec_digest": SpecDigest(ing),
+			"backend": current, "services": services},
+		Expected: map[string]any{"backend": p.Backend},
+		Call:     APICall{Verb: "patch", Kind: "Ingress", Namespace: t.Namespace, Name: t.Name, Patch: patch},
 		Review: Object{
 			"changes":  []any{map[string]any{"field": "spec.rules[0].http.paths[0].backend.service.name", "before": current, "after": p.Backend}},
 			"facts":    map[string]any{"host": q.Host, "path": q.Path, "port": q.ServicePort},

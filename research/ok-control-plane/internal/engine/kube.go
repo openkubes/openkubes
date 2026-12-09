@@ -32,6 +32,10 @@ func str(o Object, path ...string) string { s, _ := get(o, path...).(string); re
 func list(o Object, path ...string) []any { l, _ := get(o, path...).([]any); return l }
 
 // integer reads a whole JSON number.
+// Integer reads a whole number at path whichever way the reader decoded it
+// (float64, int, int64 or json.Number).
+func Integer(o Object, path ...string) (int, bool) { return integer(o, path...) }
+
 func integer(o Object, path ...string) (int, bool) {
 	switch n := get(o, path...).(type) {
 	case float64:
@@ -265,6 +269,14 @@ func controllerUID(o Object, kind string) string {
 
 // normalizedTemplate drops the ReplicaSet's pod-template-hash label so a
 // ReplicaSet template compares equal to the Deployment template it came from.
+// SpecDigest is the ok-jcs-v1 digest of an object's spec: the before-state
+// pin the lab's verifier compares (any spec change changes it).
+func SpecDigest(o Object) string { return digest(obj(o, "spec")) }
+
+// TemplateDigest is the digest of a Deployment's pod template without the
+// controller's pod-template-hash label, as restore plans and verifies it.
+func TemplateDigest(d Object) string { return digest(normalizedTemplate(obj(d, "spec", "template"))) }
+
 func normalizedTemplate(t Object) Object {
 	raw, _ := json.Marshal(t)
 	var c Object

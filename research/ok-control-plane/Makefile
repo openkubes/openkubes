@@ -28,7 +28,7 @@ ENVTEST_SHA512_amd64 := c5e7c237ae18a8c65d0df1214b864ecd19aa9ff4f1383dbd477c2025
 ENVTEST_DIR := $(RUNTIME)/envtest/$(ENVTEST_K8S)-linux-$(ENVTEST_ARCH)
 ENVTEST_RUN := $(OFFLINE_RUN) -v "$(ENVTEST_DIR):/envtest:ro" -e KUBEBUILDER_ASSETS=/envtest $(GO_BUILD_IMAGE)
 
-.PHONY: help deps envtest-assets fmt fmt-check vet test envtest build verify store-check spec-lint mutation
+.PHONY: help deps envtest-assets fmt fmt-check vet test envtest build verify store-check spec-lint mutation image
 help:
 	@awk 'BEGIN {FS = ": ## "} /^[a-z-]+: ## / {printf "%-12s %s\n", $$1, $$2}' Makefile
 
@@ -59,6 +59,11 @@ envtest: | $(RUNTIME) ## internal/kube against a real kube-apiserver and etcd (R
 
 build: | $(RUNTIME) ## Build binaries, offline
 	@$(OFFLINE) go build -trimpath -o /dev/null ./...
+
+IMAGE ?= ok-control-plane:lab
+image: | $(RUNTIME) ## Build the lab image: a static binary in scratch, offline (Step 9a)
+	@$(OFFLINE) sh -ec 'CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o .runtime/bin/ok-control-plane ./cmd/ok-control-plane'
+	@docker build --network none -q -t "$(IMAGE)" -f Dockerfile .runtime/bin
 
 mutation: | $(RUNTIME) ## Break each policy/JCS/store/engine/kube guard once; every mutant must fail the tests, offline
 	@$(OFFLINE) sh tests/go-mutations.sh

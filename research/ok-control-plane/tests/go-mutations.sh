@@ -1,7 +1,8 @@
 #!/bin/sh
 # Mutation test for the policy registry and ok-jcs-v1 (Step 4), the ledger
 # store (Step 5), the authorization engine (Step 6), the client-go adapter
-# (Step 7, unit tests only) and reconciliation (Step 8). Each mutant breaks exactly one guard. It must still compile
+# (Step 7, unit tests only), reconciliation (Step 8) and the lab cut-over
+# (Step 9a: labcompat, remote witness). Each mutant breaks exactly one guard. It must still compile
 # (go vet passes), and the tests of the package it names (default
 # ./internal/...) must then fail. Runs inside the pinned builder
 # with --network none (make mutation); never on the host.
@@ -187,6 +188,34 @@ en "evict spec change ignored" suggest.go 'case spec != want.Pins.SpecDigest:' '
 en "evicted pod presence ignored" suggest.go 'present = present || str(pod, "metadata", "uid") == want.Evicted' 'present = present && str(pod, "metadata", "uid") == want.Evicted'
 st "repeat decision by one actor" authority.go 'if earlier > 0 {' 'if false {'
 st "duplicate reconciliation" verify.go 'if dup > 0 {' 'if false {'
+
+# Lab cut-over (Step 9a).
+L=internal/labcompat
+lc() { mutant "$1" "$L/$2" "$3" "$4" ./internal/labcompat/; }
+R=internal/remote
+rt() { mutant "$1" "$R/$2" "$3" "$4" ./internal/remote/; }
+lc "executed digest unchecked" hitl.go '	if digest != p.Digest {' '	if false {'
+lc "displayed change unchecked" hitl.go '	if !sameChange(p.Change, displayed) {' '	if false {'
+lc "expired authority not named" hitl.go '		case store.CodeAuthorizationState, store.CodeAuthorizationExpiry:' '		case "MUTATED":'
+lc "standing approval accepted" hitl.go '	if v.Decision != "approve" || v.Mode != "one-time" {' '	if v.Decision != "approve" {'
+lc "long approval TTL accepted" hitl.go '	if v.TTL <= 0 || v.TTL > 120 {' '	if v.TTL <= 0 {'
+lc "operator TTL ignored" hitl.go 'h.Engine.AuthorizeWithin(ctx, p.ID, time.Duration(v.TTL)*time.Second)' 'h.Engine.AuthorizeWithin(ctx, p.ID, 0)'
+lc "rejection without reason" hitl.go '		if v.Reason == "" {' '		if false {'
+lc "decision digest unchecked" hitl.go '	if err != nil || p.Digest != v.Digest || p.Proposer.SUB != h.Agent.SUB {' '	if err != nil {'
+lc "denials not recorded" hitl.go 'store.Event{Kind: "DENIED"' 'store.Event{Kind: "NOTED"'
+lc "foreign namespace reaches the engine" wire.go '	if c.Namespace != labNamespace {' '	if false {'
+lc "MCP without key" mcp.go '		if !remote.Authorized(r, key) {' '		if false {'
+lc "admin without key" hitl.go '		if !remote.Authorized(r, operatorKey) {' '		if false {'
+lc "observe without key" observe.go '		if !remote.Authorized(r, operatorKey) {' '		if false {'
+lc "observe any namespace" observe.go '	if c.Namespace != labNamespace || !resourceName.MatchString(c.Name) {' '	if !resourceName.MatchString(c.Name) {'
+lc "applied shown verified" ledger.go '		if op.Status == store.StatusAppliedUnverified {' '		if false {'
+lc "diagnose writes" hitl.go '			if name != "inspect_deployment" {' '			if false {'
+lc "sidecar error swallowed" diagnose.go '	if out.Result.IsError {' '	if false {'
+rt "short keys authorize" witness.go 'return len(key) >= 32 && subtle' 'return len(key) >= 0 && subtle'
+rt "witness without key" witness.go '		if !Authorized(r, key) {' '		if false {'
+rt "witness follows redirects" witness.go 'error { return http.ErrUseLastResponse }}}' 'error { return nil }}}'
+rt "unknown request fields" witness.go '	d.DisallowUnknownFields()' '	// mutated'
+mutant "operator TTL cannot shorten" "$E/engine.go" '	if maxTTL > 0 && maxTTL < ttl {' '	if false {' ./internal/labcompat/
 
 K=internal/kube
 kb() { mutant "$1" "$K/$2" "$3" "$4" ./internal/kube/; }

@@ -53,6 +53,13 @@ engine the one working path: Steps 8 (engine only, no HTTP layer), 9, 11, 12
 deferred: the console keeps its local pairing link and static roles instead of
 OIDC; no mTLS, Helm, CI, PostgreSQL, GitOps PRs or extra diagnostics for now.
 
+**D10 (2026-12-09): Step 9 in two parts.** The human chose 9a (HITL tier) then
+9b (HOTL tier), each with its own gate, tag and live check. The old JSON
+ledgers stay untouched on their PVCs as an archive; the new SQLite store starts
+empty, so old proposals and mandates are not carried over. Workloads in the lab
+cluster are expendable for live checks (only the ownership-verified lab
+context is used).
+
 ### Phase 0: Architecture, ADR review, contracts (docs only)
 
 | # | Step | Deliverable | Status |
@@ -71,7 +78,8 @@ OIDC; no mTLS, Helm, CI, PostgreSQL, GitOps PRs or extra diagnostics for now.
 | 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ✅ |
 | 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ✅ |
 | 8 | Reconciliation | engine functions for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual comparison, acknowledgement with role check; mutation tests. No HTTP layer (D9): the console calls the engine in-process | ✅ |
-| 9 | Executor cut-over **[live]** | lab executor binaries run on the new engine with wire-compatible `/mcp`; offline parity suite; live lab HITL + HOTL re-verified | ⬜ |
+| 9a | HITL executor cut-over **[live]** | `lab-executor` and `lab-verifier` run on the new engine (SQLite store, client-go, signing witness service) with wire-compatible `/mcp`, `/diagnose`, admin `/state` (old ledger shape, projected) and `/decision`; offline parity suite; live lab HITL re-verified (D10) | ✅ |
+| 9b | HOTL executor cut-over **[live]** | `lab-repair-executor` and `lab-repair-verifier` the same way; mandates, detector loop, eviction and restore; live lab HOTL re-verified (D10) | ⬜ |
 
 ### Phase 2: Native operations backend and streaming
 
@@ -387,3 +395,48 @@ OIDC; no mTLS, Helm, CI, PostgreSQL, GitOps PRs or extra diagnostics for now.
 - Not yet: nothing calls these functions outside tests (console: Steps 11/12);
   no envtest run of reconciliation (the witness and store paths it uses are
   covered by Step 7's envtest suite).
+
+### Step 9a: HITL executor cut-over (D10)
+
+- Image: `ok-control-plane:lab` (`make image` in the module: static binary
+  built offline, `FROM scratch`, UID 65532). The lab builds and loads it in
+  `hitl_install` (`CONTROL_PLANE_IMAGE`); `lab keygen` writes the witness and
+  audit Ed25519 keys (host LibreSSL 3.3.6 has no Ed25519).
+- `lab-executor`: `lab hitl-executor` on the engine (SQLite on the
+  `hitl-ledger` PVC, new store; the old JSON ledger stays there as an archive),
+  lab policy from ConfigMap `lab-policy`, `hitl` lease, verifier loop every
+  3 s, plus a `diagnose` sidecar running the old binary read-only
+  (`LAB_MODE=diagnose`, `127.0.0.1:8090`). `lab-verifier`: `lab witness`,
+  signing Ed25519 witness with its own read-only identity
+  (`ok236-witness-cluster-identity` reads only namespace `kube-system`); new
+  NetworkPolicy `witness-caller-isolation`.
+- `internal/labcompat`: wire-compatible `/mcp` (golden tool list), `/diagnose`,
+  `/state` (old shape + `engine`, `verifications`), `/decision`, `/observe`
+  (old observation shape, unsigned, operator only). `internal/remote`: witness
+  HTTP transport. Engine: `AuthorizeWithin` (approver may shorten the TTL),
+  exported `SpecDigest`, `TemplateDigest`, `Integer`; before-states carry
+  `spec_digest` and `generation`.
+- Lab scripts: `verify-evidence.jq` accepts `VERIFIED` and reports
+  `witness_verifications`; the console treats `VERIFIED` as approved; the
+  isolation probe checks that the agent cannot reach the witness.
+- Behavior changes: `VERIFIED` comes from the witness without `make
+  verify-evidence`; approval TTL is min(`ttl_seconds`, 120 s); reject after
+  approve is `PROPOSAL_NOT_PENDING`; a lost API answer gives `UNKNOWN` and
+  blocks the target until reconciliation.
+- Tests: labcompat 16 tests (incl. old error order, digest and displayed-change
+  checks, lost answer, API refusal, TTL, observer, typed numbers), remote 3,
+  `lab keygen` 1;
+  mutation 199 (177 + 22 for labcompat and the witness transport), all killed.
+- Live (lab `kind-ok-hitl-hotl-lab`, cluster UID verified):
+  `make hitl-install` PASS, `make verify-hitl` PASS, isolation with executor
+  probes PASS (incl. `agent cannot call the HITL witness`), `make
+  boundary-drills` 10/10 PASS with no mutation, approve path (scale `healthy`
+  2 → 1) `VERIFIED` with a `SATISFIED` witness verdict and `verify-evidence`
+  PASS, reject path PASS, console `/api/state` reads the projected ledger,
+  kagent discovers the four tools of `lab-hitl-executor`.
+- Found live, fixed: the observer read `generation` only as `float64` (the
+  real reader decodes `int64`) and reported 0.
+- Not proven: an end-to-end run through the native agent and model (the MCP
+  calls were operator-driven); reader and writer still share the
+  `lab-executor` identity; no envtest for labcompat; HOTL tier unchanged (9b).
+

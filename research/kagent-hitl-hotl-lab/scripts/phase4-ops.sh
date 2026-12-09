@@ -137,8 +137,22 @@ hitl_install() {
     printf '%s\n' "$cluster" > "$RUNTIME/keys/cluster"
   fi
   if [[ ! -s "$RUNTIME/keys/diagnose" ]]; then openssl rand -hex 32 > "$RUNTIME/keys/diagnose"; fi
+  # Step 9a: the executor and witness run the engine image; the witness signs
+  # with its own Ed25519 key, the ledger signs audit exports with another.
+  build_control_plane
+  local cp_image_id
+  cp_image_id=$(docker image inspect "$CONTROL_PLANE_IMAGE" --format '{{.Id}}')
+  if [[ ! -s "$RUNTIME/keys/witness-client" ]]; then openssl rand -hex 32 > "$RUNTIME/keys/witness-client"; fi
+  if [[ ! -s "$RUNTIME/keys/witness.key" ]]; then
+    rm -f "$RUNTIME/keys/witness.pub" "$RUNTIME/keys/audit.key"
+    docker run --rm --network none --user "$(id -u):$(id -g)" -v "$RUNTIME/keys:/out" "$CONTROL_PLANE_IMAGE" lab keygen /out
+  fi
   jq -n --arg image "$EXECUTOR_IMAGE" --arg image_id "$image_id" --arg cluster "$cluster" \
+    --arg cp_image "$CONTROL_PLANE_IMAGE" --arg cp_image_id "$cp_image_id" \
     --rawfile client "$RUNTIME/keys/client" --rawfile operator "$RUNTIME/keys/operator" --rawfile diagnose "$RUNTIME/keys/diagnose" \
+    --rawfile witness_client "$RUNTIME/keys/witness-client" --rawfile witness_key "$RUNTIME/keys/witness.key" \
+    --rawfile witness_pub "$RUNTIME/keys/witness.pub" --rawfile audit_key "$RUNTIME/keys/audit.key" \
+    --rawfile policy "$LAB_DIR/../ok-control-plane/spec/examples/kagent-lab.policy.yaml" \
     -f "$LAB_DIR/scripts/hitl.jq" > "$RUNTIME/hitl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/hitl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-read-rbac.yaml"
@@ -168,7 +182,13 @@ hitl_install() {
     all(.spec.volumes[]?.projected.sources[]?.serviceAccountToken? | select(. != null); .audience == "kagent"))' \
     "$EVIDENCE_DIR/hitl-runtime-pods.json" >/dev/null || die 'Unexpected Kubernetes API token mounted in the actual runtime Pod'
   jq -n --arg cluster "$cluster" --arg image "$image_id" '{cluster_uid:$cluster,image_id:$image}' > "$RUNTIME/hitl-enabled.json"
-  printf 'PASS: narrow HITL executor, separate verifier and native UI agent installed\n'
+  printf 'PASS: narrow HITL executor on the engine, separate signing witness and native UI agent installed\n'
+}
+
+# build_control_plane builds the engine image offline and loads it into the lab.
+build_control_plane() {
+  make -C "$LAB_DIR/../ok-control-plane" image IMAGE="$CONTROL_PLANE_IMAGE" GO_BUILD_IMAGE="$GO_BUILD_IMAGE"
+  kind load docker-image "$CONTROL_PLANE_IMAGE" --name "$CLUSTER"
 }
 
 capture_session() {
@@ -206,7 +226,7 @@ approval_state() {
   open_forward deployment/lab-executor kagent-execution 9090
   curl -fsS --connect-timeout 3 --max-time 20 -H "@$RUNTIME/operator-header" "$FORWARD_BASE/state" > "$EVIDENCE_DIR/ledger-latest.json"
   close_forward
-  jq '{schema,cluster_uid,proposals,grants,events}' "$EVIDENCE_DIR/ledger-latest.json"
+  jq '{schema,engine,cluster_uid,proposals,grants,events,verifications}' "$EVIDENCE_DIR/ledger-latest.json"
 }
 
 approval_decision() {

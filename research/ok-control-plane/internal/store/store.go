@@ -331,6 +331,7 @@ type Store interface {
 	IssueAuthorization(ctx context.Context, proposalID string, approvalsRequired int, ttl time.Duration) (Authorization, error)
 	RevokeAuthorization(ctx context.Context, id string, by Principal) error
 	Authorization(ctx context.Context, id string) (Authorization, error)
+	ProposalAuthorization(ctx context.Context, proposalID string) (Authorization, bool, error)
 
 	InsertMandate(ctx context.Context, m Mandate) error
 	ActivateMandate(ctx context.Context, id string, approvalsRequired int) (Mandate, error)
@@ -354,6 +355,7 @@ type Store interface {
 	CompleteReconciliation(ctx context.Context, id string, approvalsRequired int) error
 
 	SweepExpired(ctx context.Context) (int, error)
+	View(ctx context.Context, q ViewQuery) (View, error)
 
 	AppendEvent(ctx context.Context, e Event) (int64, error)
 	VerifyChain(ctx context.Context, lastN int) error

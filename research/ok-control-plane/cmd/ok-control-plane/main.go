@@ -1,8 +1,9 @@
 // Command ok-control-plane will host the ADR-Platform-036 control plane.
 //
-// Step 4: the only working subcommand is `policy check`, which validates a
-// CapabilityPolicy file and prints its digest. Serving still refuses to start,
-// so nothing can mistake this binary for a working authority.
+// Subcommands: `policy check` validates a CapabilityPolicy file and prints its
+// digest (Step 4); `lab hitl-executor` and `lab witness` run the OK-236 lab's
+// HITL tier on the engine (Step 9a). The general control-plane server is not
+// implemented.
 package main
 
 import (
@@ -30,8 +31,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case len(args) >= 2 && args[0] == "policy" && args[1] == "check":
 		return policyCheck(args[2:], stdout, stderr)
+	case len(args) >= 1 && args[0] == "lab":
+		return lab(args[1:], stderr)
 	}
-	fmt.Fprintln(stderr, "ok-control-plane: serving is not implemented yet (productization Step 4); refusing to start")
+	fmt.Fprintln(stderr, "ok-control-plane: the general server is not implemented; refusing to start")
 	fmt.Fprintln(stderr, "usage: ok-control-plane policy check --control-plane-namespaces NS[,NS...] FILE")
 	return 2
 }

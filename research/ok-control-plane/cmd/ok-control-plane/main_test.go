@@ -49,3 +49,31 @@ func TestPolicyCheckRefuses(t *testing.T) {
 		t.Fatalf("oversized file: code %d stderr %q", code, stderr)
 	}
 }
+
+func TestKeygen(t *testing.T) {
+	dir := t.TempDir()
+	var stderr strings.Builder
+	if code := lab([]string{"keygen", dir}, &stderr); code != 0 {
+		t.Fatalf("keygen: %d %s", code, stderr.String())
+	}
+	priv, err := privateKey(dir + "/witness.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := publicKey(dir + "/witness.pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pub.Equal(priv.Public()) {
+		t.Fatal("public key does not match the witness key")
+	}
+	if _, err := privateKey(dir + "/audit.key"); err != nil {
+		t.Fatal(err)
+	}
+	if code := lab([]string{"keygen", dir}, &stderr); code != 1 {
+		t.Fatal("keygen overwrote existing keys")
+	}
+	if _, err := privateKey(dir + "/witness.pub"); err == nil {
+		t.Fatal("a public key was accepted as private")
+	}
+}

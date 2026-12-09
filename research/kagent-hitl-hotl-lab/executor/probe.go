@@ -64,6 +64,7 @@ func probe() {
 		if os.Getenv("PROBE_EXECUTOR") == "true" {
 			check("executor refuses unauthorized MCP caller", "POST", "http://lab-executor.kagent-execution.svc.cluster.local:8080/mcp", 401)
 			check("operator listener unavailable across pod network", "GET", "http://lab-executor.kagent-execution.svc.cluster.local:9090/state", 0)
+			check("agent cannot call the HITL witness", "POST", "http://lab-verifier.kagent-execution.svc.cluster.local:8081/v1/observe", 0)
 		}
 		if os.Getenv("PROBE_REPAIR") == "true" {
 			check("repair executor refuses unauthorized caller", "POST", "http://lab-repair-executor.kagent-execution.svc.cluster.local:8080/mcp", 401)

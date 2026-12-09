@@ -154,3 +154,30 @@ Only principals with the `reconciler` role may do this; a `dev` principal only
 under a lab policy. Nothing is re-submitted, consumed authority stays consumed
 and a suspended mandate stays suspended. There is no HTTP layer (D9): the console
 calls these functions directly. Details: [spec/reconciliation.md](spec/reconciliation.md).
+
+### Lab cut-over, HITL tier (Step 9a)
+
+The lab's HITL tier now runs on this engine. `ok-control-plane lab …` holds the
+lab-only entry points (no shell or `make` at runtime):
+
+| Command | Pod | Role |
+|---|---|---|
+| `lab hitl-executor` | `lab-executor` | SQLite store on the `hitl-ledger` PVC, `client-go` writer, lab policy [`spec/examples/kagent-lab.policy.yaml`](spec/examples/kagent-lab.policy.yaml); serves `/mcp` (agent key) on `:8080` and admin `/state`, `/decision` (operator key) on `127.0.0.1:9090`; verifies its own applied operations every 3 s; holds the `hitl` lease |
+| `lab witness` | `lab-verifier` | signing witness (Ed25519, key ID `lab-verifier-1`) with its own read-only identity; `POST /v1/observe` on `:8081` (executor key only, NetworkPolicy: executor pods only); unsigned ad hoc `/observe` for the operator on `127.0.0.1:9090` |
+| `lab keygen DIR` | — | writes `witness.key`, `witness.pub`, `audit.key` (PEM), never overwrites |
+
+[`internal/labcompat`](internal/labcompat) keeps the agent and operator wire
+contracts byte-compatible: the MCP tool list is the old executor's
+(golden file `testdata/hitl-tools.json`), refusals keep their old codes and
+order, and `/state` is the old ledger shape projected from the store plus
+`engine` and `verifications` (signed witness verdicts). `/diagnose` stays on a
+read-only sidecar of the old binary (`LAB_MODE=diagnose`, loopback only).
+[`internal/remote`](internal/remote) is the witness transport (bearer key,
+strict JSON, no redirects). `make image` builds the `FROM scratch` image offline.
+
+Behavior changes against the old executor: a proposal reaches `VERIFIED` once
+the witness confirms it (before: `APPLIED_NOT_VERIFIED` until `make
+verify-evidence`); the approval TTL is min(`ttl_seconds`, policy 120 s); a
+reject of an already approved proposal is `PROPOSAL_NOT_PENDING`; a lost API
+answer leaves `UNKNOWN` and blocks the target until reconciliation. The HOTL
+tier still runs the old executor (Step 9b).

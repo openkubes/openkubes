@@ -64,7 +64,7 @@ operator_ui_proof_hitl() {
   incident=$(jq -r '.incident_id // ""' "$dir/hitl-current.json")
   jq -er --arg id "$id" '.proposals[$id]' "$EVIDENCE_DIR/ledger-latest.json" > "$target"
   case "$(jq -r '.status' "$target")" in
-    APPLIED_NOT_VERIFIED) EXPECT=approved ;;
+    APPLIED_NOT_VERIFIED|VERIFIED) EXPECT=approved ;;
     REJECTED) EXPECT=rejected ;;
     *) die 'No terminal HITL decision to verify' ;;
   esac

@@ -167,13 +167,14 @@ func (Restore) Plan(ctx context.Context, env Env, t store.Target, params string)
 	}
 	uid, version, _ := identity(r.d)
 	t.UID = uid
-	from, to := digest(normalizedTemplate(obj(r.d, "spec", "template"))), digest(target.template)
+	from, to := TemplateDigest(r.d), digest(target.template)
 	return Plan{
 		Target:     t,
 		Parameters: p,
-		Before:     map[string]any{"uid": uid, "resourceVersion": version, "generation": r.generation, "template_digest": from, "revision": r.current},
-		Expected:   map[string]any{"template_digest": to, "generation": r.generation + 1, "replicas": r.desired},
-		Call:       APICall{Verb: "patch", Kind: "Deployment", Namespace: t.Namespace, Name: t.Name, Patch: patch},
+		Before: map[string]any{"uid": uid, "resourceVersion": version, "generation": r.generation, "spec_digest": SpecDigest(r.d),
+			"template_digest": from, "revision": r.current},
+		Expected: map[string]any{"template_digest": to, "generation": r.generation + 1, "replicas": r.desired},
+		Call:     APICall{Verb: "patch", Kind: "Deployment", Namespace: t.Namespace, Name: t.Name, Patch: patch},
 		Review: Object{
 			"changes": []any{map[string]any{"field": "spec.template", "before": "revision " + r.current + " (" + from[:12] + ")",
 				"after": "revision " + p.Revision + " (" + to[:12] + ")"}},

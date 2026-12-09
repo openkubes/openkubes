@@ -289,6 +289,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if mode == "diagnose" {
+		// Step 9a: the HITL executor runs on the engine; this read-only sidecar
+		// keeps inspect_deployment until native diagnostics exist. It never
+		// proposes, approves or writes.
+		e := &Engine{api: api}
+		mux := http.NewServeMux()
+		mux.Handle("/diagnose", e.diagnosticMCP(readKey("/keys/diagnose")))
+		serve("127.0.0.1:8090", mux)
+		return
+	}
 	if mode == "repair-executor" || mode == "repair-verifier" {
 		runRepair(api, mode)
 		return

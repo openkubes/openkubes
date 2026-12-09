@@ -196,6 +196,15 @@ as today. Lab action names map to v1 names: `set_deployment_replicas` →
 `scale_deployment`, `restore_deployment_rollout` → `restore_rollout`,
 `evict_unhealthy_owned_pod` → `evict_unhealthy_pod`.
 
+Implemented for the HITL tools in Step 9a (`internal/labcompat`): the lab's
+`value` argument maps to the v1 parameters (`{"replicas"}`, `{"backend"}`,
+`{"container","image"}` from `container=image`, `{"revision"}`); proposals by
+the agent key are principal `hitl-agent` (kind `service`), decisions by the
+operator key are `local-operator` (`dev`, approver and reconciler, lab policy
+only). Plugin before-states carry `spec_digest` (ok-jcs-v1 digest of `.spec`)
+and `generation`, so the lab's before/after observations compare against them.
+`AuthorizeWithin` lets an approver shorten, never extend, the policy TTL.
+
 ## 10. Implementation notes (Step 6)
 
 `internal/engine` implements §3–§7 with these deviations from the §4 sketch. Each

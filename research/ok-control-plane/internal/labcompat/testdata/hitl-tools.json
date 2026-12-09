@@ -1,0 +1,116 @@
+[
+  {
+    "description": "Read actual state and prepare an exact HITL proposal. No approval is required to propose. Use action, namespace, name, value only; never backend or replicas fields. This grants no authority and performs no mutation.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "set_ingress_backend",
+            "set_deployment_replicas",
+            "restore_deployment_rollout",
+            "set_deployment_image"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "description": "lab-ingress for backend changes; selected deployment for replica changes",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Exactly kagent-lab",
+          "type": "string"
+        },
+        "value": {
+          "description": "Desired replicas 1–10, Ingress backend name, container=image for set_deployment_image, or observed revision number for restore_deployment_rollout.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "namespace",
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "name": "propose_change"
+  },
+  {
+    "description": "Copy all six scalar fields from the proposal's execute_arguments exactly. Display the change, target, value, digest and patch for review. Pauses in the native UI. Also requires an independently recorded unexpired one-time CLI approval. Never retry a rejected request.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "set_ingress_backend",
+            "set_deployment_replicas",
+            "restore_deployment_rollout",
+            "set_deployment_image"
+          ],
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "name": {
+          "description": "lab-ingress for backend changes; selected deployment for replica changes",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Exactly kagent-lab",
+          "type": "string"
+        },
+        "proposal_id": {
+          "type": "string"
+        },
+        "value": {
+          "description": "Desired replicas 1–10, Ingress backend name, container=image for set_deployment_image, or observed revision number for restore_deployment_rollout.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal_id",
+        "digest",
+        "action",
+        "namespace",
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "name": "execute_change"
+  },
+  {
+    "description": "Read exact scope, final authority state and human rejection reason. After a native UI rejection, call this once to read the final decision, then acknowledge it and stop without requesting another approval.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "proposal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_proposal"
+  },
+  {
+    "description": "Read deployment state, owned rollout revisions, warning events, declared resources and bounded log indicators in kagent-lab. Does not grant authority.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "inspect_deployment"
+  }
+]

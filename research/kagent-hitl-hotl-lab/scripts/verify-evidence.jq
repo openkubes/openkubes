@@ -11,7 +11,7 @@ $before[0] as $b | $after[0] as $a |
  $a.at >= $b.at and $a.at > $p.created_at and $a.observed.uid == $b.observed.uid) as $common |
 ($common and
  if $expect == "approved" then
-   $p.status == "APPLIED_NOT_VERIFIED" and ($grants|length) == 1 and
+   ($p.status == "APPLIED_NOT_VERIFIED" or $p.status == "VERIFIED") and ($grants|length) == 1 and
    $grants[0].consumed and ($grants[0].revoked|not) and $grants[0].mode == "one-time" and
    $grants[0].digest == $p.digest and $grants[0].issuer_key_id == "local-operator" and
    ($events | any(.kind == "AUTHORIZED_INTENT" and .approval_id == $grants[0].id and .digest == $p.digest and
@@ -27,6 +27,9 @@ $before[0] as $b | $after[0] as $a |
    $a.observed.spec_digest == $b.observed.spec_digest and $a.observed.value == $b.observed.value and
    $a.observed.generation == $b.observed.generation
  end) as $pass |
+# Step 9a: the engine's own signed witness verification, when it has happened.
+(($ledger[0].verifications // {})[$id] // []) as $verifications |
 if $pass then {schema:"ok236.verified-evidence/v1",result:"PASS",expected:$expect,cluster_uid:$ledger[0].cluster_uid,
- proposal_id:$id,digest:$p.digest,change:$p.change,patch:$p.patch,approval:$grants,events:$events,before:$b,after:$a}
+ proposal_id:$id,digest:$p.digest,status:$p.status,change:$p.change,patch:$p.patch,approval:$grants,events:$events,before:$b,after:$a,
+ witness_verifications:$verifications}
 else error("authorization or independent state evidence did not match") end

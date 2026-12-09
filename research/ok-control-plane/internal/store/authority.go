@@ -370,20 +370,27 @@ func mandateRow(ctx context.Context, tx *sql.Tx, id string) (Mandate, error) {
 func (s *SQLite) Proposal(ctx context.Context, id string) (Proposal, error) {
 	var p Proposal
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		var mandate, intent sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT id, cluster_uid, policy_digest, rule_name, action, namespace, target_kind, target_name,
-			target_uid, tier, origin, proposer_iss, proposer_sub, auth_method, mandate_id, intent_ref, parameters, before_state, request,
-			expected, review_artifact, canonicalizer_version, renderer_version, review_digest, digest, created_at, expires_at, status
-			FROM proposals WHERE id = ?`, id).Scan(&p.ID, &p.ClusterUID, &p.PolicyDigest, &p.RuleName, &p.Action, &p.Target.Namespace,
-			&p.Target.Kind, &p.Target.Name, &p.Target.UID, &p.Tier, &p.Origin, &p.Proposer.ISS, &p.Proposer.SUB, &p.Proposer.AuthMethod,
-			&mandate, &intent, &p.Parameters, &p.Before, &p.Request, &p.Expected, &p.ReviewArtifact, &p.CanonicalizerVersion,
-			&p.RendererVersion, &p.ReviewDigest, &p.Digest, &p.CreatedAt, &p.ExpiresAt, &p.Status)
-		if errors.Is(err, sql.ErrNoRows) {
-			return refuse(CodeNotFound, "proposal %s does not exist", id)
-		}
-		p.MandateID, p.IntentRef = mandate.String, intent.String
+		var err error
+		p, err = proposalRow(ctx, tx, id)
 		return err
 	})
+	return p, err
+}
+
+func proposalRow(ctx context.Context, tx *sql.Tx, id string) (Proposal, error) {
+	var p Proposal
+	var mandate, intent sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT id, cluster_uid, policy_digest, rule_name, action, namespace, target_kind, target_name,
+		target_uid, tier, origin, proposer_iss, proposer_sub, auth_method, mandate_id, intent_ref, parameters, before_state, request,
+		expected, review_artifact, canonicalizer_version, renderer_version, review_digest, digest, created_at, expires_at, status
+		FROM proposals WHERE id = ?`, id).Scan(&p.ID, &p.ClusterUID, &p.PolicyDigest, &p.RuleName, &p.Action, &p.Target.Namespace,
+		&p.Target.Kind, &p.Target.Name, &p.Target.UID, &p.Tier, &p.Origin, &p.Proposer.ISS, &p.Proposer.SUB, &p.Proposer.AuthMethod,
+		&mandate, &intent, &p.Parameters, &p.Before, &p.Request, &p.Expected, &p.ReviewArtifact, &p.CanonicalizerVersion,
+		&p.RendererVersion, &p.ReviewDigest, &p.Digest, &p.CreatedAt, &p.ExpiresAt, &p.Status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, refuse(CodeNotFound, "proposal %s does not exist", id)
+	}
+	p.MandateID, p.IntentRef = mandate.String, intent.String
 	return p, err
 }
 

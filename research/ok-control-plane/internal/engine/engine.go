@@ -263,11 +263,22 @@ func (e *Engine) Decide(ctx context.Context, d store.Decision) error {
 
 // Authorize turns the policy's required approvals into one-time authority.
 func (e *Engine) Authorize(ctx context.Context, proposalID string) (store.Authorization, error) {
+	return e.AuthorizeWithin(ctx, proposalID, 0)
+}
+
+// AuthorizeWithin is Authorize with a shorter lifetime when the approver asked
+// for one: the authorization lasts min(maxTTL, policy TTL); maxTTL <= 0 means
+// the policy TTL. An approver can shorten authority, never extend it.
+func (e *Engine) AuthorizeWithin(ctx context.Context, proposalID string, maxTTL time.Duration) (store.Authorization, error) {
 	if err := e.activePolicy(ctx); err != nil {
 		return store.Authorization{}, err
 	}
 	a := e.cfg.Policy.Spec.Approvals.OneTime
-	return e.cfg.Store.IssueAuthorization(ctx, proposalID, a.Required, time.Duration(a.TTLSeconds)*time.Second)
+	ttl := time.Duration(a.TTLSeconds) * time.Second
+	if maxTTL > 0 && maxTTL < ttl {
+		ttl = maxTTL
+	}
+	return e.cfg.Store.IssueAuthorization(ctx, proposalID, a.Required, ttl)
 }
 
 // MandateRequest asks for standing authority on one target.

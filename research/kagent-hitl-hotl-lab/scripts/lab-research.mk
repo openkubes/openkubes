@@ -140,13 +140,13 @@ approval-reject: ## Reject exact PROPOSAL and DIGEST with REASON
 approval-revoke: ## Revoke the recorded APPROVAL ID
 	@bash scripts/lab.sh approval-revoke
 
-observe: ## Read actual state with the separate verifier (ACTION, TARGET, OBSERVATION)
+observe: ## Show the witness's signed verifications of PROPOSAL (OBSERVATION label)
 	@bash scripts/lab.sh observe
 
 mcp-request: ## Submit the locally prepared private MCP request; never grants authority
 	@bash scripts/lab.sh mcp-request
 
-verify-evidence: ## Correlate PROPOSAL, BEFORE/AFTER observation labels and EXPECT outcome
+verify-evidence: ## Correlate PROPOSAL authority, events and witness verification with EXPECT outcome
 	@bash scripts/lab.sh verify-evidence
 
 capture-session: ## Capture native UI history and tasks for SESSION outside Git

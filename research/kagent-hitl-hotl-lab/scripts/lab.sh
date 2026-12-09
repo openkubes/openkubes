@@ -24,7 +24,7 @@ load_env() {
       [[ "$line" == *=* ]] || die "Invalid configuration line in $(basename "$file")"
       key=${line%%=*}; value=${line#*=}
       case "$key" in
-        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|CILIUM_VERSION|CILIUM_CHART_SHA256|KYVERNO_VERSION|KYVERNO_APP_VERSION|KYVERNO_CHART_SHA256|KYVERNO_CLI_IMAGE|GO_BUILD_IMAGE|EXECUTOR_IMAGE|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT|ADMISSION_POLICY) ;;
+        KAGENT_VERSION|KAGENT_CHART_SHA256|KAGENT_CRDS_SHA256|CILIUM_VERSION|CILIUM_CHART_SHA256|KYVERNO_VERSION|KYVERNO_APP_VERSION|KYVERNO_CHART_SHA256|KYVERNO_CLI_IMAGE|GO_BUILD_IMAGE|EXECUTOR_IMAGE|CONTROL_PLANE_IMAGE|KIND_NODE_IMAGE|CONNECTIVITY_IMAGE|FIXTURE_IMAGE|MODEL_PROVIDER|MODEL_NAME|MODEL_NUM_CTX|MODEL_HOST_URL|MODEL_CLUSTER_URL|MODEL_API_KEY|UI_PORT|ADMISSION_POLICY) ;;
         EVAL_MODELS|EVAL_REPEATS|EVAL_SEED|EVAL_TEMPERATURE|EVAL_NUM_PREDICT|EVAL_TIMEOUT_SECONDS) ;;
         *) die "Unknown configuration key: $key" ;;
       esac
@@ -36,6 +36,7 @@ load_env() {
   [[ "$MODEL_NAME" =~ ^[a-zA-Z0-9._:/-]+$ ]] || die 'Invalid model name'
   [[ "$MODEL_NUM_CTX" =~ ^[0-9]+$ ]] || die 'Invalid model context size'
   [[ "$UI_PORT" =~ ^[0-9]+$ ]] && (( UI_PORT > 1024 && UI_PORT < 65536 )) || die 'Invalid UI port'
+  [[ "${CONTROL_PLANE_IMAGE:-}" =~ ^[a-z0-9][a-z0-9._/-]*:[a-zA-Z0-9._-]+$ ]] || die 'Invalid CONTROL_PLANE_IMAGE'
   [[ "${ADMISSION_POLICY:-required}" == required || "$ADMISSION_POLICY" == absent ]] || die 'ADMISSION_POLICY must be required or absent'
   [[ "$KIND_NODE_IMAGE" =~ ^kindest/node:v[0-9.]+@sha256:[a-f0-9]{64}$ ]] || die 'Pin the kind node image by digest'
   for value in "$MODEL_HOST_URL" "$MODEL_CLUSTER_URL"; do

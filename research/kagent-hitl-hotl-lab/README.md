@@ -10,6 +10,10 @@ For Arash's direct API comparison, use the separate [cloud setup](CLOUD-QUICKSTA
 Claude and OpenAI share one durable 15-USD token budget. Cloud model scores are
 not claimed by the offline adapter tests.
 See [STATUS.md](STATUS.md) for what actually ran.
+Since productization Step 9a (2026-12-09) the HITL executor and its verifier run the
+new engine ([`../ok-control-plane`](../ok-control-plane/README.md), image
+`CONTROL_PLANE_IMAGE`): same MCP tools and console, a SQLite ledger and a signing
+witness. The old JSON ledger stays on its PVC as an archive. The HOTL tier is unchanged.
 The November 30 run ended with Phase 9 teardown; that evidence remains historical.
 The December 1 continuation rebuilt the local lab with Ministral 3 8B. The new
 [operator console](OPERATOR-UI.md) embeds the native kagent UI alongside independent
