@@ -73,11 +73,15 @@ type Policy struct {
 	Metadata   Metadata `json:"metadata"`
 	Spec       Spec     `json:"spec"`
 
-	digest string
+	digest   string
+	document string
 }
 
 // Digest is sha256(JCS(parsed document)) (rule P12); it identifies the policy.
 func (p *Policy) Digest() string { return p.digest }
+
+// Document is the canonical JSON the digest covers, as stored in the ledger.
+func (p *Policy) Document() string { return p.document }
 
 type Metadata struct {
 	Name        string `json:"name"`

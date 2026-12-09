@@ -319,13 +319,16 @@ type Store interface {
 
 	InsertProposal(ctx context.Context, p Proposal) error
 	RecordDecision(ctx context.Context, d Decision) error
-	IssueAuthorization(ctx context.Context, proposalID string, approvalsRequired int) (Authorization, error)
+	Proposal(ctx context.Context, id string) (Proposal, error)
+	IssueAuthorization(ctx context.Context, proposalID string, approvalsRequired int, ttl time.Duration) (Authorization, error)
 	RevokeAuthorization(ctx context.Context, id string, by Principal) error
+	Authorization(ctx context.Context, id string) (Authorization, error)
 
 	InsertMandate(ctx context.Context, m Mandate) error
 	ActivateMandate(ctx context.Context, id string, approvalsRequired int) (Mandate, error)
 	RevokeMandate(ctx context.Context, id string, by Principal, reason string) error
 	Mandate(ctx context.Context, id string) (Mandate, error)
+	ActiveMandates(ctx context.Context) ([]Mandate, error)
 
 	Preflight(ctx context.Context, req ClaimRequest) error
 	Claim(ctx context.Context, req ClaimRequest) (Operation, error)

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Mutation test for the policy registry and ok-jcs-v1 (Step 4) and the ledger
-# store (Step 5). Each mutant breaks exactly one guard. It must still compile
+# Mutation test for the policy registry and ok-jcs-v1 (Step 4), the ledger
+# store (Step 5) and the authorization engine (Step 6). Each mutant breaks exactly one guard. It must still compile
 # (go vet passes), and the tests of the package it names (default
 # ./internal/...) must then fail. Runs inside the pinned builder
 # with --network none (make mutation); never on the host.
@@ -106,6 +106,65 @@ st "export signature unchecked" events.go 'if !ed25519.Verify(pub, signed[:], si
 st "export chain unchecked" events.go 'if h != stored {' 'if h != stored && false {'
 st "archive ignores open blocks" archive.go 'AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.operation_id = o.id AND b.cleared_at IS NULL)))' 'AND 1))'
 st "archive flag left set" archive.go 'UPDATE maintenance SET archive_in_progress = 0' 'UPDATE maintenance SET archive_in_progress = 1'
+
+E=internal/engine
+en() { mutant "$1" "$E/$2" "$3" "$4" ./internal/engine/; }
+en "5xx classified REFUSED" types.go 'if errors.As(err, &api) && api.Code >= 400 && api.Code < 500 {' 'if errors.As(err, &api) && api.Code >= 400 {'
+en "3xx classified REFUSED" types.go 'api.Code >= 400 && api.Code < 500' 'api.Code >= 300 && api.Code < 500'
+en "any error NOT_SUBMITTED" types.go 'if errors.As(err, &notSent) {' 'if errors.As(err, &notSent) || err != nil {'
+en "preflight skipped" engine.go 'if err := st.Preflight(ctx, req); err != nil {' 'if err := st.Preflight(ctx, req); err != nil && false {'
+en "revalidation skipped" engine.go 'if err := e.revalidate(ctx, p, m); err != nil {' 'if err := e.revalidate(ctx, p, m); err != nil && false {'
+en "revalidation ignores before" engine.go 'fresh.Before != p.Before ||' 'false ||'
+en "latest deadline wins" engine.go 'if i == 0 || t.Before(deadline) {' 'if i == 0 || t.After(deadline) {'
+en "outcome lost on cancel" engine.go 'ctx = context.WithoutCancel(ctx)' '_ = context.WithoutCancel(ctx)'
+en "detector origin via Propose" engine.go 'if req.Origin != "human" && req.Origin != "agent" {' 'if false {'
+en "detector interval ignored" engine.go 'due := !seen || !now.Before(last.Add(time.Duration(m.MinIntervalSeconds)*time.Second))' 'due := !seen || !now.Before(last)'
+en "verify deadline ignored" engine.go 'if !e.now().Before(resultAt.Add(' 'if false && !e.now().Before(resultAt.Add('
+en "NOT_SATISFIED marked verified" engine.go 'if att.Verdict != "SATISFIED" {' 'if false {'
+en "witness signature unchecked" witness.go 'if !ed25519.Verify(key.Key, s.Payload, s.Signature) {' 'if false {'
+en "witness identity unchecked" witness.go 'o.Schema != ObservationSchema || o.Witness != key.Identity' 'o.Schema != ObservationSchema'
+en "observation for another operation" witness.go 'o.OperationID != req.OperationID ||' 'false ||'
+en "observation for another cluster" witness.go 'o.ClusterUID != req.ClusterUID ||' 'false ||'
+en "observation for another target" witness.go 'o.Target != req.Target ||' 'false ||'
+en "observation from the future" witness.go 'observedAt.After(now.Add(maxClockSkew)) ||' 'false ||'
+en "patch without uid precondition" kube.go 'out := []PatchOp{{Op: "test", Path: "/metadata/uid", Value: uid}, {Op: "test", Path: "/metadata/resourceVersion", Value: version}}' 'out := []PatchOp{{Op: "test", Path: "/metadata/resourceVersion", Value: version + uid[:0]}}'
+en "patch without version precondition" kube.go 'out := []PatchOp{{Op: "test", Path: "/metadata/uid", Value: uid}, {Op: "test", Path: "/metadata/resourceVersion", Value: version}}' 'out := []PatchOp{{Op: "test", Path: "/metadata/uid", Value: uid + version[:0]}}'
+en "no transition annotation" kube.go '	if get(o, "metadata", "annotations") == nil {' '	if get(o, "metadata", "annotations") == nil && false {
+	} else if false {'
+en "paused deployment" kube.go 'get(d, "spec", "paused") == true' 'false'
+en "selector expressions ignored" kube.go 'if len(sel) != 1 || len(labels) == 0' 'if len(labels) == 0'
+en "min replicas" kube.go 'if q.MinReplicas > 0 && replicas < q.MinReplicas {' 'if false {'
+en "unsafe template" kube.go 'if q.PodTemplateProfile == "stateless-unprivileged" && !safePodSpec(' 'if false && !safePodSpec('
+en "privileged container" kube.go 'if sc["privileged"] == true ||' 'if false ||'
+en "host network" kube.go '[]string{"hostNetwork", "hostPID", "hostIPC", "shareProcessNamespace"}' '[]string{"hostPID", "hostIPC", "shareProcessNamespace"}'
+en "replica bounds unchecked" patch_plugins.go 'if err := env.Rule.CheckReplicas(*p.Replicas); err != nil {' 'if err := env.Rule.CheckReplicas(*p.Replicas); err != nil && false {'
+en "image registry unchecked" patch_plugins.go 'if err := env.Policy.CheckImage(p.Image); err != nil {' 'if err := env.Policy.CheckImage(p.Image); err != nil && false {'
+en "ingress host" patch_plugins.go 'if rule["host"] != q.Host {' 'if false {'
+en "ingress current backend" patch_plugins.go 'if env.Rule.CheckIngressBackend(current) != nil {' 'if false {'
+en "ingress service scope" patch_plugins.go 'digest(stringMap(svc, "spec", "selector")) != digest(bs.Selector)' 'false'
+en "restore any template under mandate" hotl_plugins.go '!safePodSpec(obj(rev.template, "spec")) || digest(rev.template) != pins.TemplateDigest {' '!safePodSpec(obj(rev.template, "spec")) {'
+en "restore revision without Ready pod" hotl_plugins.go 'case target.ready < 1:' 'case false:'
+en "mandate on unstable rollout" hotl_plugins.go 'if !r.stable || r.updated != r.desired || r.ready != r.desired || r.blocked {' 'if false {'
+en "evict pins unchecked" hotl_plugins.go 'if !decodeInto(jsonRaw(m.Pins), &pins) || pins != v.pins {' 'if !decodeInto(jsonRaw(m.Pins), &pins) {'
+en "evict foreign owner" hotl_plugins.go 'if !owners[controllerUID(p, "ReplicaSet")] {' 'if false {'
+en "evict capacity" hotl_plugins.go 'if ready != len(v.pods)-1 || ready < v.minimum || c.UID == "" {' 'if c.UID == "" {'
+en "evict budget health" hotl_plugins.go 'v.minimum < 1 || v.current < v.minimum' 'v.minimum < 1'
+en "evict verify keeps evicted pod" hotl_plugins.go 'if str(pod, "metadata", "uid") == want.Evicted ||' 'if false ||'
+en "evict verify loses ready pod" hotl_plugins.go '		if !readyNow[uid] {' '		if !readyNow[uid] && false {'
+en "revalidation compares nothing" engine.go 'if fresh.Target != p.Target || fresh.Before != p.Before || fresh.Request != p.Request || fresh.Expected != p.Expected || fresh.Parameters != p.Parameters {' 'if false {'
+en "post-claim expiry ignored" engine.go 'if err != nil || !e.now().Before(deadline) {' 'if err != nil || deadline.IsZero() {'
+en "authorization expiry not in deadline" engine.go 'expires = append(expires, a.ExpiresAt)' 'expires = append(expires, a.IssuedAt[:0]+p.ExpiresAt)'
+en "witness payload not canonical" witness.go 'if err != nil || !bytes.Equal(canonical, s.Payload) {' 'if err != nil || len(canonical) < 0 {'
+en "witness payload unknown fields" witness.go 'dec.DisallowUnknownFields()' '// mutated'
+en "observation before the claim" witness.go '!observedAt.After(claimed) ||' 'claimed.IsZero() ||'
+en "autoscaler ignored" kube.go 'str(h, "spec", "scaleTargetRef", "name") == name {' 'str(h, "spec", "scaleTargetRef", "name") == name && false {'
+en "two PDBs" kube.go 'return nil, refuse("DISRUPTION_PROTECTION_NOT_PROVEN", "more than one PodDisruptionBudget selects %s", name)' 'continue'
+en "stale PDB" kube.go 'observed != gen ||' 'observed < gen-1000 ||'
+en "unknown parameters accepted" kube.go 'dec.DisallowUnknownFields()' '// mutated'
+en "scale verify without annotation" patch_plugins.go 'return ok && n == want.Replicas && str(d, "metadata", "uid") == p.Target.UID && annotated(d, tx)' 'return ok && n == want.Replicas && str(d, "metadata", "uid") == p.Target.UID && len(tx) >= 0'
+en "restore when rollout healthy" hotl_plugins.go 'if !r.blocked {' 'if false {'
+en "evict exit-code signal" hotl_plugins.go 'ok && slices.Contains(q.FixtureExitCodes, code)' 'ok && slices.Contains(q.FixtureExitCodes, code+1000)'
+en "unauthenticated proposer" engine.go 'if req.Proposer.ISS == "" || req.Proposer.SUB == "" || !slices.Contains([]string{"oidc", "dev", "service"}, req.Proposer.AuthMethod) {' 'if slices.Contains([]string{}, req.Proposer.AuthMethod) {'
 
 echo "mutation: $pass killed, $failed failed"
 [ "$failed" = 0 ]

@@ -195,3 +195,49 @@ kagent agents keep working during the cut-over (Step 9). The compatibility
 as today. Lab action names map to v1 names: `set_deployment_replicas` →
 `scale_deployment`, `restore_deployment_rollout` → `restore_rollout`,
 `evict_unhealthy_owned_pod` → `evict_unhealthy_pod`.
+
+## 10. Implementation notes (Step 6)
+
+`internal/engine` implements §3–§7 with these deviations from the §4 sketch. Each
+keeps or tightens the contract.
+
+- **Revalidate is re-planning.** The engine re-evaluates the policy against the
+  live target (labels and annotations from the read identity) and re-runs
+  `Plan` with the stored parameters; the canonical `before`, `request`,
+  `expected`, `parameters` and target must equal the approved proposal. Any
+  difference is `STATE_CHANGED` (or the policy's refusal), recorded as a
+  `REVALIDATION_REFUSED` event; nothing is consumed. Under a mandate, `Plan`
+  also checks the mandate's pins.
+- **Submit is in the engine.** Plugins produce an `APICall` (a JSON Patch with
+  `test` preconditions on `metadata.uid` and `metadata.resourceVersion`, or an
+  Eviction with `deleteOptions.preconditions`); it is stored canonically as the
+  proposal's `request` and covered by its digest. After the claim, the engine
+  sends exactly that stored request, once. Patches also add the transition
+  annotation; an Eviction has none (the evicted Pod is gone).
+- **`ValidateRule` and `TierFloor`** live in `internal/policy` (loader rules
+  P1–P10, `actions` floors); the engine re-checks the tier at execution.
+- **`Pins`** is a plugin method: what a mandate binds (evict: Deployment UID,
+  spec digest, PDB UID and spec digest; restore: Deployment UID and the
+  normalized template digest of the healthy current revision).
+- **`Suggest`** (reconciliation classification) is Step 8.
+- **Writer contract (for Step 7).** `nil` is 2xx; `*APIError` carries an HTTP
+  status; `*NotSentError` is only for failures before any byte was sent. Any
+  other error is `UNKNOWN`. The outcome is recorded with a context that the
+  caller cannot cancel.
+- **Expiry after the claim** is the earliest of the proposal, the authorization
+  and the mandate expiry; past it, the operation is `NOT_SUBMITTED`.
+- **Witness observation** (`ok.attestation/v1`): canonical JSON
+  `{schema, witness, operation_id, purpose, cluster_uid, target, target_uid,
+  observed_at, objects, observed}`, signed with Ed25519 over the payload bytes;
+  `payload_digest = sha256(payload)`. The engine refuses an unknown key, a bad
+  signature, a non-canonical or non-strict payload, a witness identity that does
+  not match the key, an observation of another operation, cluster, target or
+  object set, and an observation not after the claim, more than 5 s in the
+  future or older than 60 s. Refusals are recorded as `WITNESS_REJECTED`.
+- **Detector loop.** Each `ACTIVE` mandate is checked at most once per
+  `min_interval_seconds` per process; the store independently refuses a
+  submission inside the interval (`MANDATE_INTERVAL`), so a restart cannot
+  shorten it.
+- **Proposers** must be authenticated principals (`oidc`, `dev` or `service`);
+  `origin` is `human` or `agent` through `Propose`, `detector` only from the
+  loop.

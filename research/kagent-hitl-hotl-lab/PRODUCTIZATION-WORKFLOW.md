@@ -62,7 +62,7 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 | 3 | Module scaffold + dependency strategy | new Go module at the target path approved at Checkpoint 1; pinned `go.sum`; offline-reproducible builds; aggregate `make verify` target; no behavior | ✅ |
 | 4 | Policy-as-Code registry | typed policy loader + validator + JSON Schema; the lab's hard-coded namespace, fixtures and replica cap expressed as a policy file; parity tests | ✅ |
 | 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ✅ |
-| 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ⬜ |
+| 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ✅ |
 | 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ⬜ |
 | 8 | Reconciliation API | engine + API for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual diff, authenticated acknowledgement; mutation tests | ⬜ |
 | 9 | Executor cut-over **[live]** | lab executor binaries run on the new engine with wire-compatible `/mcp`; offline parity suite; live lab HITL + HOTL re-verified | ⬜ |
@@ -238,3 +238,63 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 - Not yet: the engine and the binary do not use the store (Step 6); PostgreSQL
   remains Step 18; the race detector needs cgo and is not available in the
   offline builder (NOT PROVEN under `-race`).
+
+### Step 6: Unified authorization engine
+
+- Start (2026-12-09): opencode's engine draft (preserved on
+  `wip/ok-236-opencode-draft`) was not reused. It targeted the old store API,
+  ran its preflight outside any transaction, and its result classification
+  mapped 5xx to `REFUSED`, which clears the target block (fail-open). The engine
+  was written against `spec/engine.md`, with plugin logic ported from the
+  running lab (`kubernetes.go`, `rollout.go`, `repair_kubernetes.go`,
+  `repair.go`).
+- `internal/engine`: one engine for one-time authorizations and standing
+  mandates. `Propose` evaluates the policy on live labels and annotations,
+  decodes parameters strictly, plans one exact API call and stores the proposal
+  with its review artifact and digests. `ExecuteAuthorized` and the detector
+  loop share the §5 sequence: ledger preflight (no live read for refused
+  authority), policy re-evaluation and re-planning (the fresh plan must equal
+  the approved one), claim, expiry re-check (`NOT_SUBMITTED` when the authority
+  ran out after the claim), exactly one call, recorded outcome (also when the
+  caller cancels). `Verify` accepts only a signed, fresh witness observation of
+  this operation and needs the transition annotation; at
+  `verifyTimeoutSeconds` the operation becomes `UNVERIFIED` and stays blocked.
+  `Start` binds the cluster and policy and converts crash leftovers to `UNKNOWN`.
+- Plugins: scale, image, ingress (HITL only); restore and evict (HOTL-capable,
+  with pins). Requirements from the policy: minimum replicas, PDB present,
+  unique, current and covering the Deployment, the stateless-unprivileged
+  profile, autoscaler refusal, and failure signals and exit codes for eviction.
+  `propose_git_pr` is refused as `PLUGIN_UNAVAILABLE` until Step 15.
+- Store additions: `Proposal`, `Authorization` and `ActiveMandates` getters;
+  the authorization TTL comes from the policy (`oneTime.ttlSeconds`). The policy
+  loader now keeps the canonical document so the engine can store it.
+- Ported tests (37 in `internal/engine`, against an in-memory API server that
+  applies JSON Patch `test` preconditions and Eviction preconditions, and a
+  signing witness): approved-exactly-once with the exact patch; replay; 16
+  concurrent executions → one write; parameter, scope, GitOps, autoscaler and
+  plugin refusals; digest binding; state change after approval (6 kinds, the
+  authority stays `ISSUED`); expiry while revalidating and between claim and
+  submit; missing, revoked, rejected, expired and foreign authority; standing
+  grants refused for HITL actions and outside limits; every submit outcome with
+  its block and authority effect; persistence failure before submit; lost
+  result → `UNKNOWN` after restart, never replayed; image and ingress changes;
+  a writer acknowledgement or someone else's identical change is not
+  verification; 11 forged or stale witness variants; mandate eviction with
+  verification, interval and healthy checks; 12 eviction refusals; six failure
+  signals each on its own; revoked, expired and exhausted mandates; revocation
+  during revalidation wins; pins (template, PDB, recreation); PDB 429; an
+  uncertain outcome suspends only its mandate and blocks only its Deployment
+  across a restart; restore one-time and under a mandate (pinned template
+  only); detector proposals bound to their mandate; policy change stops
+  mandates.
+- New guard found by a test: a proposal without an authenticated proposer
+  reached the ledger's `CHECK` constraint; the engine now refuses it as
+  `BAD_REQUEST`.
+- Mutation: `make mutation` has 126 mutants (34 policy/JCS, 37 store, 55
+  engine); all killed. Two equivalent mutants were dropped and documented
+  (`request` comparison during revalidation follows from `before` and the
+  parameters; strict decoding of the engine's own stored request).
+- Not yet: no `client-go` adapter (Step 7: the `LiveReader`, `Writer` and
+  `Witness` implementations, including the `NotSentError` contract); no
+  reconciliation classification (`Suggest`, Step 8); the lab executors and the
+  binary do not run the engine (Step 9). Nothing was run against a cluster.

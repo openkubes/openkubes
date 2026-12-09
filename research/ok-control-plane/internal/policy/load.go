@@ -85,7 +85,11 @@ func Load(data []byte, rt Runtime) (*Policy, error) {
 		return nil, fail("SCHEMA", "", "%v", err)
 	}
 	// P12: the digest covers the document as written, before defaults.
-	digest, err := jcs.Digest(js)
+	canonical, err := jcs.Canonicalize(js)
+	if err != nil {
+		return nil, fail("P12", "", "%v", err)
+	}
+	digest, err := jcs.Digest(canonical)
 	if err != nil {
 		return nil, fail("P12", "", "%v", err)
 	}
@@ -99,7 +103,7 @@ func Load(data []byte, rt Runtime) (*Policy, error) {
 	if err := check(p, rt); err != nil {
 		return nil, err
 	}
-	p.digest = digest
+	p.digest, p.document = digest, string(canonical)
 	return p, nil
 }
 

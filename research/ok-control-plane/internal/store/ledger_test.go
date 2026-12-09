@@ -142,27 +142,27 @@ func TestDecisionsBindTheDigestsTheHumanSaw(t *testing.T) {
 func TestAuthorizationNeedsDistinctApprovals(t *testing.T) {
 	f := newFx(t)
 	p := f.proposal(web())
-	_, err := f.s.IssueAuthorization(ctx, p.ID, 1)
+	_, err := f.s.IssueAuthorization(ctx, p.ID, 1, time.Hour)
 	wantCode(t, err, CodeApprovalsMissing)
 	f.must(f.decide("proposal", p.ID, p.Digest, p.ReviewDigest, "approve", "alice"))
 	if err := f.decide("proposal", p.ID, p.Digest, p.ReviewDigest, "approve", "alice"); err == nil {
 		t.Fatal("the same principal decided twice")
 	}
-	_, err = f.s.IssueAuthorization(ctx, p.ID, 2)
+	_, err = f.s.IssueAuthorization(ctx, p.ID, 2, time.Hour)
 	wantCode(t, err, CodeApprovalsMissing)
 	f.must(f.decide("proposal", p.ID, p.Digest, p.ReviewDigest, "approve", "bob"))
-	a, err := f.s.IssueAuthorization(ctx, p.ID, 2)
+	a, err := f.s.IssueAuthorization(ctx, p.ID, 2, time.Hour)
 	f.must(err)
 	if a.ExpiresAt != p.ExpiresAt || a.ProposalDigest != p.Digest {
 		t.Fatalf("authorization does not bind the proposal: %+v", a)
 	}
-	_, err = f.s.IssueAuthorization(ctx, p.ID, 1)
+	_, err = f.s.IssueAuthorization(ctx, p.ID, 1, time.Hour)
 	wantCode(t, err, CodeProposalState)
 
 	d := f.proposal(tgt("db"), func(p *Proposal) { p.Origin = "human" })
 	f.must(f.decide("proposal", d.ID, d.Digest, d.ReviewDigest, "approve", "alice"))
 	f.clk.Advance(2 * time.Hour)
-	_, err = f.s.IssueAuthorization(ctx, d.ID, 1)
+	_, err = f.s.IssueAuthorization(ctx, d.ID, 1, time.Hour)
 	wantCode(t, err, CodeProposalExpired)
 }
 
@@ -614,4 +614,39 @@ func TestClaimChecksAuthorizationExpiry(t *testing.T) {
 	f.clk.Advance(2 * time.Minute)
 	_, err := f.s.Claim(ctx, hitlReq(p, Authorization{ID: id}))
 	wantCode(t, err, CodeAuthorizationExpiry)
+}
+
+func TestAuthorizationTTLAndReads(t *testing.T) {
+	f := newFx(t)
+	p := f.proposal(web())
+	f.must(f.decide("proposal", p.ID, p.Digest, p.ReviewDigest, "approve", "alice"))
+	a, err := f.s.IssueAuthorization(ctx, p.ID, 1, 2*time.Minute)
+	f.must(err)
+	if a.ExpiresAt != Timestamp(f.clk.Now().Add(2*time.Minute)) {
+		t.Fatalf("authorization expires %s, want issue time + ttl", a.ExpiresAt)
+	}
+	if got, err := f.s.Authorization(ctx, a.ID); err != nil || got != a {
+		t.Fatalf("authorization read back %+v, %v; want %+v", got, err, a)
+	}
+	_, err = f.s.Authorization(ctx, NewID())
+	wantCode(t, err, CodeNotFound)
+	got, err := f.s.Proposal(ctx, p.ID)
+	f.must(err)
+	p.Status = "AUTHORIZED"
+	if got.Digest != p.Digest || got.Request != p.Request || got.Target != p.Target || got.Status != "AUTHORIZED" || got.Proposer.SUB != p.Proposer.SUB {
+		t.Fatalf("read back %+v", got)
+	}
+	f.clk.Advance(3 * time.Minute)
+	_, err = f.s.Claim(ctx, hitlReq(p, a))
+	wantCode(t, err, CodeAuthorizationExpiry)
+
+	m := f.activeMandate(tgt("db"), 3, 60)
+	f.must(f.s.RevokeMandate(ctx, f.activeMandate(tgt("api"), 3, 60).ID, human("carol"), "x"))
+	ms, err := f.s.ActiveMandates(ctx)
+	f.must(err)
+	if len(ms) != 1 || ms[0].ID != m.ID {
+		t.Fatalf("active mandates %+v", ms)
+	}
+	_, err = f.s.Proposal(ctx, NewID())
+	wantCode(t, err, CodeNotFound)
 }

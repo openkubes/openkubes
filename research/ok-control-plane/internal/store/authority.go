@@ -172,8 +172,12 @@ func approvals(ctx context.Context, tx *sql.Tx, typ, id, digest string, required
 }
 
 // IssueAuthorization turns enough approvals of a PENDING, unexpired, non-detector
-// proposal into one-time authority that expires with the proposal.
-func (s *SQLite) IssueAuthorization(ctx context.Context, proposalID string, approvalsRequired int) (Authorization, error) {
+// proposal into one-time authority. It expires after ttl, or with the proposal
+// if that is sooner.
+func (s *SQLite) IssueAuthorization(ctx context.Context, proposalID string, approvalsRequired int, ttl time.Duration) (Authorization, error) {
+	if ttl <= 0 {
+		return Authorization{}, refuse(CodeBadRequest, "authorization ttl must be positive")
+	}
 	var a Authorization
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		var digest, review, status, origin, expires string
@@ -196,6 +200,9 @@ func (s *SQLite) IssueAuthorization(ctx context.Context, proposalID string, appr
 		}
 		if err := approvals(ctx, tx, "proposal", proposalID, digest, approvalsRequired); err != nil {
 			return err
+		}
+		if until := Timestamp(s.now().Add(ttl)); until < expires {
+			expires = until
 		}
 		a = Authorization{ID: NewID(), ProposalID: proposalID, ProposalDigest: digest, ReviewDigest: review, IssuedAt: now, ExpiresAt: expires, Status: "ISSUED"}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO authorizations (id, proposal_id, proposal_digest, review_digest, issued_at, expires_at, status, status_changed_at)
@@ -349,4 +356,72 @@ func mandateRow(ctx context.Context, tx *sql.Tx, id string) (Mandate, error) {
 	m.CanonicalizerVersion = jcs.Profile // v1 schema has no column; only one profile exists
 	m.ActivatedAt, m.ExpiresAt, m.LastSubmissionAt, m.StatusReason = activated.String, expires.String, last.String, reason.String
 	return m, err
+}
+
+// Proposal reads one proposal.
+func (s *SQLite) Proposal(ctx context.Context, id string) (Proposal, error) {
+	var p Proposal
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		var mandate, intent sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT id, cluster_uid, policy_digest, rule_name, action, namespace, target_kind, target_name,
+			target_uid, tier, origin, proposer_iss, proposer_sub, auth_method, mandate_id, intent_ref, parameters, before_state, request,
+			expected, review_artifact, canonicalizer_version, renderer_version, review_digest, digest, created_at, expires_at, status
+			FROM proposals WHERE id = ?`, id).Scan(&p.ID, &p.ClusterUID, &p.PolicyDigest, &p.RuleName, &p.Action, &p.Target.Namespace,
+			&p.Target.Kind, &p.Target.Name, &p.Target.UID, &p.Tier, &p.Origin, &p.Proposer.ISS, &p.Proposer.SUB, &p.Proposer.AuthMethod,
+			&mandate, &intent, &p.Parameters, &p.Before, &p.Request, &p.Expected, &p.ReviewArtifact, &p.CanonicalizerVersion,
+			&p.RendererVersion, &p.ReviewDigest, &p.Digest, &p.CreatedAt, &p.ExpiresAt, &p.Status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return refuse(CodeNotFound, "proposal %s does not exist", id)
+		}
+		p.MandateID, p.IntentRef = mandate.String, intent.String
+		return err
+	})
+	return p, err
+}
+
+// ActiveMandates lists the ACTIVE mandates, oldest first.
+func (s *SQLite) ActiveMandates(ctx context.Context) ([]Mandate, error) {
+	var out []Mandate
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM mandates WHERE status = 'ACTIVE' ORDER BY activated_at, id`)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			m, err := mandateRow(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// Authorization reads one authorization.
+func (s *SQLite) Authorization(ctx context.Context, id string) (Authorization, error) {
+	var a Authorization
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT id, proposal_id, proposal_digest, review_digest, issued_at, expires_at, status
+			FROM authorizations WHERE id = ?`, id).Scan(&a.ID, &a.ProposalID, &a.ProposalDigest, &a.ReviewDigest, &a.IssuedAt, &a.ExpiresAt, &a.Status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return refuse(CodeNotFound, "authorization %s does not exist", id)
+		}
+		return err
+	})
+	return a, err
 }

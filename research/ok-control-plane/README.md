@@ -15,7 +15,7 @@ and as the parity baseline until Step 19 of
 
 | Contract | File | Checked by |
 |---|---|---|
-| Engine: roles, canonicalization, digests, plugin interface, execution sequence, error classification | [spec/engine.md](spec/engine.md) | `ok-jcs-v1`: [internal/jcs](internal/jcs/) tests (RFC 8785 vectors); the rest from Step 6 |
+| Engine: roles, canonicalization, digests, plugin interface, execution sequence, error classification | [spec/engine.md](spec/engine.md) | `ok-jcs-v1`: [internal/jcs](internal/jcs/) tests (RFC 8785 vectors); [internal/engine](internal/engine/): §5 sequence, §6 classification, §7 detector loop, five plugins, signed witness checks (in-memory cluster; `client-go` from Step 7) |
 | Normative HTTP API | [spec/api.openapi.yaml](spec/api.openapi.yaml) | YAML parse; OpenAPI lint from Step 3 |
 | Capability policy | [spec/policy.schema.json](spec/policy.schema.json), [spec/policy.md](spec/policy.md), [examples](spec/examples/) | [internal/policy](internal/policy/): loader rules P1–P12, evaluation, lab parity |
 | Ledger schema and store | [spec/store/0001_init.sqlite.sql](spec/store/0001_init.sqlite.sql), [spec/store.md](spec/store.md) | [internal/store](internal/store/): state machine, TOCTOU-safe claim, concurrency across handles, SIGKILL crash tests, chain tamper tests, signed export and archival; schema guards: [smoke-test.sh](spec/store/smoke-test.sh), [mutation-test.sh](spec/store/mutation-test.sh) |
@@ -39,7 +39,7 @@ and as the parity baseline until Step 19 of
 ```sh
 make deps     # once, needs network: resolves modules into .runtime/ and go.sum
 make verify   # offline gate: gofmt, vet, tests, build, mutation, ledger checks, yamllint
-make mutation # 71 mutants of the policy, JCS and store guards; each must fail the tests
+make mutation # 126 mutants of the policy, JCS, store and engine guards; each must fail the tests
 
 # Validate a policy (from the pinned builder; product binaries never need make):
 go run ./cmd/ok-control-plane policy check --control-plane-namespaces kagent-execution,kagent spec/examples/kagent-lab.policy.yaml
@@ -70,4 +70,22 @@ Every connection gets `foreign_keys`, `WAL`, `synchronous=FULL` and
 `busy_timeout` through the DSN. There is no capacity cap: a ledger with more than
 10 000 events and 300 operations keeps working and reopens (the lab disabled
 itself at 256/4096, audit S8). Retention archives finished records into a signed
-export before deleting them. The engine does not use the store yet (Step 6).
+export before deleting them.
+
+### Engine (Step 6)
+
+[`internal/engine`](internal/engine/) is the one authorization engine for both
+grant modes: a one-time authorization (HITL) and a standing mandate (HOTL)
+execute through the same sequence (`spec/engine.md` §5): ledger preflight,
+policy re-evaluation and re-planning against live state (the fresh plan must be
+identical to the approved one), the claim that consumes the authority, an
+expiry re-check, exactly one API call, the recorded outcome. Outcomes are
+classified per §6, defaulting to `UNKNOWN`. Verification accepts only an
+Ed25519-signed observation from a configured witness key that answers this
+operation, was made after the claim, and shows this operation's transition
+annotation. Plugins: `scale_deployment`, `set_deployment_image`,
+`set_ingress_backend` (HITL only), `restore_rollout`, `evict_unhealthy_pod`
+(HOTL-capable); `propose_git_pr` is refused until Step 15. The engine talks to
+Kubernetes only through the `LiveReader`, `Writer` and `Witness` interfaces;
+Step 7 provides them with `client-go`. The binary does not run the engine yet
+(Step 9).

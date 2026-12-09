@@ -42,7 +42,7 @@ test: | $(RUNTIME) ## Unit and contract tests, offline
 build: | $(RUNTIME) ## Build binaries, offline
 	@$(OFFLINE) go build -trimpath -o /dev/null ./...
 
-mutation: | $(RUNTIME) ## Break each policy/JCS guard once; every mutant must fail the tests, offline
+mutation: | $(RUNTIME) ## Break each policy/JCS/store/engine guard once; every mutant must fail the tests, offline
 	@$(OFFLINE) sh tests/go-mutations.sh
 
 store-check: ## Ledger schema guards and their mutation test (needs sqlite3)

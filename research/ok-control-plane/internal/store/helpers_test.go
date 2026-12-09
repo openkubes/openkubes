@@ -150,7 +150,7 @@ func (f *fx) authorized(target Target) (Proposal, Authorization) {
 	f.t.Helper()
 	p := f.proposal(target)
 	f.must(f.decide("proposal", p.ID, p.Digest, p.ReviewDigest, "approve", "alice"))
-	a, err := f.s.IssueAuthorization(ctx, p.ID, 1)
+	a, err := f.s.IssueAuthorization(ctx, p.ID, 1, time.Hour)
 	f.must(err)
 	return p, a
 }

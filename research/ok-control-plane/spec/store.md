@@ -142,3 +142,12 @@ Other choices:
   adds the column.
 - `SweepExpired` marks expired proposals, authorizations and mandates so that
   retention can archive them. `Claim` checks expiry itself and never depends on it.
+
+## Additions (Step 6)
+
+- `Proposal(id)`, `Authorization(id)` and `ActiveMandates()` read back what the
+  engine needs for revalidation, the post-claim expiry check and the detector
+  loop.
+- `IssueAuthorization(proposalID, approvalsRequired, ttl)`: the authorization
+  expires after `policy.approvals.oneTime.ttlSeconds` or with its proposal,
+  whichever is sooner (lab: 120 s, `core.go:361`).
