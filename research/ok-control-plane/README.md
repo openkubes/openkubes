@@ -15,9 +15,9 @@ and as the parity baseline until Step 19 of
 
 | Contract | File | Checked by |
 |---|---|---|
-| Engine: roles, canonicalization, digests, plugin interface, execution sequence, error classification | [spec/engine.md](spec/engine.md) | review; Go tests from Step 4 |
+| Engine: roles, canonicalization, digests, plugin interface, execution sequence, error classification | [spec/engine.md](spec/engine.md) | `ok-jcs-v1`: [internal/jcs](internal/jcs/) tests (RFC 8785 vectors); the rest from Step 6 |
 | Normative HTTP API | [spec/api.openapi.yaml](spec/api.openapi.yaml) | YAML parse; OpenAPI lint from Step 3 |
-| Capability policy | [spec/policy.schema.json](spec/policy.schema.json), [spec/policy.md](spec/policy.md), [examples](spec/examples/) | schema validation in the Step 4 loader |
+| Capability policy | [spec/policy.schema.json](spec/policy.schema.json), [spec/policy.md](spec/policy.md), [examples](spec/examples/) | [internal/policy](internal/policy/): loader rules P1–P12, evaluation, lab parity |
 | Ledger schema | [spec/store/0001_init.sqlite.sql](spec/store/0001_init.sqlite.sql), [spec/store.md](spec/store.md) | [smoke-test.sh](spec/store/smoke-test.sh), [mutation-test.sh](spec/store/mutation-test.sh) |
 | `UNKNOWN`/`UNVERIFIED` reconciliation | [spec/reconciliation.md](spec/reconciliation.md) | store triggers now; Go tests from Step 8 |
 | Identity, roles, transport | [spec/identity.md](spec/identity.md) | Step 16–17 |
@@ -38,5 +38,24 @@ and as the parity baseline until Step 19 of
 
 ```sh
 make deps     # once, needs network: resolves modules into .runtime/ and go.sum
-make verify   # offline gate: gofmt, vet, tests, build, ledger checks, yamllint
+make verify   # offline gate: gofmt, vet, tests, build, mutation, ledger checks, yamllint
+make mutation # 33 mutants of the policy and JCS guards; each must fail the tests
+
+# Validate a policy (from the pinned builder; product binaries never need make):
+go run ./cmd/ok-control-plane policy check --control-plane-namespaces kagent-execution,kagent spec/examples/kagent-lab.policy.yaml
 ```
+
+### Lab parity (Step 4)
+
+The lab executor is the baseline. Its bounds and decisions are recorded once, in
+[`../kagent-hitl-hotl-lab/executor/testdata/policy-parity.json`](../kagent-hitl-hotl-lab/executor/testdata/policy-parity.json),
+and checked from both sides: the lab's `policy_parity_test.go` (runs in
+`make test-executor`) and this module's `internal/policy/parity_test.go` (runs in
+`make test`, which mounts the fixture read-only; a missing fixture fails). The
+policy may be stricter than the lab, never looser, and each stricter case states
+why. Today: images outside `docker.io/library/` and uppercase repositories (audit
+S6). The lab refuses every mutation on a GitOps-managed object, eviction
+included; the policy does the same (open decision D8 in
+[spec/policy.md](spec/policy.md#open-decisions)). Lab-side, scale, ingress and
+eviction refusals are executed; image and restore refusals are cited from
+`rollout.go`.

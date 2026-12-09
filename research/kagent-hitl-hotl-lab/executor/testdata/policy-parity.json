@@ -1,0 +1,433 @@
+{
+  "schema": "ok236.policy-parity/v1",
+  "about": "Lab authority bounds (this directory's executor) versus research/ok-control-plane/spec/examples/kagent-lab.policy.yaml. The lab side is checked by policy_parity_test.go here, the policy side by internal/policy/parity_test.go there. Where they differ, the policy must be the stricter side and the case names why.",
+  "actions": {
+    "set_deployment_replicas": "scale_deployment",
+    "set_deployment_image": "set_deployment_image",
+    "restore_deployment_rollout": "restore_rollout",
+    "set_ingress_backend": "set_ingress_backend",
+    "evict_unhealthy_owned_pod": "evict_unhealthy_pod"
+  },
+  "constants": {
+    "namespace": "kagent-lab",
+    "maxReplicas": 10,
+    "fixtureExitCode": 23,
+    "maxParallelMandates": 10,
+    "mandateDeployment": "hotl-cart"
+  },
+  "changes": [
+    {
+      "case": "scale to 3",
+      "change": {
+        "action": "set_deployment_replicas",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "replicas": 3
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "scale to the minimum 1",
+      "change": {
+        "action": "set_deployment_replicas",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "replicas": 1
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "scale to the cap 10",
+      "change": {
+        "action": "set_deployment_replicas",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "replicas": 10
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "scale above the cap",
+      "change": {
+        "action": "set_deployment_replicas",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "replicas": 11
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "scale to zero",
+      "change": {
+        "action": "set_deployment_replicas",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "replicas": 0
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "scale outside the namespace",
+      "change": {
+        "action": "set_deployment_replicas",
+        "namespace": "default",
+        "name": "web",
+        "replicas": 3
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "scale an invalid name",
+      "change": {
+        "action": "set_deployment_replicas",
+        "namespace": "kagent-lab",
+        "name": "Bad_Name",
+        "replicas": 3
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "image busybox tag",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "worker=busybox:1.37.0"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "image fully qualified",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "worker=docker.io/library/busybox:1.37.0"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "image by digest",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "worker=busybox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "image from another registry",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "worker=ghcr.io/acme/app:1"
+      },
+      "lab": true,
+      "policy": false,
+      "stricter": "registry allow-list (audit S6): the lab accepts any reference matching a character regex"
+    },
+    {
+      "case": "image with uppercase repository",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "worker=Busybox:1"
+      },
+      "lab": true,
+      "policy": false,
+      "stricter": "uppercase repositories are not valid image references"
+    },
+    {
+      "case": "image with shell characters",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "worker=busybox:1;rm"
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "image invalid container",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "Worker=busybox:1.37.0"
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "image outside the namespace",
+      "change": {
+        "action": "set_deployment_image",
+        "namespace": "kube-system",
+        "name": "web",
+        "parameter": "worker=busybox:1.37.0"
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "restore a revision",
+      "change": {
+        "action": "restore_deployment_rollout",
+        "namespace": "kagent-lab",
+        "name": "web",
+        "parameter": "1"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "restore outside the namespace",
+      "change": {
+        "action": "restore_deployment_rollout",
+        "namespace": "default",
+        "name": "web",
+        "parameter": "1"
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "ingress to healthy",
+      "change": {
+        "action": "set_ingress_backend",
+        "namespace": "kagent-lab",
+        "name": "lab-ingress",
+        "backend": "healthy"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "ingress to healthy-alt",
+      "change": {
+        "action": "set_ingress_backend",
+        "namespace": "kagent-lab",
+        "name": "lab-ingress",
+        "backend": "healthy-alt"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "ingress to another backend",
+      "change": {
+        "action": "set_ingress_backend",
+        "namespace": "kagent-lab",
+        "name": "lab-ingress",
+        "backend": "attacker"
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "another ingress",
+      "change": {
+        "action": "set_ingress_backend",
+        "namespace": "kagent-lab",
+        "name": "other-ingress",
+        "backend": "healthy"
+      },
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "unknown action",
+      "change": {
+        "action": "delete_deployment",
+        "namespace": "kagent-lab",
+        "name": "web"
+      },
+      "lab": false,
+      "policy": false
+    }
+  ],
+  "mandates": [
+    {
+      "case": "largest allowed",
+      "ttlSeconds": 3600,
+      "maxUses": 10,
+      "minIntervalSeconds": 60,
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "smallest allowed",
+      "ttlSeconds": 1,
+      "maxUses": 1,
+      "minIntervalSeconds": 60,
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "longest interval",
+      "ttlSeconds": 600,
+      "maxUses": 3,
+      "minIntervalSeconds": 3600,
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "TTL above one hour",
+      "ttlSeconds": 3601,
+      "maxUses": 3,
+      "minIntervalSeconds": 60,
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "zero TTL",
+      "ttlSeconds": 0,
+      "maxUses": 3,
+      "minIntervalSeconds": 60,
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "eleven uses",
+      "ttlSeconds": 600,
+      "maxUses": 11,
+      "minIntervalSeconds": 60,
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "zero uses",
+      "ttlSeconds": 600,
+      "maxUses": 0,
+      "minIntervalSeconds": 60,
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "interval below 60 s",
+      "ttlSeconds": 600,
+      "maxUses": 3,
+      "minIntervalSeconds": 59,
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "interval above one hour",
+      "ttlSeconds": 600,
+      "maxUses": 3,
+      "minIntervalSeconds": 3601,
+      "lab": false,
+      "policy": false
+    }
+  ],
+  "gitops": [
+    {
+      "case": "plain object",
+      "labels": {
+        "app": "web"
+      },
+      "annotations": {},
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "Argo CD instance label",
+      "labels": {
+        "argocd.argoproj.io/instance": "shop"
+      },
+      "annotations": {},
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "Argo CD tracking annotation",
+      "labels": {},
+      "annotations": {
+        "argocd.argoproj.io/tracking-id": "shop:apps/Deployment:x/web"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "Flux Kustomization label",
+      "labels": {
+        "kustomize.toolkit.fluxcd.io/name": "apps"
+      },
+      "annotations": {},
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "Flux HelmRelease label",
+      "labels": {
+        "helm.toolkit.fluxcd.io/name": "web"
+      },
+      "annotations": {},
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "Helm release annotation",
+      "labels": {},
+      "annotations": {
+        "meta.helm.sh/release-name": "web"
+      },
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "managed-by Helm",
+      "labels": {
+        "app.kubernetes.io/managed-by": "Helm"
+      },
+      "annotations": {},
+      "lab": true,
+      "policy": true
+    },
+    {
+      "case": "managed-by kustomize",
+      "labels": {
+        "app.kubernetes.io/managed-by": "kustomize"
+      },
+      "annotations": {},
+      "lab": false,
+      "policy": false
+    },
+    {
+      "case": "Argo CD instance as annotation only",
+      "labels": {},
+      "annotations": {
+        "argocd.argoproj.io/instance": "shop"
+      },
+      "lab": false,
+      "policy": false
+    }
+  ],
+  "gitopsRefused": {
+    "actions": [
+      "set_deployment_replicas",
+      "set_ingress_backend",
+      "evict_unhealthy_owned_pod",
+      "set_deployment_image",
+      "restore_deployment_rollout"
+    ],
+    "labels": {
+      "argocd.argoproj.io/instance": "shop"
+    },
+    "note": "The lab refuses every one of these on a GitOps-managed object (kubernetes.go Get, repair_kubernetes.go Observe, rollout.go). policy_parity_test.go executes the first three; image and restore are source-cited (rollout.go ManagedByGitOps)."
+  }
+}

@@ -5,6 +5,7 @@ COPY go.mod *.go ./
 COPY modeleval ./modeleval
 COPY operatorui ./operatorui
 COPY cmd ./cmd
+COPY testdata ./testdata
 RUN go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/lab .
 FROM scratch
 COPY --from=build /out/lab /lab

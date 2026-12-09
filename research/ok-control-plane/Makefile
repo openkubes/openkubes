@@ -10,11 +10,14 @@ SHELL := /bin/bash
 GO_BUILD_IMAGE ?= golang:1.27.3-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18
 RUNTIME := $(CURDIR)/.runtime
 GO_DIRS := cmd internal spec
-MOUNTS := -v "$(CURDIR):/src" -v "$(RUNTIME)/gomodcache:/go/pkg/mod" -v "$(RUNTIME)/gocache:/root/.cache/go-build" -w /src
+# The lab executor is the parity baseline (Step 4): its fixture is mounted read-only.
+LAB_PARITY := $(CURDIR)/../kagent-hitl-hotl-lab/executor/testdata/policy-parity.json
+MOUNTS := -v "$(CURDIR):/src" -v "$(RUNTIME)/gomodcache:/go/pkg/mod" -v "$(RUNTIME)/gocache:/root/.cache/go-build" \
+	-v "$(LAB_PARITY):/parity/policy-parity.json:ro" -e OK_LAB_PARITY_FIXTURE=/parity/policy-parity.json -w /src
 OFFLINE := docker run --rm --network none -e GOTOOLCHAIN=local -e GOFLAGS=-mod=mod -e GOPROXY=off -e GOSUMDB=off $(MOUNTS) $(GO_BUILD_IMAGE)
 ONLINE := docker run --rm -e GOTOOLCHAIN=local -e GOFLAGS=-mod=mod $(MOUNTS) $(GO_BUILD_IMAGE)
 
-.PHONY: help deps fmt fmt-check vet test build verify store-check spec-lint
+.PHONY: help deps fmt fmt-check vet test build verify store-check spec-lint mutation
 help:
 	@awk 'BEGIN {FS = ": ## "} /^[a-z-]+: ## / {printf "%-12s %s\n", $$1, $$2}' Makefile
 
@@ -39,6 +42,9 @@ test: | $(RUNTIME) ## Unit and contract tests, offline
 build: | $(RUNTIME) ## Build binaries, offline
 	@$(OFFLINE) go build -trimpath -o /dev/null ./...
 
+mutation: | $(RUNTIME) ## Break each policy/JCS guard once; every mutant must fail the tests, offline
+	@$(OFFLINE) sh tests/go-mutations.sh
+
 store-check: ## Ledger schema guards and their mutation test (needs sqlite3)
 	@bash spec/store/smoke-test.sh | tail -1
 	@bash spec/store/mutation-test.sh
@@ -46,5 +52,5 @@ store-check: ## Ledger schema guards and their mutation test (needs sqlite3)
 spec-lint: ## Lint the YAML contract artifacts (needs yamllint)
 	@yamllint -d '{extends: default, rules: {document-start: disable, line-length: disable}}' spec/api.openapi.yaml spec/examples/*.yaml
 
-verify: fmt-check vet test build store-check spec-lint ## Everything above, offline: the module's gate
+verify: fmt-check vet test build mutation store-check spec-lint ## Everything above, offline: the module's gate
 	@echo "verify: PASS"

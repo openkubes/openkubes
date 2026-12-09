@@ -39,7 +39,9 @@ and any new code builds and passes its own tests.
 | `make test-local-workflow`, `make test-local-workflow-mutation` | local workflow ordering/fail-closed |
 
 From Step 3 on, the new module's own suite (unit, mutation, later envtest)
-joins this gate behind one aggregate target.
+joins this gate behind one aggregate target: `make verify` in
+`research/ok-control-plane` (from Step 4 it includes `make mutation` and the lab
+parity tests, which read `executor/testdata/policy-parity.json`).
 
 ## Steps
 
@@ -58,7 +60,7 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
 | # | Step | Deliverable | Status |
 |---|---|---|---|
 | 3 | Module scaffold + dependency strategy | new Go module at the target path approved at Checkpoint 1; pinned `go.sum`; offline-reproducible builds; aggregate `make verify` target; no behavior | ✅ |
-| 4 | Policy-as-Code registry | typed policy loader + validator + JSON Schema; the lab's hard-coded namespace, fixtures and replica cap expressed as a policy file; parity tests | ⬜ |
+| 4 | Policy-as-Code registry | typed policy loader + validator + JSON Schema; the lab's hard-coded namespace, fixtures and replica cap expressed as a policy file; parity tests | ✅ |
 | 5 | Transactional store | store interface; SQLite implementation (migrations, locking, retention, append-only audit export); concurrency and crash tests; removes the 256/4096 "brick" caps by design | ⬜ |
 | 6 | Unified authorization engine | one engine with `one-time` / `standing` grant modes and typed action plugins (scale, image, restore, evict, ingress); TOCTOU sequence; fail-closed states; existing HITL/HOTL tests ported; mutation suite | ⬜ |
 | 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ⬜ |
@@ -160,3 +162,31 @@ Status legend: ✅ done · ⏸ awaiting review · ⬜ not started
   is now scoped to `cmd internal spec` and the cache was re-downloaded.
 - Deferred: removing the stray lab-root `kyverno.yaml` (L-21), to keep the lab
   untouched before the demo.
+
+### Step 4: Policy-as-Code registry
+
+- `internal/jcs`: the `ok-jcs-v1` profile. Strict JSON (no duplicate keys, trailing
+  data, invalid UTF-8, non-integers or integers beyond ±(2^53−1)) and RFC 8785
+  output, checked against the RFC's key-order and escaping vectors.
+- `internal/policy`: `Load` runs strict YAML → JSON Schema → typed decode (unknown
+  fields refused again) → loader rules P1–P10 → digest (P12), and reports every
+  violation as `<rule> <JSON pointer>: <reason>`. `Evaluate` covers policy.md
+  steps 1–4 (namespace, exactly one rule, tier floor, GitOps); `EvaluateMandate`
+  adds the HOTL-only check and limits, which are refused rather than clamped;
+  `CheckReplicas`, `CheckContainer`, `CheckImage` and `CheckIngressBackend` are the
+  parameter bounds. Live requirements remain Step 6 plugin work.
+- `ok-control-plane policy check --control-plane-namespaces NS FILE` validates a
+  policy and prints its digest; serving still refuses to start.
+- Lab parity: `executor/testdata/policy-parity.json` (22 change cases, 9 mandate
+  limit cases, 9 GitOps heuristic cases, 5 GitOps-refused actions), checked by the
+  lab (`policy_parity_test.go`, in `make test-executor`) and by the policy
+  (`internal/policy/parity_test.go`). The policy may only be stricter, with a
+  stated reason: other registries and uppercase repositories (audit S6).
+  The executor `Dockerfile` copies `testdata/` so the in-image `go test` sees it.
+- Found while doing it: the Step 2 contract let `evict_unhealthy_pod` run on
+  GitOps-managed objects, but the lab refuses that (`repair_kubernetes.go`). The
+  policy now refuses it too; whether to allow it is open decision **D8**.
+- Mutation: `make mutation` breaks 34 guards (P1–P10, schema, typed decode,
+  evaluation, GitOps, mandates, images, JCS); all 34 are killed. The first run
+  found a real gap: P6's own check had no test that reached it behind the
+  schema; a direct test was added.

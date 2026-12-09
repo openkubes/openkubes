@@ -54,6 +54,9 @@ spec:
         owner: shop-apps
         allowedChanges: [replicas, image, restore-template]
 
+    # While open decision D8 is undecided (spec/policy.md), eviction is refused
+    # on objects the shop-apps owner declares, so this rule applies only to
+    # storefront workloads outside that owner.
     - name: shop-evict-unhealthy
       action: evict_unhealthy_pod
       tier: HOTL_ELIGIBLE
