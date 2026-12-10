@@ -9,6 +9,7 @@
 set -eu
 pass=0
 failed=0
+ln -s /kagent-hitl-hotl-lab /tmp/kagent-hitl-hotl-lab
 
 mutant() { # name file old new [package]
   name=$1 file=$2 old=$3 new=$4 pkg=${5:-./internal/...}
@@ -283,6 +284,10 @@ kb "anonymous identity" identity.go 'if r.Status.UserInfo.Username == "" {' 'if 
 kb "empty scope" identity.go 'if len(scope) == 0 {' 'if false {'
 kb "secret reads permitted" identity.go '{"get", "", "secrets", ""}, {"list", "", "secrets", ""},' '{"list", "", "secrets", ""},'
 kb "cluster without UID" identity.go 'if ns.UID == "" {' 'if false {'
+
+mutant "native console accepts foreign cluster" internal/labconsole/cluster.go 'if ns.Name != "kube-system" || string(ns.UID) != c.uid {' 'if ns.Name != "kube-system" {' ./internal/labconsole/
+mutant "native console follows operator redirects" internal/labconsole/client.go 'CheckRedirect: rejectRedirect' 'CheckRedirect: nil' ./internal/labconsole/
+mutant "native confirmation ignores extra or duplicate arguments" internal/labconsole/hitl.go 'strictArguments(v.Args.Call.Args, args) != nil' 'false' ./internal/labconsole/
 
 echo "mutation: $pass killed, $failed failed"
 [ "$failed" = 0 ]

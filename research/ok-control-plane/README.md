@@ -205,3 +205,19 @@ Setting `allow_restore=true` selects restore. TTL is 60 to 3,600 seconds, and
 using a single-use mandate moves it to `EXHAUSTED`. The engine revalidates each
 claim before submission. A lost API answer or an effect that lacks verification
 blocks the target pending reconciliation.
+
+### Native lab console (Step 11)
+
+`make local-ui` from the lab builds and launches `cmd/lab-console`. The Go
+backend under `internal/labconsole` uses the dedicated local Kubernetes
+configuration, checks the owned lab namespace UID, and forwards fixed endpoints
+through `client-go`. It uses the existing namespace-scoped Operations observer
+for Deployment, ReplicaSet, Pod and Warning-event evidence, and invokes the
+native kagent task API for advisory diagnosis and HITL workflows.
+
+The browser receives snapshots via the authenticated same-origin
+`/api/events` stream. Existing JSON action requests preserve exact proposal
+bindings and route approval and mandate changes through the separate
+operator-authenticated executor endpoints. The console keeps local incident
+history and proof files. The [console guide](../kagent-hitl-hotl-lab/OPERATOR-UI.md)
+describes startup and scope.

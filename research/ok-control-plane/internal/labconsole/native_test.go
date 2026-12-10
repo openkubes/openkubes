@@ -1,0 +1,162 @@
+package labconsole
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	apps "k8s.io/api/apps/v1"
+	core "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
+	"openkubes.org/research/ok-control-plane/internal/labcompat"
+	"openkubes.org/research/ok236/executor/operatorui"
+)
+
+func TestCollectorUsesOwnerChainAndBoundedEvidence(t *testing.T) {
+	yes := true
+	owned := func(kind string, uid types.UID) []metav1.OwnerReference {
+		return []metav1.OwnerReference{{Kind: kind, UID: uid, Controller: &yes}}
+	}
+	d := apps.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: labNamespace, Name: "web", UID: "d", Labels: map[string]string{"app.kubernetes.io/managed-by": "Helm"}}}
+	rs := apps.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Namespace: labNamespace, UID: "rs", OwnerReferences: owned("Deployment", "d")}}
+	p := core.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: labNamespace, Name: "web-one", UID: "pod", OwnerReferences: owned("ReplicaSet", "rs")},
+		Status: core.PodStatus{ContainerStatuses: []core.ContainerStatus{{State: core.ContainerState{Waiting: &core.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}}}
+	foreign := p.DeepCopy()
+	foreign.Name, foreign.Namespace = "foreign", "default"
+	unrelated := p.DeepCopy()
+	unrelated.Name, unrelated.OwnerReferences = "unrelated", owned("ReplicaSet", "other")
+	events := []core.Event{}
+	for i := range 8 {
+		events = append(events, core.Event{ObjectMeta: metav1.ObjectMeta{Namespace: labNamespace, CreationTimestamp: metav1.NewTime(time.Unix(int64(i)+1, 0))},
+			Type: core.EventTypeWarning, Reason: "BackOff", Message: "private message", InvolvedObject: core.ObjectReference{UID: "pod", Name: "web-one"}})
+	}
+	w := projectWorkloads([]apps.Deployment{d}, []apps.ReplicaSet{rs}, []core.Pod{p, *foreign, *unrelated}, events)
+	if len(w) != 1 || !w[0].GitOps || w[0].Desired != 1 || len(w[0].Pods) != 1 || w[0].Pods[0].Name != "web-one" ||
+		len(w[0].Pods[0].Reasons) != 1 || w[0].Pods[0].Reasons[0] != "CrashLoopBackOff" {
+		t.Fatalf("bad ownership projection: %+v", w)
+	}
+	var warnings []map[string]any
+	if err := json.Unmarshal(w[0].Warnings, &warnings); err != nil || len(warnings) != 6 || strings.Contains(string(w[0].Warnings), "private message") {
+		t.Fatalf("bad warning projection: %s", w[0].Warnings)
+	}
+}
+
+func TestForeignClusterStopsBeforeOperatorTransport(t *testing.T) {
+	k := fake.NewClientset(&core.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: "foreign"}})
+	b := Backend{cluster: &cluster{host: k, uid: "expected"}, gate: make(chan struct{}, 1)}
+	b.client.forward = func(context.Context, destination) (string, func(), error) {
+		t.Fatal("wrong cluster reached operator transport")
+		return "", nil, nil
+	}
+	if _, err := b.Run(context.Background(), operatorui.Command{Action: "stop"}); err == nil {
+		t.Fatal("foreign cluster was accepted")
+	}
+}
+
+func TestOperatorClientKeepsDataAndRefusesRedirect(t *testing.T) {
+	var requests int
+	reason := "Literal $(shell touch canary); `touch canary`"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("operator credential missing from fixed endpoint")
+		}
+		switch r.URL.Path {
+		case "/decision":
+			var body labcompat.DecisionRequest
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Reason != reason {
+				t.Error("reason was changed")
+			}
+			_, _ = w.Write([]byte(`{"decision":"reject"}`))
+		case "/state":
+			w.Header().Set("Location", "/different")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		default:
+			t.Errorf("unexpected endpoint: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	c := client{forward: func(context.Context, destination) (string, func(), error) { return server.URL, func() {}, nil }}
+	var out any
+	if err := c.exchange(context.Background(), hitlAdmin, http.MethodPost, "/decision", "test", labcompat.DecisionRequest{Reason: reason}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.exchange(context.Background(), hitlAdmin, http.MethodGet, "/state", "test", nil, &out); err == nil || requests != 2 {
+		t.Fatalf("mutation retried or redirect accepted: %v after %d requests", err, requests)
+	}
+}
+
+func TestConfirmationBindsExactlyOneNativeTaskAndProposal(t *testing.T) {
+	now := time.Now()
+	id, digest := strings.Repeat("a", 32), strings.Repeat("b", 64)
+	replicas := 3
+	p := labcompat.Proposal{ID: id, Digest: digest, Risk: "HITL", Status: "PENDING", Created: now, Expires: now.Add(time.Minute),
+		Change: labcompat.Change{Action: scale, Namespace: labNamespace, Name: "web", Replicas: &replicas}, Before: labcompat.Snapshot{UID: "target"}}
+	run := hitlRun{Task: "native-task", Session: "native-session", Mode: "prompt", Started: now, Incident: strings.Repeat("c", 32), Target: "web", TargetUID: "target"}
+	ledger := labcompat.Ledger{Proposals: map[string]*labcompat.Proposal{id: &p}}
+	args := `{"proposal_id":"` + id + `","digest":"` + digest + `","action":"set_deployment_replicas","namespace":"kagent-lab","name":"web","value":"3"}`
+	call := func(args string) textPart {
+		return textPart{Kind: "data", Data: json.RawMessage(`{"name":"adk_request_confirmation","args":{"toolConfirmation":{"confirmed":false,"payload":null},"originalFunctionCall":{"name":"execute_change","id":"one","args":` + args + `}}}`)}
+	}
+	var task task
+	task.ID, task.Session, task.Status.State = run.Task, run.Session, "input-required"
+	task.Status.Message = message{Task: run.Task, Session: run.Session, Role: "agent", Parts: []textPart{call(args)}}
+	if got, _, err := confirmation(run, task, ledger, now); err != nil || got.ID != id {
+		t.Fatalf("bound confirmation refused: %v", err)
+	}
+	for _, bad := range []string{
+		strings.Replace(args, `"value":"3"`, `"value":"4"`, 1),
+		strings.Replace(args, `"name":"web"`, `"name":"web","name":"web"`, 1),
+		strings.Replace(args, `"value":"3"`, `"value":"3","override":true`, 1),
+	} {
+		task.Status.Message.Parts = []textPart{call(bad)}
+		if _, _, err := confirmation(run, task, ledger, now); err == nil {
+			t.Fatal("unbound confirmation accepted")
+		}
+	}
+	task.Status.Message.Parts = []textPart{call(args)}
+	if _, _, err := confirmation(run, task, ledger, p.Expires); err == nil {
+		t.Fatal("expired proposal accepted")
+	}
+}
+
+func TestNativeRepairProofUsesExistingLabFixture(t *testing.T) {
+	file := "../../../kagent-hitl-hotl-lab/tests/fixtures/repair-ledger-verified.json"
+	// The pinned builder mounts the shared fixture explicitly for this test.
+	if path := os.Getenv("OK_LAB_REPAIR_FIXTURE"); path != "" {
+		file = path
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ledger labcompat.RepairLedger
+	if err := json.Unmarshal(raw, &ledger); err != nil {
+		t.Fatal(err)
+	}
+	b := Backend{dir: t.TempDir()}
+	if err := b.proofRepair(ledger, "repair-once"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(b.dir, "latest-proof.json")); err != nil {
+		t.Fatal(err)
+	}
+	for id, verifications := range ledger.Verifications {
+		for i := range verifications {
+			verifications[i].KeyID = "forged"
+		}
+		ledger.Verifications[id] = verifications
+	}
+	if err := b.proofRepair(ledger, "repair-once"); err == nil {
+		t.Fatal("proof accepted a foreign witness key")
+	}
+}

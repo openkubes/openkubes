@@ -8,7 +8,8 @@ verification. The current model is digest-pinned Ministral 3 8B
 ## Operations dashboard
 
 - **Cluster health** reports Deployment and replica health in `kagent-lab`.
-  The console polls every 25 seconds even with the browser closed. It tracks
+  The native collector samples every 25 seconds even with the browser closed.
+  The browser receives live snapshots over an authenticated event stream. The console tracks
   workloads by Kubernetes UID and identifies rollout failures even when
   previous replicas still report Ready.
 - **Active incidents** contains Pod status, Warning events and configured
@@ -29,9 +30,9 @@ verification. The current model is digest-pinned Ministral 3 8B
   one mandate; up to 10 Deployments can hold one in parallel. **Active
   mandates** lists every live mandate (Deployment, uses, expiry, rollback,
   issuer, last result) with **Select** and a per-mandate **Revoke**. The
-  scheduled check rotates across the mandated Deployments and prepares at most
-  one repair per minute, so the model load does not grow with the number of
-  mandates. An uncertain outcome blocks automation only for its own Deployment. **Pause automation & revoke**
+  scheduled check rotates reports across the mandated Deployments. The executor
+  independently handles due repairs and enforces each mandate's limits. An
+  uncertain outcome blocks automation only for its own Deployment. **Pause automation & revoke**
   withdraws authority before suspending the scheduler. Kubernetes executes
   HOTL under the existing separate executor identity. The history reports
   decisions, refusals and observed outcomes using the executor ledger.
@@ -220,12 +221,19 @@ session, CSRF token or controls. Parent rendering uses text nodes for proposal,
 reason and result data; it does not render agent-provided HTML. Agent network
 isolation remains in force.
 
-A serialized backend invokes one fixed Make target using private JSON request
-files. User values never become shell command text or recursively expanded Make
-variables. Existing context/ownership checks run before cluster mutations. The
-original executors, RBAC, network and admission policies remain the enforcement
-boundary. Stopping the console attempts durable HOTL revocation; abrupt host
-failure can interrupt that attempt, so the short mandate expiry remains required.
+The native backend serializes operator actions and uses the dedicated lab
+kubeconfig and recorded `kube-system` UID. It collects workload evidence as the
+existing read-only observer. Native loopback tunnels connect to the kagent task
+API and the separate executor and witness endpoints. Operator input stays
+typed data. The executor independently checks approvals and mandates and the
+witness independently verifies effects. The signed witness verdict and a fresh
+independent readback support the HITL success proof.
+
+`GET /api/events` streams full snapshots to an authenticated, same-origin
+`EventSource`. A reconnect receives the latest snapshot. Action requests retain
+their CSRF header and review checks. Stopping the console drains active requests
+and attempts durable HOTL revocation. Mandate expiry bounds authority if host
+failure interrupts revocation.
 
 This is local same-user operator authentication, not production identity,
 multi-user authorization, OIDC or a general Kubernetes management console.

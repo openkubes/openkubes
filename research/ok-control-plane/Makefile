@@ -9,11 +9,14 @@ SHELL := /bin/bash
 
 GO_BUILD_IMAGE ?= golang:1.27.3-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18
 RUNTIME := $(CURDIR)/.runtime
-GO_DIRS := cmd internal spec
+GO_DIRS := cmd internal spec /kagent-hitl-hotl-lab/executor/operatorui
 # The lab executor is the parity baseline (Step 4): its fixture is mounted read-only.
 LAB_PARITY := $(CURDIR)/../kagent-hitl-hotl-lab/executor/testdata/policy-parity.json
-MOUNTS := -v "$(CURDIR):/src" -v "$(RUNTIME)/gomodcache:/go/pkg/mod" -v "$(RUNTIME)/gocache:/root/.cache/go-build" \
-	-v "$(LAB_PARITY):/parity/policy-parity.json:ro" -e OK_LAB_PARITY_FIXTURE=/parity/policy-parity.json -w /src
+REPAIR_FIXTURE := $(CURDIR)/../kagent-hitl-hotl-lab/tests/fixtures/repair-ledger-verified.json
+LAB_EXECUTOR := $(CURDIR)/../kagent-hitl-hotl-lab/executor
+MOUNTS := -v "$(CURDIR):/src" -v "$(LAB_EXECUTOR):/kagent-hitl-hotl-lab/executor" -v "$(RUNTIME)/gomodcache:/go/pkg/mod" -v "$(RUNTIME)/gocache:/root/.cache/go-build" \
+	-v "$(LAB_PARITY):/parity/policy-parity.json:ro" -e OK_LAB_PARITY_FIXTURE=/parity/policy-parity.json \
+	-v "$(REPAIR_FIXTURE):/parity/repair-ledger-verified.json:ro" -e OK_LAB_REPAIR_FIXTURE=/parity/repair-ledger-verified.json -w /src
 OFFLINE_RUN := docker run --rm --network none -e GOTOOLCHAIN=local -e GOFLAGS=-mod=mod -e GOPROXY=off -e GOSUMDB=off $(MOUNTS)
 OFFLINE := $(OFFLINE_RUN) $(GO_BUILD_IMAGE)
 ONLINE := docker run --rm -e GOTOOLCHAIN=local -e GOFLAGS=-mod=mod $(MOUNTS) $(GO_BUILD_IMAGE)
@@ -28,7 +31,7 @@ ENVTEST_SHA512_amd64 := c5e7c237ae18a8c65d0df1214b864ecd19aa9ff4f1383dbd477c2025
 ENVTEST_DIR := $(RUNTIME)/envtest/$(ENVTEST_K8S)-linux-$(ENVTEST_ARCH)
 ENVTEST_RUN := $(OFFLINE_RUN) -v "$(ENVTEST_DIR):/envtest:ro" -e KUBEBUILDER_ASSETS=/envtest $(GO_BUILD_IMAGE)
 
-.PHONY: help deps envtest-assets fmt fmt-check vet test envtest build verify store-check spec-lint mutation image
+.PHONY: help deps envtest-assets fmt fmt-check vet test envtest build verify store-check spec-lint mutation image console
 help:
 	@awk 'BEGIN {FS = ": ## "} /^[a-z-]+: ## / {printf "%-12s %s\n", $$1, $$2}' Makefile
 
@@ -61,6 +64,9 @@ build: | $(RUNTIME) ## Build binaries, offline
 	@$(OFFLINE) go build -trimpath -o /dev/null ./...
 
 IMAGE ?= ok-control-plane:lab
+console: | $(RUNTIME) ## Build the native lab console for an explicit host OS and architecture
+	@$(OFFLINE) sh -ec 'CGO_ENABLED=0 GOOS="$(HOST_GOOS)" GOARCH="$(HOST_GOARCH)" go build -trimpath -o .runtime/bin/operator-ui ./cmd/lab-console'
+
 image: | $(RUNTIME) ## Build the lab image: a static binary in scratch, offline (Step 9a)
 	@$(OFFLINE) sh -ec 'CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o .runtime/bin/ok-control-plane ./cmd/ok-control-plane'
 	@docker build --network none -q -t "$(IMAGE)" -f Dockerfile .runtime/bin

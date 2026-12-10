@@ -64,6 +64,7 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[string]session
 	handler  http.Handler
+	events   events
 }
 
 func Token() string {
@@ -89,6 +90,9 @@ func New(c Config) (*Server, error) {
 		c.Now = time.Now
 	}
 	s := &Server{config: c, sessions: map[string]session{}}
+	s.events.update = make(chan struct{})
+	s.events.done = make(chan struct{})
+	s.events.wake = make(chan struct{}, 1)
 	s.handler = http.HandlerFunc(s.serve)
 	return s, nil
 }
@@ -171,6 +175,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		send(w, 200, map[string]any{"csrf": sess.csrf, "expires_at": sess.expires, "native_origin": s.config.NativeOrigin})
 		return
 	}
+	// EventSource cannot send a CSRF header. Require browser-provided
+	// same-origin metadata in addition to the authenticated session cookie.
+	if r.URL.Path == "/api/events" && r.Method == http.MethodGet {
+		if site != "same-origin" {
+			fail(w, 403, "Same-origin event stream required")
+			return
+		}
+		s.stream(w, r, cookie.Value)
+		return
+	}
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Operator-CSRF")), []byte(sess.csrf)) != 1 {
 		fail(w, 403, "Operator CSRF token required")
 		return
@@ -198,6 +212,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			cmd.Prompt = "Diagnose Deployment " + incident.Name + " in kagent-lab from current evidence. Propose a repair only for this Deployment. Prefer an observed healthy revision if the current rollout is failing."
 		}
 		data, err := s.config.Backend.Run(r.Context(), cmd)
+		s.events.refresh()
 		s.result(w, data, err)
 	case r.URL.Path == "/api/lock" && r.Method == "POST":
 		// Revoke authority before ending the operator session. Failure stays visible.

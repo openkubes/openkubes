@@ -5,18 +5,16 @@ operator_ui_build() {
   local platform architecture
   case "$(uname -s)" in Darwin) platform=darwin ;; Linux) platform=linux ;; *) die 'Unsupported operator host' ;; esac
   case "$(uname -m)" in arm64|aarch64) architecture=arm64 ;; x86_64) architecture=amd64 ;; *) die 'Unsupported operator architecture' ;; esac
-  mkdir -p "$RUNTIME/ui-bin" "$RUNTIME/go-cache"
-  docker run --rm --network none -e GOTOOLCHAIN=local -e CGO_ENABLED=0 -e "GOOS=$platform" -e "GOARCH=$architecture" \
-    -v "$LAB_DIR/executor:/src:ro" -v "$RUNTIME/ui-bin:/out" -v "$RUNTIME/go-cache:/root/.cache/go-build" -w /src "$GO_BUILD_IMAGE" \
-    go build -trimpath -o /out/operator-ui ./cmd/operator-ui
+  mkdir -p "$RUNTIME/ui-bin"
+  make -C "$LAB_DIR/../ok-control-plane" console GO_BUILD_IMAGE="$GO_BUILD_IMAGE" HOST_GOOS="$platform" HOST_GOARCH="$architecture"
+  cp "$LAB_DIR/../ok-control-plane/.runtime/bin/operator-ui" "$RUNTIME/ui-bin/operator-ui.next"
+  mv "$RUNTIME/ui-bin/operator-ui.next" "$RUNTIME/ui-bin/operator-ui"
 }
 
 operator_ui() {
   assert_context
   operator_ui_build
-  open_forward service/kagent-ui kagent 8080 25
-  local native=${FORWARD_BASE/127.0.0.1/localhost}
-  "$RUNTIME/ui-bin/operator-ui" -lab "$LAB_DIR" -port "$UI_PORT" -native "$native"
+  "$RUNTIME/ui-bin/operator-ui" -lab "$LAB_DIR" -port "$UI_PORT"
 }
 
 operator_ui_current_limits() {

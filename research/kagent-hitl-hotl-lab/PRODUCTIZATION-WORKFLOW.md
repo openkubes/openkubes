@@ -96,8 +96,8 @@ constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
 
 | # | Step | Deliverable | Status |
 |---|---|---|---|
-| 10 | Native collectors + clients | only what Step 11 needs to drop `operations.sh`/`operations.jq` (D9) | ⬜ |
-| 11 | Native backend + SSE | `MakeBackend` replaced; no `exec.Command` in `operatorui`; SSE stream with `app.js` `EventSource` | ⬜ |
+| 10 | Native collectors + clients | Operations workload collector and clients used by the console (D9) | ✅ included in Step 11 |
+| 11 | Native backend + SSE | Host console uses the native Go backend and an authenticated `EventSource` stream | ✅ |
 | 12 | Reconciliation UI **[live]** | simple before/intended/actual view and acknowledgement in the console; live lab check | ⬜ |
 
 ### Phase 3: Deterministic orchestration, diagnostics, GitOps
@@ -506,4 +506,35 @@ constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
   under `allow_restore` were outside these checks. The HOTL reader and writer
   share `lab-repair-executor`, so separate read/write identities are unproven.
   `envtest` exercises the Kubernetes adapter, and labcompat has no envtest.
+
+### Step 11: Native backend and SSE (D9)
+
+- Step 10 is limited to the console's `client-go` collector and scoped clients.
+  The collector uses the existing `lab-ops-observer` identity for Deployments,
+  ReplicaSets, Pods and Warning events. It correlates by owner UID and exposes
+  bounded event summaries. Native clients use the owned cluster's dedicated
+  kubeconfig and UID, loopback port forwards, and the existing kagent task,
+  executor and witness endpoints.
+- `cmd/lab-console` and `internal/labconsole` replace `MakeBackend` and the
+  shell collectors at console runtime. The console serializes its typed
+  actions, preserves the independent authorization boundary, binds decisions
+  to the exact native task and proposal, and records an unconfirmed delivery
+  before requesting authorization. HITL success proof requires the signed
+  witness verdict and matching before/after evidence. The prior CLI reference
+  commands remain callable explicitly.
+- Authenticated same-origin `/api/events` publishes one shared snapshot to
+  connected browsers. `app.js` uses `EventSource`. Reconnecting clients receive
+  the latest snapshot and expired or revoked sessions receive no further state.
+  Action routes retain their CSRF header and review checks.
+- Module gate **PASS**. `make verify` passed formatting, vet, unit and parity
+  tests, `envtest`, build, schema checks and 233 mutations. Native tests covered
+  a real SPDY loopback tunnel against a test server, ownership and evidence
+  projection, redirect refusal, exact native task/proposal binding and the
+  projected repair fixture. The three new native mutations were caught.
+- Lab offline gate **PASS**. All 13 targets from Step 9b passed, including the
+  console SSE snapshot, reconnect and origin checks. `make operator-ui-build`
+  produced the macOS arm64 launcher. `node --check executor/operatorui/web/app.js`
+  passed.
+- **NOT PROVEN**. The native console cut-over and browser workflow against the
+  live kind lab were outside this offline checkpoint.
 

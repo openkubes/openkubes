@@ -1,7 +1,7 @@
 #!/bin/sh
 # Isolated mutations of the host human boundary; never weaken the running UI.
 set -eu
-for mutation in origin csrf expiry browser-proof native-origin limits duplicates make-data; do
+for mutation in origin csrf expiry browser-proof native-origin limits duplicates sse-origin; do
  rm -rf /tmp/operator-ui-mutant
  cp -R /original /tmp/operator-ui-mutant
  cd /tmp/operator-ui-mutant
@@ -41,11 +41,11 @@ for mutation in origin csrf expiry browser-proof native-origin limits duplicates
    test_name=TestMandateLimitsAndTypedCommandsCannotWiden
    reason='out-of-scope console command accepted'
    ;;
-  make-data)
-   sed -i 's/"UI_REQUEST_ID="+id)/"UI_REQUEST_ID="+id, "REASON="+c.Reason)/' operatorui/backend.go
-   test_name=TestPrivateJSONProtocolNeverInterpolatesReasonIntoMake
-   reason='untrusted text interpolated into make'
-   ;;
+  sse-origin)
+   sed -i 's/if site != "same-origin" {/if false {/' operatorui/server.go
+   test_name=TestEventStreamOrigin
+   reason='untrusted event stream accepted'
+  ;;
  esac
  if go test -run "$test_name" ./operatorui > /tmp/operator-ui-mutation-result 2>&1;then cat /tmp/operator-ui-mutation-result;echo "FAIL: $mutation UI mutation escaped";exit 1;fi
  cat /tmp/operator-ui-mutation-result

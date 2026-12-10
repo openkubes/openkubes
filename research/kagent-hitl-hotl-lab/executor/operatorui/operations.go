@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -25,12 +24,14 @@ type Workload struct {
 	GitOps     bool            `json:"gitops"`
 	Resources  json.RawMessage `json:"resources"`
 	Warnings   json.RawMessage `json:"warnings"`
-	Pods       []struct {
-		Name    string   `json:"name"`
-		Ready   bool     `json:"ready"`
-		Phase   string   `json:"phase"`
-		Reasons []string `json:"reasons"`
-	} `json:"pods"`
+	Pods       []WorkloadPod   `json:"pods"`
+}
+
+type WorkloadPod struct {
+	Name    string   `json:"name"`
+	Ready   bool     `json:"ready"`
+	Phase   string   `json:"phase"`
+	Reasons []string `json:"reasons"`
 }
 
 type Incident struct {
@@ -59,9 +60,9 @@ type OperationsView struct {
 // Operations observes independently of the browser and never has a write path
 // into the Kubernetes executor. Its persisted data is a projection for review.
 type Operations struct {
-	lab, file string
-	mu        sync.Mutex
-	view      OperationsView
+	file string
+	mu   sync.Mutex
+	view OperationsView
 }
 
 func NewOperations(lab string) (*Operations, error) {
@@ -69,7 +70,7 @@ func NewOperations(lab string) (*Operations, error) {
 	if err := regularDir(filepath.Dir(file)); err != nil {
 		return nil, err
 	}
-	o := &Operations{lab: lab, file: file}
+	o := &Operations{file: file}
 	info, err := os.Lstat(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return o, nil
@@ -259,31 +260,32 @@ func (o *Operations) persist() error {
 	return os.Rename(f.Name(), o.file)
 }
 
-func (o *Operations) collect(parent context.Context) {
+// OperationsSource collects scoped evidence and requests advisory diagnosis.
+type OperationsSource interface {
+	Collect(context.Context) ([]Workload, error)
+	Diagnose(context.Context, string) (string, error)
+}
+
+func (o *Operations) collect(parent context.Context, source OperationsSource) {
 	ctx, cancel := context.WithTimeout(parent, 35*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "scripts/lab.sh", "operations-observe")
-	cmd.Dir = o.lab
-	b, err := cmd.Output()
-	var observed struct {
-		Workloads []Workload `json:"workloads"`
-	}
+	workloads, err := source.Collect(ctx)
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if err != nil || json.Unmarshal(b, &observed) != nil || observed.Workloads == nil {
+	if err != nil || workloads == nil {
 		o.view.Problem = "Kubernetes observation failed. Showing the last valid snapshot."
 		for i := range o.view.Incidents {
 			o.view.Incidents[i].HealthyReads = 0
 		}
 		return
 	}
-	o.reconcile(observed.Workloads, time.Now().UTC())
+	o.reconcile(workloads, time.Now().UTC())
 	if o.persist() != nil {
 		o.view.Problem = "Incident history could not be saved."
 	}
 }
 
-func (o *Operations) diagnose(parent context.Context) {
+func (o *Operations) diagnose(parent context.Context, source OperationsSource) {
 	o.mu.Lock()
 	var queued Incident
 	if o.view.Problem == "" {
@@ -314,14 +316,8 @@ func (o *Operations) diagnose(parent context.Context) {
 
 	ctx, cancel := context.WithTimeout(parent, 115*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "scripts/lab.sh", "operations-analyze")
-	cmd.Dir = o.lab
-	cmd.Env = append(os.Environ(), "OPERATIONS_DEPLOYMENT="+queued.Name)
-	output, err := cmd.Output()
-	var analysis struct {
-		Report string `json:"report"`
-	}
-	available := err == nil && json.Unmarshal(output, &analysis) == nil && analysis.Report != ""
+	report, err := source.Diagnose(ctx, queued.Name)
+	available := err == nil && report != ""
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for i := range o.view.Incidents {
@@ -330,7 +326,7 @@ func (o *Operations) diagnose(parent context.Context) {
 			continue
 		}
 		if available {
-			in.Analysis, in.AnalysisState = analysis.Report, "available"
+			in.Analysis, in.AnalysisState = report, "available"
 		} else {
 			in.AnalysisState = "unavailable"
 		}
@@ -369,7 +365,7 @@ func (o *Operations) verifyIncident(ctx context.Context, backend Backend) {
 	}
 }
 
-func (o *Operations) Run(ctx context.Context, backend Backend) {
+func (o *Operations) Run(ctx context.Context, backend Backend, source OperationsSource) {
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
@@ -378,14 +374,14 @@ func (o *Operations) Run(ctx context.Context, backend Backend) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				o.diagnose(ctx)
+				o.diagnose(ctx, source)
 			}
 		}
 	}()
 	ticker := time.NewTicker(25 * time.Second)
 	defer ticker.Stop()
 	for {
-		o.collect(ctx)
+		o.collect(ctx, source)
 		o.verifyIncident(ctx, backend)
 		select {
 		case <-ctx.Done():

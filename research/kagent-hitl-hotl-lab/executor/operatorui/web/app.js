@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let csrf='',nativeOrigin='',state=null,ops=null,busy=false,refreshRequest=null,reviewAction=null;
+let csrf='',nativeOrigin='',state=null,ops=null,busy=false,refreshRequest=null,reviewAction=null,events=null;
 const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').className='notice'+(error?' error':'');$('notice').hidden=!text;};
 const node=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
 const fmt=v=>v?new Date(v).toLocaleString():'—';
@@ -17,8 +17,8 @@ function frame(name,session=''){
  for(const tab of ['operations','hitl','hotl','inspector'])$('tab-'+tab).classList.toggle('selected',name==='lab-'+tab);
 }
 async function request(path,method='GET',body){const h={};if(csrf)h['X-Operator-CSRF']=csrf;if(method==='POST')h['Content-Type']='application/json';const r=await fetch(path,{method,headers:h,credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok){if(r.status===401)lock();throw new Error(result.error||'Request not confirmed');}return result;}
-function lock(){csrf='';$('workspace').hidden=true;$('locked').hidden=false;$('connection').textContent='Locked';$('connection').className='badge';$('refresh').disabled=true;$('native').removeAttribute('src');}
-async function connected(s){csrf=s.csrf;nativeOrigin=s.native_origin;$('locked').hidden=true;$('workspace').hidden=false;$('connection').textContent='Human operator · expires '+new Date(s.expires_at).toLocaleTimeString();$('connection').className='badge good';$('refresh').disabled=false;frame('lab-operations');await refresh();}
+function lock(){events?.close();events=null;csrf='';$('workspace').hidden=true;$('locked').hidden=false;$('connection').textContent='Locked';$('connection').className='badge';$('refresh').disabled=true;$('native').removeAttribute('src');}
+async function connected(s){csrf=s.csrf;nativeOrigin=s.native_origin;$('locked').hidden=true;$('workspace').hidden=false;$('connection').textContent='Human operator · expires '+new Date(s.expires_at).toLocaleTimeString();$('connection').className='badge good';$('refresh').disabled=false;frame('lab-operations');await refresh();if(csrf)subscribe();}
 async function refresh() {
  if(busy||refreshRequest||!csrf)return;
  $('refresh').disabled=true;
@@ -477,8 +477,18 @@ function renderOperations(){
   }));
 }
 $('ops-stop').onclick=()=>$('stop').onclick();
-let ticks=0;
-setInterval(()=>{
- const waiting=['submitted','working'].includes(state?.hitl_demo?.task_state);
- if(!document.hidden&&(waiting||++ticks%6===0))refresh();
-},5000);
+function subscribe(){
+ events?.close();
+ events=new EventSource('/api/events');
+ events.addEventListener('snapshot',message=>{
+  if(!csrf||busy||refreshRequest)return;
+  const view=JSON.parse(message.data);
+  if(view.state){state=view.state;render();}
+  if(view.operations){ops=view.operations;renderOperations();}
+  if(view.error)$('ops-freshness').textContent=view.error;
+ });
+ events.addEventListener('expired',lock);
+ events.onerror=()=>{
+  if(csrf)request('/api/session').catch(()=>{});
+ };
+}

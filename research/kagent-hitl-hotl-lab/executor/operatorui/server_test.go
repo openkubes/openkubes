@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -223,44 +221,6 @@ func TestLockRevokesBeforeSessionRemoval(t *testing.T) {
 	w = u.do("GET", "/api/state", "", "", u.csrf, true)
 	if w.Code != 401 {
 		t.Fatal("locked operator session remained usable")
-	}
-}
-func TestPrivateJSONProtocolNeverInterpolatesReasonIntoMake(t *testing.T) {
-	lab := t.TempDir()
-	if e := os.Mkdir(filepath.Join(lab, ".runtime"), 0700); e != nil {
-		t.Fatal(e)
-	}
-	bin := t.TempDir()
-	canary := filepath.Join(lab, "escaped")
-	script := `#!/bin/sh
-set -eu
-[ "$1" = --no-print-directory ]
-[ "$2" = operator-ui-action ]
-id=${3#UI_REQUEST_ID=}
-printf '%s\n' "$@" > arguments.txt
-cp ".runtime/operator-ui/request-$id.json" ".runtime/operator-ui/response-$id.json"
-`
-	if e := os.WriteFile(filepath.Join(bin, "make"), []byte(script), 0700); e != nil {
-		t.Fatal(e)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	backend := &MakeBackend{Lab: lab}
-	reason := "Literal $(shell touch " + canary + ") and `touch " + canary + "`"
-	raw, e := backend.Run(context.Background(), Command{Action: "reject", ProposalID: strings.Repeat("a", 32), Digest: strings.Repeat("b", 64), Reason: reason})
-	if e != nil {
-		t.Fatal(e)
-	}
-	var got Command
-	_ = json.Unmarshal(raw, &got)
-	if got.Reason != reason {
-		t.Fatal("reason data changed")
-	}
-	args, _ := os.ReadFile(filepath.Join(lab, "arguments.txt"))
-	if strings.Contains(string(args), "touch") || strings.Contains(string(args), "REASON=") {
-		t.Fatal("untrusted text interpolated into make")
-	}
-	if _, e = os.Stat(canary); !os.IsNotExist(e) {
-		t.Fatal("reason executed as host code")
 	}
 }
 func TestStaticUIHasNoHTMLInjectionOrExecutorKeys(t *testing.T) {

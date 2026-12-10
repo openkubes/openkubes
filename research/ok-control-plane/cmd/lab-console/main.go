@@ -10,16 +10,17 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"openkubes.org/research/ok-control-plane/internal/labconsole"
 	"openkubes.org/research/ok236/executor/operatorui"
 )
 
 func main() {
 	lab := flag.String("lab", "", "owned lab directory")
 	port := flag.Int("port", 8086, "operator loopback port")
-	native := flag.String("native", "", "separate native localhost origin")
 	flag.Parse()
 	if *port < 1025 || *port > 65535 || *lab == "" {
 		panic("invalid local console configuration")
@@ -84,12 +85,23 @@ func main() {
 	if e != nil {
 		panic(e)
 	}
-	backend := &operatorui.MakeBackend{Lab: *lab}
-	go operations.Run(ctxOps, backend)
-	ui, e := operatorui.New(operatorui.Config{Origin: origin, NativeOrigin: *native, LocalKey: key, Backend: backend, Operations: operations})
+	backend, e := labconsole.New(*lab)
 	if e != nil {
 		panic(e)
 	}
+	native, closeTunnel, e := backend.OpenUI(ctxOps)
+	if e != nil {
+		panic(e)
+	}
+	defer closeTunnel()
+	native = strings.Replace(native, "127.0.0.1", "localhost", 1)
+	ui, e := operatorui.New(operatorui.Config{Origin: origin, NativeOrigin: native, LocalKey: key, Backend: backend, Operations: operations})
+
+	if e != nil {
+		panic(e)
+	}
+	go operations.Run(ctxOps, backend, backend)
+	go ui.RunEvents(ctxOps)
 	// A fragment keeps the key out of HTTP requests and referrer logs.
 	if e = writePrivateFile(dir, "connect.url", origin+"/#connect="+key+"\n"); e != nil {
 		panic(e)

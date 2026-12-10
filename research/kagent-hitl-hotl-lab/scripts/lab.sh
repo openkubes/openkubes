@@ -350,8 +350,6 @@ source "$LAB_DIR/scripts/phase6.sh"
 source "$LAB_DIR/scripts/phase7.sh"
 source "$LAB_DIR/scripts/model-eval.sh"
 source "$LAB_DIR/scripts/operator-ui.sh"
-source "$LAB_DIR/scripts/operations.sh"
-source "$LAB_DIR/scripts/operator-hitl.sh"
 source "$LAB_DIR/scripts/local-demo.sh"
 case "${1:-}" in
   local-configure) local_demo_configure ;;
@@ -467,10 +465,10 @@ case "${1:-}" in
     ;;
   dashboard) operator_ui ;;
   operations-close-ui) assert_context; local_demo_close_ui ;;
-  operations-observe) operations_observe ;;
-  operations-analyze) operations_analyze ;;
+  operations-observe) source "$LAB_DIR/scripts/operations.sh"; operations_observe ;;
+  operations-analyze) source "$LAB_DIR/scripts/operations.sh"; operations_analyze ;;
   operator-ui-build) operator_ui_build ;;
-  operator-ui-action) operator_ui_action ;;
+  operator-ui-action) source "$LAB_DIR/scripts/operator-hitl.sh"; operator_ui_action ;;
   test-operator-ui-mutation) operator_ui_mutations ;;
   clean)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'
