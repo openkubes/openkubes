@@ -45,7 +45,7 @@ fmt: | $(RUNTIME) ## Format Go sources
 	@$(OFFLINE) gofmt -w $(GO_DIRS)
 
 fmt-check: | $(RUNTIME) ## Fail on unformatted Go sources
-	@out="$$($(OFFLINE) gofmt -l $(GO_DIRS))"; if [ -n "$$out" ]; then echo "unformatted: $$out"; exit 1; fi
+	@out="$$($(OFFLINE) gofmt -l $(GO_DIRS))" || exit $$?; if [ -n "$$out" ]; then echo "unformatted: $$out"; exit 1; fi
 
 vet: | $(RUNTIME) ## go vet, offline (including the envtest-tagged files)
 	@$(OFFLINE) sh -ec 'go vet ./... && go vet -tags envtest ./internal/kube/'

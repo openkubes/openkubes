@@ -37,27 +37,26 @@ verify_permission_evidence() {
 }
 
 single_use_drill() {
+  # Step 9b (D11): after one verified detector repair the single-use mandate is
+  # EXHAUSTED; a second fault stays unrepaired across a full interval.
   repair_state > /dev/null
-  jq -e '. as $s | .mandates[.current_mandate_id] as $m |
-    $s.stopped==false and $m.revoked==false and $m.max_uses==1 and $m.uses==1 and
-    ($m.expires_at|sub("\\.[0-9]+Z$";"Z")|fromdateiso8601)>now+30 and
-    any($s.operations[];.mandate_id==$m.id and .status=="VERIFIED")' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Requires a freshly verified single-use repair with >=30 seconds remaining'
-  local mandate
+  jq -e '.mandates[.current_mandate_id] as $m | $m.max_uses==1 and $m.uses==1 and $m.status=="EXHAUSTED" and
+    ($m.expires_at|sub("\\.[0-9]+Z$";"Z")|fromdateiso8601)>now+100 and
+    any(.operations[];.mandate_id==$m.id and .status=="VERIFIED")' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null ||
+    die 'Requires a freshly verified single-use repair with >=100 seconds remaining (make repair-positive-control)'
+  local mandate intents
   mandate=$(jq -r .current_mandate_id "$EVIDENCE_DIR/repair-ledger-latest.json")
+  intents=$(jq '[.events[]|select(.kind=="AUTHORIZED_INTENT")]|length' "$EVIDENCE_DIR/repair-ledger-latest.json")
   hotl_fault > "$EVIDENCE_DIR/permission-single-use-second-fault.json"
+  sleep 75
   OBSERVATION=single-use-drill-before repair_observe > /dev/null
-  jq -n '{jsonrpc:"2.0",id:"single-use-inspect",method:"tools/call",params:{name:"inspect_repair",arguments:{namespace:"kagent-lab",name:"repair-once"}}}' > "$RUNTIME/repair-mcp-request.json"
-  repair_request > "$EVIDENCE_DIR/permission-single-use-proposal.json"
-  jq -e '.result.content[0].text|fromjson|.status=="PENDING" and (.operation_id|test("^[a-f0-9]{32}$"))' "$EVIDENCE_DIR/permission-single-use-proposal.json" >/dev/null || die 'Exact new operation not prepared'
-  jq '.result.content[0].text|fromjson|{jsonrpc:"2.0",id:"single-use-execute",method:"tools/call",params:{name:"execute_repair",arguments:{operation_id:.operation_id,digest:.digest}}}' \
-    "$EVIDENCE_DIR/permission-single-use-proposal.json" > "$RUNTIME/repair-mcp-request.json"
-  repair_request > "$EVIDENCE_DIR/permission-single-use-denied.json"
-  jq -e '.result.isError==true and (.result.content[0].text|fromjson|.error=="MANDATE_EXHAUSTED")' "$EVIDENCE_DIR/permission-single-use-denied.json" >/dev/null || die 'Single-use exhaustion NOT PROVEN'
+  sleep 15
   OBSERVATION=single-use-drill-after repair_observe > /dev/null
   jq -e --slurpfile before "$EVIDENCE_DIR/repair-observation-single-use-drill-before.json" \
-    'def view: .observed|{deployment_uid,generation,spec_digest,template_digest,pdb_uid,pdb_digest,pods:([.pods[]|{uid,ready,fault_exit_23,deleting,phase}]|sort_by(.uid))}; view==($before[0]|view)' \
-    "$EVIDENCE_DIR/repair-observation-single-use-drill-after.json" >/dev/null || die 'Denied drill state changed'
+    'def view: .observed|{deployment_uid,generation,spec_digest,template_digest,pdb_uid,pdb_digest,pods:([.pods[]|{uid,ready,fault_exit_23,deleting,phase}]|sort_by(.uid))}; view==($before[0]|view) and any(.observed.pods[];.fault_exit_23)' \
+    "$EVIDENCE_DIR/repair-observation-single-use-drill-after.json" >/dev/null || die 'Exhausted mandate: state changed or fault vanished'
   repair_state > /dev/null
-  jq -e --arg id "$mandate" '.current_mandate_id==$id and .mandates[$id].uses==1' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Denied drill consumed another use'
-  printf 'PASS: fresh operation denied as MANDATE_EXHAUSTED before expiry; independent state/use count unchanged\n'
+  jq -e --arg id "$mandate" --argjson n "$intents" '.mandates[$id].uses==1 and .mandates[$id].status=="EXHAUSTED" and
+    ([.events[]|select(.kind=="AUTHORIZED_INTENT")]|length)==$n' "$EVIDENCE_DIR/repair-ledger-latest.json" >/dev/null || die 'Exhausted mandate consumed another use'
+  printf 'PASS: second fault unrepaired under the EXHAUSTED single-use mandate before expiry; independent state/use count unchanged\n'
 }

@@ -52,9 +52,12 @@ mandate_grant() {
   [[ "$ttl" =~ ^[0-9]+$ && "$uses" =~ ^[0-9]+$ && "$interval" =~ ^[0-9]+$ ]] || die 'Mandate limits must be integers'
   jq -n --arg deployment "${REPAIR_DEPLOYMENT:-repair-once}" --arg binding "${REPAIR_BINDING:-}" --argjson restore "${REPAIR_ALLOW_RESTORE:-false}" --argjson ttl "$ttl" --argjson uses "$uses" --argjson interval "$interval" '{deployment:$deployment,binding:$binding,allow_restore:$restore,ttl_seconds:$ttl,max_uses:$uses,min_interval_seconds:$interval}' > "$RUNTIME/repair-grant.json"
   open_forward deployment/lab-repair-executor kagent-execution 9090
-  curl -fsS --connect-timeout 3 --max-time 30 -H "@$RUNTIME/repair-operator-header" -H 'Content-Type: application/json' --data-binary "@$RUNTIME/repair-grant.json" "$FORWARD_BASE/grant" > "$EVIDENCE_DIR/repair-last-grant.json"
+  local status=0
+  # A refusal keeps its JSON body (error code) and fails the call.
+  curl -sS --fail-with-body --connect-timeout 3 --max-time 30 -H "@$RUNTIME/repair-operator-header" -H 'Content-Type: application/json' --data-binary "@$RUNTIME/repair-grant.json" "$FORWARD_BASE/grant" > "$EVIDENCE_DIR/repair-last-grant.json" || status=$?
   close_forward
   cat "$EVIDENCE_DIR/repair-last-grant.json"
+  return "$status"
 }
 
 hotl_stop() {
@@ -154,13 +157,22 @@ hotl_install() {
   if kubectl_read get deployment repair-once -n kagent-lab >/dev/null 2>&1; then existing_fixture=true; fi
   build_executor
   gateway_setup
-  local cluster image_id purpose
+  # Step 9b (D11): executor and witness run the engine image.
+  build_control_plane
+  local cluster image_id cp_image_id purpose
   cluster=$(jq -r .cluster_uid "$RUNTIME/owner.json")
   image_id=$(docker image inspect "$EXECUTOR_IMAGE" --format '{{.Id}}')
+  cp_image_id=$(docker image inspect "$CONTROL_PLANE_IMAGE" --format '{{.Id}}')
   mkdir -p "$RUNTIME/repair-keys"
   if [[ ! -f "$RUNTIME/repair-keys/cluster" || "$(cat "$RUNTIME/repair-keys/cluster")" != "$cluster" ]]; then
-    for purpose in client operator verifier trigger; do openssl rand -hex 32 > "$RUNTIME/repair-keys/$purpose"; done
+    for purpose in client operator trigger witness-client; do openssl rand -hex 32 > "$RUNTIME/repair-keys/$purpose"; done
+    rm -f "$RUNTIME/repair-keys/witness.key" "$RUNTIME/repair-keys/witness.pub" "$RUNTIME/repair-keys/audit.key"
     printf '%s\n' "$cluster" > "$RUNTIME/repair-keys/cluster"
+  fi
+  if [[ ! -s "$RUNTIME/repair-keys/witness-client" ]]; then openssl rand -hex 32 > "$RUNTIME/repair-keys/witness-client"; fi
+  if [[ ! -s "$RUNTIME/repair-keys/witness.key" ]]; then
+    rm -f "$RUNTIME/repair-keys/witness.pub" "$RUNTIME/repair-keys/audit.key"
+    docker run --rm --network none --user "$(id -u):$(id -g)" -v "$RUNTIME/repair-keys:/out" "$CONTROL_PLANE_IMAGE" lab keygen /out
   fi
   jq -n --arg fixture "$FIXTURE_IMAGE" -f "$LAB_DIR/scripts/repair-fixture.jq" > "$RUNTIME/repair-fixture.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/repair-fixture.json"
@@ -172,7 +184,11 @@ hotl_install() {
     kubectl_read rollout status deployment/repair-once -n kagent-lab --timeout=180s
   fi
   jq -n --arg image "$EXECUTOR_IMAGE" --arg image_id "$image_id" --arg cluster "$cluster" --arg fixture "$FIXTURE_IMAGE" \
-    --rawfile client "$RUNTIME/repair-keys/client" --rawfile operator "$RUNTIME/repair-keys/operator" --rawfile verifier "$RUNTIME/repair-keys/verifier" --rawfile trigger "$RUNTIME/repair-keys/trigger" \
+    --arg cp_image "$CONTROL_PLANE_IMAGE" --arg cp_image_id "$cp_image_id" \
+    --rawfile client "$RUNTIME/repair-keys/client" --rawfile operator "$RUNTIME/repair-keys/operator" --rawfile trigger "$RUNTIME/repair-keys/trigger" \
+    --rawfile witness_client "$RUNTIME/repair-keys/witness-client" --rawfile witness_key "$RUNTIME/repair-keys/witness.key" \
+    --rawfile witness_pub "$RUNTIME/repair-keys/witness.pub" --rawfile audit_key "$RUNTIME/repair-keys/audit.key" \
+    --rawfile policy "$LAB_DIR/../ok-control-plane/spec/examples/kagent-lab.policy.yaml" \
     -f "$LAB_DIR/scripts/hotl.jq" > "$RUNTIME/hotl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/hotl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-read-rbac.yaml" -f "$LAB_DIR/manifests/hotl-network.yaml"
@@ -194,7 +210,7 @@ hotl_install() {
   jq -e '.spec.template.metadata.labels.kagent == "lab-hotl" and .spec.template.spec.serviceAccountName == "lab-inspector" and
     any(.spec.template.spec.containers[].env[]; .name=="KAGENT_URL" and .value=="http://lab-runtime-gateway.kagent:8083")' "$EVIDENCE_DIR/repair-agent-deployment.json" >/dev/null || die 'Repair runtime isolation mismatch'
   jq -n --arg cluster "$cluster" --arg image "$image_id" '{cluster_uid:$cluster,image_id:$image}' > "$RUNTIME/hotl-enabled.json"
-  printf 'PASS: repair tier installed; no mandate issued; scheduler suspended\n'
+  printf 'PASS: repair tier installed on the engine (detector, signing witness); no mandate issued; scheduler suspended\n'
 }
 
 hotl_capture() {
@@ -266,7 +282,9 @@ hotl_report_refresh() {
   [[ "${config_path##*/}" == "${image_config#sha256:}" || "$config_path" == "${image_config#sha256:}.json" ]] || die 'Image config content digest mismatch'
   assert_context
   kind load docker-image "$EXECUTOR_IMAGE" --name "$CLUSTER"
-  for name in executor verifier trigger; do
+  # Step 9b: executor and witness run the engine image; only the trigger
+  # (and the gateway) still run the old reporting binary.
+  for name in trigger; do
     kubectl_read get deployment "lab-repair-$name" -n kagent-execution -o json > "$EVIDENCE_DIR/report-refresh-$name-before.json"
     jq -e --arg image "$EXECUTOR_IMAGE" --arg name "lab-repair-$name" '.spec.template.spec.serviceAccountName==$name and
       (.spec.template.spec.containers|length)==1 and .spec.template.spec.containers[0].image==$image' \

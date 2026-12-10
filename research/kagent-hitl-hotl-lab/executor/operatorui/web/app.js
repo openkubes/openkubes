@@ -310,7 +310,7 @@ $('grant').onclick=()=>{
   {action:'evict_unhealthy_owned_pod',namespace:'kagent-lab',owner:deployment,allow_restore,owner_uid:s.deployment_uid,spec_digest:s.spec_digest,
    pdb_digest:s.pdb_digest,ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60},
   ()=>action({action:'grant',deployment,binding:s.binding,allow_restore,ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60}),
-  {confirm:'Record bounded mandate',facts:[...repairFacts(s,ttl,uses),['Rollout rollback',allow_restore?'Allowed only to this healthy, reviewed configuration.':'Requires a separate human decision.']]});
+  {confirm:'Record bounded mandate',facts:[...repairFacts(s,ttl,uses),['Repair action',allow_restore?'Rollout restore to this healthy, reviewed configuration, instead of Pod eviction (one standing mandate per deployment).':'Evict one unhealthy owned Pod per use. A rollback requires a separate human decision.']]});
 };
 $('request-hitl').onclick=()=>{
  const name=state?.repair_selection;

@@ -45,7 +45,7 @@ parity tests, which read `executor/testdata/policy-parity.json`).
 
 ## Steps
 
-Status legend: ✅ done · ⏸ awaiting review · ⬜ not started · ➖ deferred (D9)
+Status legend: ✅ done · 🔶 in progress · ⏸ awaiting review · ⬜ not started · ➖ deferred (D9)
 
 **D9 (2026-12-09): lean path.** The human chose to keep only what makes the new
 engine the one working path: Steps 8 (engine only, no HTTP layer), 9, 11, 12
@@ -59,6 +59,17 @@ ledgers stay untouched on their PVCs as an archive; the new SQLite store starts
 empty, so old proposals and mandates are not carried over. Workloads in the lab
 cluster are expendable for live checks (only the ownership-verified lab
 context is used).
+
+**D11 (2026-12-09): HOTL repairs run in the detector loop.** The human chose
+the deterministic detector loop for 9b: `lab-repair-executor` repairs only
+through the engine's `RunDetectors` under ACTIVE human-issued mandates; no LLM
+is in the write path. The agent `lab-hotl` only reports: its single tool is
+`inspect_repair`; `execute_repair` and `propose_rollout_restore` are refused
+with `UNSUPPORTED_REPAIR_TOOL`. Consequences: the store allows one ACTIVE
+mandate per deployment, so `allow_restore=true` grants a restore mandate
+*instead of* an eviction mandate; mandate TTL is 60 s to 1 h (store
+constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
+(shown as revoked) after its use.
 
 ### Phase 0: Architecture, ADR review, contracts (docs only)
 
@@ -79,7 +90,7 @@ context is used).
 | 7 | `client-go` adapter | typed snapshot/patch/witness clients with separate writer and witness identities; fake-clientset and `envtest` tests | ✅ |
 | 8 | Reconciliation | engine functions for `UNKNOWN`/`UNVERIFIED`: fresh witness evidence, intended vs. actual comparison, acknowledgement with role check; mutation tests. No HTTP layer (D9): the console calls the engine in-process | ✅ |
 | 9a | HITL executor cut-over **[live]** | `lab-executor` and `lab-verifier` run on the new engine (SQLite store, client-go, signing witness service) with wire-compatible `/mcp`, `/diagnose`, admin `/state` (old ledger shape, projected) and `/decision`; offline parity suite; live lab HITL re-verified (D10) | ✅ |
-| 9b | HOTL executor cut-over **[live]** | `lab-repair-executor` and `lab-repair-verifier` the same way; mandates, detector loop, eviction and restore; live lab HOTL re-verified (D10) | ⬜ |
+| 9b | HOTL executor cut-over **[live]** | `lab-repair-executor` and `lab-repair-verifier` run on the unified engine with standing mandates, detector loop, eviction and restore. Live lab eviction and authorization boundaries re-verified (D10, D11). | ✅ |
 
 ### Phase 2: Native operations backend and streaming
 
@@ -439,4 +450,60 @@ context is used).
 - Not proven: an end-to-end run through the native agent and model (the MCP
   calls were operator-driven); reader and writer still share the
   `lab-executor` identity; no envtest for labcompat; HOTL tier unchanged (9b).
+
+### Step 9b: HOTL executor cut-over (D10, D11)
+
+- `lab-repair-executor` runs `lab hotl-executor` on `ok-control-plane:lab`,
+  with the `hotl` lease, policy ConfigMap, SQLite store on the `repair-ledger`
+  PVC and a five-second detector and verifier loop. The old JSON ledger stays
+  on the PVC as an archive. Loopback operator endpoints grant, revoke, stop
+  and project state. `lab-repair-verifier` runs the signing witness with its
+  own read-only identity and key `lab-repair-verifier-1`.
+- `lab-hotl` has only `inspect_repair`. It reads actively mandated deployments
+  and copies the executor report. The old trigger and CronJob request reports.
+  The detector checks each active mandate when its interval is due. Each
+  deployment gets one active mandate for either eviction or pinned rollout
+  restore. `allow_restore=true` selects restore. TTL is 60–3,600 s, and a
+  consumed single-use mandate becomes `EXHAUSTED` (projected as revoked).
+  `mandate_grant` preserves the refusal body and propagates curl's nonzero exit.
+  A verified eviction can show `fault_exit_23=false` when the detector sees a
+  `crash-loop` signal first, as it did in the live positive control.
+- Module gate **PASS**. `make verify` passed formatting, vet, unit and parity
+  tests, Kubernetes `envtest`, build, schema checks and all 230 mutations
+  (199 from Step 9a and 31 for Step 9b). The TTL-floor mutant was caught.
+- Lab offline gate **PASS**. `make test-executor`, `test-executor-mutation`,
+  `test-repair-mutation`, `test-hotl-json-mutation`, `test-operator-ui-mutation`,
+  `test-model-eval-mutation`, `test-cloud-model-mutation`, `lint`, `test`,
+  `test-mutation`, `test-local-workflow`, `test-local-workflow-mutation` and
+  `test-verify-repair` all passed. `test-executor` includes `executor/operatorui`.
+- Live **PASS** on `kind-ok-hitl-hotl-lab` with the ownership UID checked.
+  `make hotl-install` passed isolation probes and the before/after rights matrix.
+  `make repair-boundary-drills` passed credential, tool, scope, stale-review,
+  mandate-limit, stop and wall-clock expiry checks. Its positive control
+  reached `VERIFIED` with a `SATISFIED` witness verdict and passed
+  `verify-repair-evidence`. `make single-use-drill` showed no second use or
+  repair before expiry. The `make local-ui` console passed grant, authenticated
+  `/api/state`, `proof_repair` and revoke against a witness-verified repair.
+- Fixed while running the gates. The previous expiry drill asked for a TTL
+  below the store's minimum. The API and console enforce 60 s, and the drill
+  waits for a 60 s mandate to expire before injecting a fault. The first resumed
+  module run failed while Docker was unavailable. After starting Docker, the
+  gate flagged an unformatted Go file. The pinned builder formatted it and
+  `fmt-check` now propagates builder failures. The legacy executor image build
+  runs its builder with `--network none`. Restarting the console used the
+  `operations-close-ui` script entry point after Make reported no such target.
+- Operator-requested HITL follow-up **PASS**. After `PERMISSION_REQUIRED`,
+  `get_proposal` reports `make approval-grant` with the recorded proposal ID
+  and digest for the pending, unexpired proposal. The first native check showed
+  the command with a JSON-escaped line break. The agent now returns just the
+  command as plain text or a copyable code block. After `make hitl-install` and
+  the final agent manifest rollout, a native task crossed the UI gate without
+  a CLI approval. The executor refused the write, `get_proposal` returned the
+  bound command, and the agent copied it exactly. The ledger recorded no grant
+  or write intent, and the Deployment spec and generation matched the baseline.
+  The full lab offline gate passed again after the final prompt edit.
+- **NOT PROVEN**. Periodic native HOTL reports through the model and live restore
+  under `allow_restore` were outside these checks. The HOTL reader and writer
+  share `lab-repair-executor`, so separate read/write identities are unproven.
+  `envtest` exercises the Kubernetes adapter, and labcompat has no envtest.
 

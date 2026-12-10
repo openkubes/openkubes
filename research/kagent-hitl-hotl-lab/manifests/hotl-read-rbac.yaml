@@ -9,7 +9,7 @@ rules:
     verbs: [get]
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
-    verbs: [get]
+    verbs: [get, list]  # Step 9b: the engine finds the PDB covering the selector
   - apiGroups: [apps]
     resources: [replicasets]
     verbs: [list]
@@ -36,3 +36,28 @@ subjects:
   - kind: ServiceAccount
     name: lab-repair-verifier
     namespace: kagent-execution
+---
+# Step 9b: the HOTL signing witness learns the cluster UID it signs for from
+# namespace kube-system, and nothing else at cluster scope.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ok236-witness-cluster-identity
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames: [kube-system]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ok236-repair-witness-cluster-identity
+subjects:
+  - kind: ServiceAccount
+    name: lab-repair-verifier
+    namespace: kagent-execution
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ok236-witness-cluster-identity

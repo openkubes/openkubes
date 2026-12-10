@@ -17,6 +17,7 @@ type View struct {
 	Operations     []Operation
 	Attestations   []Attestation
 	Events         []EventRecord
+	Mandates       []Mandate // with ViewQuery.Mandates
 }
 
 // ProposalRecord is a proposal with its status reason.
@@ -43,6 +44,9 @@ type EventRecord struct {
 type ViewQuery struct {
 	ProposerSUB string // only proposals of this proposer
 	Limit       int    // most recent proposals (and their records), 1..1000
+	// Mandates adds the most recent Limit mandates and their own events
+	// (those not tied to a proposal or operation, at most 500 per mandate).
+	Mandates bool
 }
 
 // View reads the most recent proposals of q.ProposerSUB with their decisions,
@@ -92,9 +96,31 @@ func (s *SQLite) View(ctx context.Context, q ViewQuery) (View, error) {
 				return err
 			}
 		}
+		if q.Mandates {
+			return v.mandates(ctx, tx, q.Limit)
+		}
 		return nil
 	})
 	return v, err
+}
+
+func (v *View) mandates(ctx context.Context, tx *sql.Tx, limit int) error {
+	ids, err := column(ctx, tx, `SELECT id FROM mandates ORDER BY created_at DESC, id LIMIT ?`, limit)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		m, err := mandateRow(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		v.Mandates = append(v.Mandates, m)
+		if err := v.scan(tx.QueryContext(ctx, `SELECT * FROM (SELECT `+eventColumns+` FROM events WHERE mandate_id = ?
+			AND proposal_id IS NULL AND operation_id IS NULL ORDER BY seq DESC LIMIT 500) ORDER BY seq`, id)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func column(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
@@ -166,8 +192,11 @@ func (v *View) attestations(ctx context.Context, tx *sql.Tx, operationID string)
 }
 
 func (v *View) events(ctx context.Context, tx *sql.Tx, proposalID string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT `+eventColumns+` FROM events WHERE proposal_id = ?
-		OR operation_id IN (SELECT id FROM operations WHERE proposal_id = ?) ORDER BY seq`, proposalID, proposalID)
+	return v.scan(tx.QueryContext(ctx, `SELECT `+eventColumns+` FROM events WHERE proposal_id = ?
+		OR operation_id IN (SELECT id FROM operations WHERE proposal_id = ?) ORDER BY seq`, proposalID, proposalID))
+}
+
+func (v *View) scan(rows *sql.Rows, err error) error {
 	if err != nil {
 		return err
 	}

@@ -212,7 +212,7 @@ func proposalView(p *Proposal) any {
 
 // proposalStatusView is get_proposal's answer (reporting.go), with a line for
 // the engine's witness-verified states.
-func proposalStatusView(p *Proposal) any {
+func proposalStatusView(p *Proposal, approvalCommand string) any {
 	final := "Proposal status: " + p.Status + "."
 	if p.Reason != "" {
 		final += " Reason: " + strconv.Quote(p.Reason) + "."
@@ -224,6 +224,9 @@ func proposalStatusView(p *Proposal) any {
 		final += " The one-time approval was consumed and the API acknowledged the change. Independent verification is still required: run make observe and make verify-evidence."
 	case "PENDING":
 		final += " No completed mutation is established by this status."
+		if approvalCommand != "" {
+			final += " To record one-time approval for this exact proposal, run in the lab directory:\n" + approvalCommand
+		}
 	case "VERIFIED":
 		final += " The separate witness observed the intended state and signed its observation. Do not retry this proposal."
 	default:

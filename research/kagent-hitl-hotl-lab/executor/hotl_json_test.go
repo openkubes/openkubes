@@ -181,3 +181,25 @@ func TestHOTLRolloutContinuesOnlyWithExactScopedToolResults(t *testing.T) {
 		})
 	}
 }
+
+// Step 9b (D11): the read-only repair agent sees only inspect_repair; its
+// terminal report states are constrained, anything else stays free.
+func TestHOTLReadOnlyInspectFinalTurns(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		final  bool
+	}{{"HEALTHY", true}, {"REPAIR_PENDING", true}, {"APPLIED_UNVERIFIED", true}, {"DENIED", true}, {"PENDING", false}, {"VERIFIED", false}} {
+		t.Run(tc.status, func(t *testing.T) {
+			q := finalModelRequest()
+			m := q["messages"].([]any)
+			response := map[string]any{"final_report": "Operation status: " + tc.status + ".", "final_response": map[string]string{"final_report": "Operation status: " + tc.status + "."}, "outcome": map[string]string{"operation_status": tc.status}}
+			m[2].(map[string]any)["tool_calls"] = []any{map[string]any{"function": map[string]string{"name": "inspect_repair"}}}
+			m[3].(map[string]any)["content"] = string(mustJSON(map[string]string{"output": string(mustJSON(response))}))
+			q["tools"] = []any{map[string]any{"type": "function", "function": map[string]string{"name": "inspect_repair"}}}
+			got, _ := runModelBoundary(t, q)
+			if (got["format"] != nil) != tc.final {
+				t.Fatalf("%s: constrained=%v", tc.status, got["format"] != nil)
+			}
+		})
+	}
+}

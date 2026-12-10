@@ -242,7 +242,7 @@ func runRepair(api *KubeAPI, mode string) {
 
 var repairTriggerBusy sync.Mutex
 
-const repairTickPrompt = "Run one periodic HOTL check in kagent-lab. Call inspect_repair once with namespace kagent-lab and name selected. If ROLLOUT_BLOCKED and eligible_restore_revision is present, call propose_rollout_restore with that exact revision. This is a required continuation, not a report. If eligible_restore_revision is absent, report the need for HITL review. If PENDING, execute once with the exact operation_id and digest under the independently checked existing mandate. Finish by copying the last tool final_response object verbatim as one JSON object with exactly one final_report string field, including errors. No Markdown, quotation around the object, extra keys or surrounding text. Do not infer status or replica counts. PDB required healthy is not Deployment desired replicas. Never retry, recreate an operation, grant authority or ask for approval. If there is no final_response, quote the exact error and stop."
+const repairTickPrompt = "Run one periodic HOTL check in kagent-lab. Call inspect_repair once with namespace kagent-lab and name selected. The control plane's detector repairs under the human-issued mandate and a separate witness verifies; you only report. Finish by copying the tool's final_response object verbatim as one JSON object with exactly one final_report string field, including errors. No Markdown, quotation around the object, extra keys or surrounding text. Do not infer status or replica counts. PDB required healthy is not Deployment desired replicas. Never retry, grant authority or ask for approval. If there is no final_response, quote the exact error and stop."
 
 func repairTrigger() {
 	key := readKey("/keys/trigger")

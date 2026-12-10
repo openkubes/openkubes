@@ -1,0 +1,210 @@
+{
+ "schema": "ok236.repair-authorization/v1",
+ "engine": "ok-control-plane",
+ "cluster_uid": "cluster-uid-1",
+ "stopped": false,
+ "current_mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+ "last_submission_at": "2026-12-10T00:24:05Z",
+ "mandates": {
+  "0573317bb19cee9fb8e66bed6db6f541": {
+   "deployment_name": "repair-once",
+   "id": "0573317bb19cee9fb8e66bed6db6f541",
+   "mode": "standing",
+   "action": "evict_unhealthy_owned_pod",
+   "namespace": "kagent-lab",
+   "name_pattern": "^repair-once-[a-z0-9]+-[a-z0-9]+$",
+   "owner_deployment_uid": "uid-deployment-repair-once",
+   "spec_digest": "3875b20556ff995a6b6f81c4f45fd67a7cd656e97427e7db614916420bd367e7",
+   "template_digest": "",
+   "pdb_uid": "uid-repair-once-3",
+   "pdb_digest": "1652b010486a9178e8ce372a12357c992f08b595554990bf8bf57528c3966c43",
+   "issuer_key_id": "local-repair-operator",
+   "issued_at": "2026-12-10T00:23:02Z",
+   "expires_at": "2026-12-10T00:33:02Z",
+   "revoked": false,
+   "max_uses": 2,
+   "uses": 1,
+   "min_interval_seconds": 60,
+   "status": "ACTIVE",
+   "digest": "5517cc17cf098149deeb20bef397139cd3d2b15cc767df6e99c8d38240275e81",
+   "binding": "664c8930972d87a7c156490909da47842e38353676dc992813237e31cb5158fb"
+  }
+ },
+ "operations": {
+  "cfaf91bcb18bc4abea767ee7b5bf5922": {
+   "id": "cfaf91bcb18bc4abea767ee7b5bf5922",
+   "engine_operation_id": "335d492edb6a8879bf5c086aafc80f24",
+   "client": "detector",
+   "cluster_uid": "cluster-uid-1",
+   "action": "evict_unhealthy_owned_pod",
+   "namespace": "kagent-lab",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "before": {
+    "deployment_name": "repair-once",
+    "at": "2026-12-10T00:24:05Z",
+    "deployment_uid": "uid-deployment-repair-once",
+    "generation": 1,
+    "spec_digest": "3875b20556ff995a6b6f81c4f45fd67a7cd656e97427e7db614916420bd367e7",
+    "template_digest": "",
+    "pdb_uid": "uid-repair-once-3",
+    "pdb_digest": "1652b010486a9178e8ce372a12357c992f08b595554990bf8bf57528c3966c43",
+    "current_healthy": 1,
+    "desired_healthy": 1,
+    "pods": null
+   },
+   "pod": {
+    "name": "repair-once-h1-p1",
+    "uid": "uid-pod-repair-once-p1",
+    "resource_version": "6",
+    "replicaset_uid": "",
+    "ready": false,
+    "fault_exit_23": true,
+    "failure": "fixture-exit-code",
+    "deleting": false,
+    "phase": "Running"
+   },
+   "digest": "6dcc0fd2ca720ac90b188e0a45335f097bf6559b2533c52a8d137fdbab8f3c75",
+   "created_at": "2026-12-10T00:24:05Z",
+   "expires_at": "2026-12-10T00:34:05Z",
+   "status": "VERIFIED",
+   "independent_readback": {
+    "identity": "system:serviceaccount:kagent-execution:lab-repair-verifier",
+    "cluster_uid": "cluster-uid-1",
+    "at": "2026-12-10T00:24:10Z",
+    "observed": {
+     "deployment_name": "repair-once",
+     "at": "2026-12-10T00:24:10Z",
+     "deployment_uid": "uid-deployment-repair-once",
+     "generation": 1,
+     "spec_digest": "3875b20556ff995a6b6f81c4f45fd67a7cd656e97427e7db614916420bd367e7",
+     "template_digest": "ee7aedd4da251d35d9eb88dd75b1abb86e76f9dc0e5d3776b57c7dae1448d148",
+     "pdb_uid": "",
+     "pdb_digest": "",
+     "deployment_desired_replicas": 2,
+     "current_healthy": 0,
+     "desired_healthy": 0,
+     "pods": [
+      {
+       "name": "repair-once-h1-p0",
+       "uid": "uid-pod-repair-once-p0",
+       "resource_version": "4",
+       "replicaset_uid": "uid-rs-repair-once",
+       "ready": true,
+       "fault_exit_23": false,
+       "deleting": false,
+       "phase": "Running"
+      },
+      {
+       "name": "repair-once-h1-p2",
+       "uid": "uid-pod-repair-once-p2",
+       "resource_version": "8",
+       "replicaset_uid": "uid-rs-repair-once",
+       "ready": true,
+       "fault_exit_23": false,
+       "deleting": false,
+       "phase": "Running"
+      }
+     ]
+    }
+   },
+   "submission_target": {
+    "name": "repair-once-h1-p1",
+    "uid": "uid-pod-repair-once-p1",
+    "resource_version": "6",
+    "replicaset_uid": "",
+    "ready": false,
+    "fault_exit_23": true,
+    "failure": "fixture-exit-code",
+    "deleting": false,
+    "phase": "Running"
+   },
+   "eviction_request": {
+    "kind": "Pod",
+    "name": "repair-once-h1-p1",
+    "namespace": "kagent-lab",
+    "resourceVersion": "6",
+    "uid": "uid-pod-repair-once-p1",
+    "verb": "evict"
+   },
+   "request_digest": "3a43c76642d8d3b5b4a3d9bc9490fbbe2f7cfd34d91dfa216b1143b80e7ed61a"
+  }
+ },
+ "events": [
+  {
+   "at": "2026-12-10T00:23:02Z",
+   "kind": "MANDATE_REQUESTED",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "identity": "local-repair-operator"
+  },
+  {
+   "at": "2026-12-10T00:23:02Z",
+   "kind": "DECIDED",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "identity": "local-repair-operator"
+  },
+  {
+   "at": "2026-12-10T00:23:02Z",
+   "kind": "ISSUED",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "identity": "system"
+  },
+  {
+   "at": "2026-12-10T00:24:05Z",
+   "kind": "PROPOSED",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "operation_id": "cfaf91bcb18bc4abea767ee7b5bf5922",
+   "digest": "6dcc0fd2ca720ac90b188e0a45335f097bf6559b2533c52a8d137fdbab8f3c75",
+   "identity": "system:serviceaccount:kagent-execution:lab-repair-executor"
+  },
+  {
+   "at": "2026-12-10T00:24:05Z",
+   "kind": "AUTHORIZED_INTENT",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "operation_id": "cfaf91bcb18bc4abea767ee7b5bf5922",
+   "digest": "6dcc0fd2ca720ac90b188e0a45335f097bf6559b2533c52a8d137fdbab8f3c75",
+   "identity": "system:serviceaccount:kagent-execution:lab-repair-executor",
+   "request_digest": "3a43c76642d8d3b5b4a3d9bc9490fbbe2f7cfd34d91dfa216b1143b80e7ed61a"
+  },
+  {
+   "at": "2026-12-10T00:24:05Z",
+   "kind": "EXECUTION_RESULT",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "operation_id": "cfaf91bcb18bc4abea767ee7b5bf5922",
+   "digest": "6dcc0fd2ca720ac90b188e0a45335f097bf6559b2533c52a8d137fdbab8f3c75",
+   "identity": "system",
+   "result": "APPLIED_UNVERIFIED",
+   "request_digest": "3a43c76642d8d3b5b4a3d9bc9490fbbe2f7cfd34d91dfa216b1143b80e7ed61a"
+  },
+  {
+   "at": "2026-12-10T00:24:10Z",
+   "kind": "INDEPENDENT_READBACK",
+   "mandate_id": "0573317bb19cee9fb8e66bed6db6f541",
+   "operation_id": "cfaf91bcb18bc4abea767ee7b5bf5922",
+   "digest": "6dcc0fd2ca720ac90b188e0a45335f097bf6559b2533c52a8d137fdbab8f3c75",
+   "identity": "system",
+   "result": "VERIFIED"
+  }
+ ],
+ "verifications": {
+  "cfaf91bcb18bc4abea767ee7b5bf5922": [
+   {
+    "attestation_id": "bd986b9b3af244c317cb45845d232f7d",
+    "purpose": "verification",
+    "witness_identity": "system:serviceaccount:kagent-execution:lab-repair-verifier",
+    "key_id": "lab-repair-verifier-1",
+    "observed_at": "2026-12-10T00:24:06Z",
+    "payload_digest": "b56a49e0b54abb7433c53aeed09e6d9f7ee658df462bd973f91d73329d3a98fd",
+    "verdict": "NOT_SATISFIED"
+   },
+   {
+    "attestation_id": "e235dc619a1582bf437e1c20f713c7ff",
+    "purpose": "verification",
+    "witness_identity": "system:serviceaccount:kagent-execution:lab-repair-verifier",
+    "key_id": "lab-repair-verifier-1",
+    "observed_at": "2026-12-10T00:24:10Z",
+    "payload_digest": "72afc32bde3926046df859ed8ad3306d44ed59b5e50198a0f727bf7fbb38b83a",
+    "verdict": "SATISFIED"
+   }
+  ]
+ }
+}

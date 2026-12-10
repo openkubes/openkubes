@@ -13,7 +13,10 @@ See [STATUS.md](STATUS.md) for what actually ran.
 Since productization Step 9a (2026-12-09) the HITL executor and its verifier run the
 new engine ([`../ok-control-plane`](../ok-control-plane/README.md), image
 `CONTROL_PLANE_IMAGE`): same MCP tools and console, a SQLite ledger and a signing
-witness. The old JSON ledger stays on its PVC as an archive. The HOTL tier is unchanged.
+witness. Step 9b moves the HOTL executor and signing witness to the same engine.
+The old JSON ledgers stay on their PVCs as archives. `lab-hotl` reports through
+the read-only `inspect_repair` tool. The engine detects and repairs under the
+operator's mandate and records the separate witness's verdict.
 The November 30 run ended with Phase 9 teardown; that evidence remains historical.
 The December 1 continuation rebuilt the local lab with Ministral 3 8B. The new
 [operator console](OPERATOR-UI.md) embeds the native kagent UI alongside independent
@@ -24,8 +27,9 @@ Daniel approved continuing on 2026-11-30, subject to the action-level
 [risk assessment](RISK-CLASSIFICATION.md). Follow the [HITL runbook](HITL-RUNBOOK.md)
 for the CLI alternative to independent operator controls plus the native UI gate. Daniel approved
 Checkpoint 2 on 2026-11-30. The [HOTL runbook](HOTL-RUNBOOK.md) describes the
-separate repair tier, periodic checks and revocable bounded mandates. Historical read-only
-evidence does not establish current write-path properties.
+original repair tier and operator commands. The
+[Step 9b log](PRODUCTIZATION-WORKFLOW.md#step-9b-hotl-executor-cut-over-d10-d11)
+records the detector cut-over and its verification.
 The [permission runbook](PERMISSION-RUNBOOK.md) covers the native `ask_user`
 choice, independent single-use/standing grants and explicit denial.
 The [admission runbook](ADMISSION-RUNBOOK.md) covers the pinned Kyverno policy,
@@ -55,6 +59,9 @@ and review the exact replica change. Click **Approve change** or **Reject
 change** once. The console records the independent decision and delivers it to
 the matching native kagent task. See the [manual scale walkthrough](HITL-SCALING-QUICKSTART.md)
 for independent verification with the console and kubectl.
+If the native task reaches the executor without independent approval, the
+agent's status report gives the copyable `make approval-grant` command for the
+pending proposal. Review the change and run the command from this directory.
 
 The research runbooks still use the lower-level targets in
 `scripts/lab-research.mk`. The Ingress fixture demonstrates API configuration.
@@ -95,11 +102,12 @@ Codex sandbox. If that access is unavailable, the operator must run the exact
   durable one-time approval ledger. Its operator API is loopback-only and uses a
   separate credential. An independent read-only verifier observes actual state.
   `requireApproval` alone never authorizes a mutation.
-- `make hotl-install` separately installs the repair executor/verifier and a
-  suspended CronJob, without issuing a mandate. Only the operator can grant a
-  maximum one-hour, three-use mandate. `hotl-start` enables periodic checks;
-  `hotl-stop` durably revokes before suspending. Agent RBAC never changes when
-  mandates are granted or revoked. See the HOTL runbook for exact predicates.
+- `make hotl-install` installs the engine-based repair executor, signing witness
+  and suspended reporting CronJob. The operator can grant a mandate for 60 to
+  3,600 seconds with up to ten uses and at least 60 seconds between checks.
+  `hotl-start` resumes scheduled agent reports. The executor checks active
+  mandates even with reporting suspended. `hotl-stop` revokes authority before
+  suspending reports. The agent can inspect only actively mandated deployments.
 - Lifecycle commands serialize through `.runtime/lifecycle.lock`. Do not edit a
   running lifecycle script. After an interrupted bootstrap, inspect the fixed
   lab container and local ownership files rather than adopting an unknown cluster
@@ -111,7 +119,8 @@ make test-mutation         # intentionally broken guard must make the suite fail
 make test                  # restored implementation must pass
 make test-executor         # Go authorization/durability regressions
 make test-executor-mutation # seven deliberate HITL enforcement failures
-make test-repair-mutation  # six deliberate repair enforcement failures
+make test-repair-mutation   # deliberate repair enforcement failures
+make test-verify-repair     # detector receipt and witness evidence regression
 # With admission installed; see ADMISSION-RUNBOOK.md for setup and prerequisites:
 make test-admission        # real API dry-runs, no unsafe objects persisted
 make test-admission-mutation # exact policy; local isolated Secret-guard mutant

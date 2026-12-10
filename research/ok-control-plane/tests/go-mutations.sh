@@ -2,7 +2,7 @@
 # Mutation test for the policy registry and ok-jcs-v1 (Step 4), the ledger
 # store (Step 5), the authorization engine (Step 6), the client-go adapter
 # (Step 7, unit tests only), reconciliation (Step 8) and the lab cut-over
-# (Step 9a: labcompat, remote witness). Each mutant breaks exactly one guard. It must still compile
+# (Step 9a: labcompat, remote witness; Step 9b: HOTL detector tier). Each mutant breaks exactly one guard. It must still compile
 # (go vet passes), and the tests of the package it names (default
 # ./internal/...) must then fail. Runs inside the pinned builder
 # with --network none (make mutation); never on the host.
@@ -211,6 +211,38 @@ lc "observe any namespace" observe.go '	if c.Namespace != labNamespace || !resou
 lc "applied shown verified" ledger.go '		if op.Status == store.StatusAppliedUnverified {' '		if false {'
 lc "diagnose writes" hitl.go '			if name != "inspect_deployment" {' '			if false {'
 lc "sidecar error swallowed" diagnose.go '	if out.Result.IsError {' '	if false {'
+# Step 9b: HOTL detector tier (labcompat hotl.go, repair.go).
+lc "grant TTL above 1h" hotl.go 'g.TTL > 3600' 'g.TTL > 3601'
+lc "grant TTL below 60 s" hotl.go 'g.TTL < 60' 'g.TTL < 59'
+lc "grant uses above 10" hotl.go 'g.Uses > 10' 'g.Uses > 11'
+lc "grant interval below 60" hotl.go 'g.Interval < 60' 'g.Interval < 59'
+lc "grant against stale review" hotl.go '	if g.Binding != "" && g.Binding != s.Binding {' '	if false {'
+lc "grant on unhealthy baseline" hotl.go '			if !p.Ready || p.Deleting || p.Phase != "Running" {' '			if (!p.Ready || p.Deleting || p.Phase != "Running") && false {'
+lc "parallel mandate limit" hotl.go '	if parallel >= maxParallelMandates {' '	if false {'
+lc "review changed during grant" hotl.go '	if err == nil && after.Binding != s.Binding {' '	if err == nil && after.Binding != s.Binding && false {'
+lc "grant without baseline proof" hotl.go 'len(s.Pods) < 2 || len(s.Pods) != s.DeploymentReplicas {' 'len(s.Pods) < 2 {'
+lc "old mandate not superseded" hotl.go '		if old.Target.Name == name {' '		if false {'
+lc "agent write tool accepted" hotl.go '	if name != "inspect_repair" {' '	if false {'
+lc "agent namespace unchecked" hotl.go '	if v.Namespace != labNamespace {' '	if false {'
+lc "agent reads unmandated deployment" hotl.go 'if name = repairDeployment(name); !slices.Contains(names, name) {' 'if name = repairDeployment(name); !slices.Contains(names, name) && false {'
+lc "converging repair reported healthy" hotl.go '	case last != nil && last.Status == string(store.StatusAppliedUnverified):' '	case false:'
+lc "missing replica counted healthy" hotl.go 'healthy := len(s.Pods) > 0 && len(s.Pods) == s.DeploymentReplicas' 'healthy := len(s.Pods) > 0'
+lc "unfinished readback shown" hotl.go '			r.Witness = nil // a NOT_SATISFIED' '			_ = r // a NOT_SATISFIED'
+lc "exhausted mandate shown live" hotl.go 'r.Revoked = m.Status != "ACTIVE" && m.Status != "PENDING_APPROVAL"' 'r.Revoked = m.Status == "REVOKED"'
+lc "stopped while authority live" hotl.go '			l.Stopped = false' '			_ = l'
+lc "stop leaves mandates active" hotl.go '		if err := h.Store.RevokeMandate(ctx, m.ID, h.Operator, "MANDATE_REVOKED_OR_STOPPED"); err != nil {' '		if err := error(nil); err != nil && m.ID == "" {'
+lc "detector refusal hidden" hotl.go '	case refused != nil && (last == nil || refused.At.After(last.Created)):' '	case false:'
+lc "repair GitOps object" repair.go '	if gitOpsManaged(d) {' '	if false {'
+lc "repair single replica" repair.go '	if replicas < 2 {' '	if replicas < 1 {'
+lc "repair unstable rollout" repair.go '	if integer(d, "status", "observedGeneration") != gen || integer(d, "status", "updatedReplicas") != replicas {' '	if false {'
+lc "repair under autoscaler" repair.go '		if str(h, "spec", "scaleTargetRef", "kind") == "Deployment" && str(h, "spec", "scaleTargetRef", "name") == name {' '		if str(h, "spec", "scaleTargetRef", "kind") == "Deployment" && str(h, "spec", "scaleTargetRef", "name") == name && false {'
+lc "repair without PDB" repair.go '		return s, fmt.Errorf("PDB_MISSING: create a PodDisruptionBudget for %s before granting repair", name)' '		_ = 0'
+lc "repair unsafe pod" repair.go '		if !pattern.MatchString(str(p, "metadata", "name")) || !engine.SafePodSpec(spec) {' '		if (!pattern.MatchString(str(p, "metadata", "name")) || !engine.SafePodSpec(spec)) && false {'
+lc "repair foreign owner" repair.go '		if v.Owner == "" {' '		if false {'
+lc "repair observe unauthenticated" repair.go '		if !remote.Authorized(r, operatorKey) {' '		if !remote.Authorized(r, operatorKey) && false {'
+lc "fixture exit code ignored" repair.go 'ok && code == 23 {' 'ok && code == 24 {'
+mutant "view without mandates" internal/store/view.go '		if q.Mandates {' '		if false {' ./internal/labcompat/
+mutant "view drops mandate events" internal/store/view.go 'FROM events WHERE mandate_id = ?' 'FROM events WHERE mandate_id = ? AND seq < 0' ./internal/labcompat/
 rt "short keys authorize" witness.go 'return len(key) >= 32 && subtle' 'return len(key) >= 0 && subtle'
 rt "witness without key" witness.go '		if !Authorized(r, key) {' '		if false {'
 rt "witness follows redirects" witness.go 'error { return http.ErrUseLastResponse }}}' 'error { return nil }}}'

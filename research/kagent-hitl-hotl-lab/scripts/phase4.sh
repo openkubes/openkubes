@@ -23,7 +23,7 @@ network_setup() {
 }
 
 build_executor() {
-  docker build --build-arg "GO_BUILD_IMAGE=$GO_BUILD_IMAGE" -t "$EXECUTOR_IMAGE" "$LAB_DIR/executor"
+  docker build --network none --build-arg "GO_BUILD_IMAGE=$GO_BUILD_IMAGE" -t "$EXECUTOR_IMAGE" "$LAB_DIR/executor"
 }
 
 test_executor() {

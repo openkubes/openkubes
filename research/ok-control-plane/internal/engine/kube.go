@@ -32,6 +32,10 @@ func str(o Object, path ...string) string { s, _ := get(o, path...).(string); re
 func list(o Object, path ...string) []any { l, _ := get(o, path...).([]any); return l }
 
 // integer reads a whole JSON number.
+// SafePodSpec reports whether a pod spec is in the stateless-unprivileged
+// profile the repair and restore plugins require.
+func SafePodSpec(spec Object) bool { return safePodSpec(spec) }
+
 // Integer reads a whole number at path whichever way the reader decoded it
 // (float64, int, int64 or json.Number).
 func Integer(o Object, path ...string) (int, bool) { return integer(o, path...) }

@@ -179,5 +179,29 @@ Behavior changes against the old executor: a proposal reaches `VERIFIED` once
 the witness confirms it (before: `APPLIED_NOT_VERIFIED` until `make
 verify-evidence`); the approval TTL is min(`ttl_seconds`, policy 120 s); a
 reject of an already approved proposal is `PROPOSAL_NOT_PENDING`; a lost API
-answer leaves `UNKNOWN` and blocks the target until reconciliation. The HOTL
-tier still runs the old executor (Step 9b).
+answer leaves `UNKNOWN` and blocks the target until reconciliation. After
+`PERMISSION_REQUIRED`, `get_proposal` supplies the exact `make approval-grant`
+command for the unexpired, unapproved proposal. The agent returns that single
+shell command for the operator to review and run locally.
+
+### Lab cut-over, HOTL tier (Step 9b)
+
+Both repair services run the same offline-built `ok-control-plane:lab` image.
+
+| Command | Pod | Role |
+|---|---|---|
+| `lab hotl-executor` | `lab-repair-executor` | Holds the `hotl` lease and keeps a SQLite ledger on the `repair-ledger` PVC alongside the archived JSON ledger. Every five seconds it expires records, checks due mandates with `RunDetectors` and verifies pending operations. Each mandate's interval limits detector checks. |
+| `lab witness --key-id lab-repair-verifier-1` | `lab-repair-verifier` | Signs verification observations on port 8081 with a separate read-only identity. Its unsigned ad hoc `/observe` is operator-only and listens on `127.0.0.1:9090`. |
+
+The agent-facing MCP endpoint offers only `inspect_repair`, scoped to deployments
+with an active human-issued mandate. The trigger and CronJob request reports.
+The operator API serves `/grant`, `/revoke`, `/stop` and `/state` on
+`127.0.0.1:9090` with a separate credential. `/state` projects the legacy ledger
+shape from SQLite and adds `engine`, `verifications`, and mandate `status` and
+`binding`.
+
+Mandates allow either eviction or a pinned rollout restore for a deployment.
+Setting `allow_restore=true` selects restore. TTL is 60 to 3,600 seconds, and
+using a single-use mandate moves it to `EXHAUSTED`. The engine revalidates each
+claim before submission. A lost API answer or an effect that lacks verification
+blocks the target pending reconciliation.

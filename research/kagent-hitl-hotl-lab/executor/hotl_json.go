@@ -57,7 +57,9 @@ func latestHOTLTool(q map[string]json.RawMessage) hotlToolResult {
 		}
 		seen[name] = true
 	}
-	if !seen["inspect_repair"] || !seen["execute_repair"] {
+	// Step 9b (D11): the engine-backed repair tier offers the agent only
+	// inspect_repair; the old tier offered execute_repair as well.
+	if !seen["inspect_repair"] {
 		return result
 	}
 	last := messages[len(messages)-1]
@@ -117,7 +119,10 @@ func (result hotlToolResult) terminalTool() string {
 		return ""
 	}
 	if name == "inspect_repair" {
-		if outcome.Status != "HEALTHY" {
+		// D11 report states: the detector, not the agent, acts on them.
+		switch outcome.Status {
+		case "HEALTHY", "REPAIR_PENDING", "APPLIED_UNVERIFIED", "DENIED":
+		default:
 			return ""
 		}
 	} else {

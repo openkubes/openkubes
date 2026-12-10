@@ -108,6 +108,13 @@ func (c *cluster) Do(_ context.Context, call engine.APICall) error {
 	}
 	k := key(call.Kind, call.Namespace, call.Name)
 	o, ok := c.objs[k]
+	if ok && call.Verb == "evict" {
+		if meta(o)["uid"] != call.UID || meta(o)["resourceVersion"] != call.Version {
+			return &engine.APIError{Code: 409, Message: "precondition failed"}
+		}
+		delete(c.objs, k)
+		return nil
+	}
 	if !ok || call.Verb != "patch" {
 		return &engine.APIError{Code: 404, Message: "not found"}
 	}
@@ -188,11 +195,23 @@ var (
 )
 
 // witness signs what the fake cluster holds.
-type witness struct{ c *cluster }
+type witness struct {
+	c        *cluster
+	now      func() time.Time // time.Now when nil
+	identity string           // witnessIdentity when empty
+	keyID    string           // lab-verifier-1 when empty
+}
 
 func (w witness) Observe(ctx context.Context, req engine.ObservationRequest) (engine.SignedObservation, error) {
-	o := engine.Observation{Schema: engine.ObservationSchema, Witness: witnessIdentity, OperationID: req.OperationID, Purpose: req.Purpose,
-		ClusterUID: req.ClusterUID, Target: req.Target, ObservedAt: store.Timestamp(time.Now()), Objects: req.Objects}
+	now, identity, keyID := time.Now, witnessIdentity, "lab-verifier-1"
+	if w.now != nil {
+		now = w.now
+	}
+	if w.identity != "" {
+		identity, keyID = w.identity, w.keyID
+	}
+	o := engine.Observation{Schema: engine.ObservationSchema, Witness: identity, OperationID: req.OperationID, Purpose: req.Purpose,
+		ClusterUID: req.ClusterUID, Target: req.Target, ObservedAt: store.Timestamp(now()), Objects: req.Objects}
 	if t, err := w.c.Get(ctx, req.Target.Kind, req.Target.Namespace, req.Target.Name); err == nil {
 		o.TargetUID, _ = meta(t)["uid"].(string)
 	}
@@ -207,7 +226,7 @@ func (w witness) Observe(ctx context.Context, req engine.ObservationRequest) (en
 		}
 		o.Observed = append(o.Observed, found)
 	}
-	return engine.SignObservation(witnessKey, "lab-verifier-1", o)
+	return engine.SignObservation(witnessKey, keyID, o)
 }
 
 func deployment(name string, replicas int) engine.Object {

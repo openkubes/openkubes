@@ -181,7 +181,7 @@ operator_ui_action() {
         printf '%s\n' "$deployment" > "$dir/repair-selection"
       else
         binding=$(jq -er '.binding | select(test("^[a-f0-9]{64}$"))' "$file")
-        ttl=$(jq -er '.ttl_seconds|numbers|select(.==floor and .>=1 and .<=3600)' "$file")
+        ttl=$(jq -er '.ttl_seconds|numbers|select(.==floor and .>=60 and .<=3600)' "$file")
         uses=$(jq -er '.max_uses|numbers|select(.==floor and .>=1 and .<=10)' "$file")
         interval=$(jq -er '.min_interval_seconds|select(.==60)' "$file")
         local allow_restore

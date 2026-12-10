@@ -69,14 +69,22 @@ spec:
       3. After the native decision, your NEXT tool call MUST be get_proposal
          ONCE for the same proposal_id, whether approved OR rejected. The
          native rejection message is not a read of the durable decision.
-         A get_proposal read is required before ANY final answer.
-      4. Your final answer must be one JSON object with exactly one field:
+         If execute_change returns PERMISSION_REQUIRED, the same read provides
+         the operator's exact one-time approval command for a pending proposal.
+         A get_proposal read is required before ANY final answer. Do not run
+         the command or retry execute_change.
+      4. If get_proposal.final_report ends with a make approval-grant command,
+         copy that command line verbatim as the entire final answer, either
+         as plain text or in a single shell code block for copying. Never
+         invent a command or run it. Otherwise your final answer must be
+         one JSON object with exactly one field:
          {"final_report": <the get_proposal final_report string copied exactly>}.
          Preserve every character inside the string, including status, reason,
          punctuation and newlines (JSON-escape them). The VALUE starts with
          "Proposal status:", never with "{". Extract ONLY the final_report
          field value, NOT the serialized output object or the whole tool result.
-         Do not include id, patch, before-state or other fields inside that string.
+         Do not add identifiers, a patch, before-state or fields from outside
+         the string.
          Never format or summarize
          that string. No extra fields or prose. Only get_proposal supplies it.
 

@@ -187,12 +187,10 @@ addressing those control-plane endpoints receive 403 (ADR-036 acceptance criteri
 
 ## 9. Lab compatibility (until Step 19)
 
-The lab's MCP tool names and wire shapes (`propose_change`, `execute_change`,
-`get_proposal`, `inspect_repair`, `execute_repair`, `propose_rollout_restore`) stay
-available on the lab profile through a compatibility adapter, so the existing
-kagent agents keep working during the cut-over (Step 9). The compatibility
-`execute_change` only succeeds if a one-time authorization already exists, exactly
-as today. Lab action names map to v1 names: `set_deployment_replicas` →
+The lab compatibility adapter serves the existing HITL MCP tools
+`inspect_deployment`, `propose_change`, `execute_change` and `get_proposal`.
+`execute_change` requires an existing one-time authorization. Lab action names
+map to v1 names: `set_deployment_replicas` →
 `scale_deployment`, `restore_deployment_rollout` → `restore_rollout`,
 `evict_unhealthy_owned_pod` → `evict_unhealthy_pod`.
 
@@ -204,6 +202,26 @@ operator key are `local-operator` (`dev`, approver and reconciler, lab policy
 only). Plugin before-states carry `spec_digest` (ok-jcs-v1 digest of `.spec`)
 and `generation`, so the lab's before/after observations compare against them.
 `AuthorizeWithin` lets an approver shorten, never extend, the policy TTL.
+After an execution attempt is refused with `PERMISSION_REQUIRED`, the status
+report includes `make approval-grant` with the proposal ID and digest while
+the proposal remains pending, unexpired and without an issued authorization.
+
+Implemented for the HOTL tier in Step 9b (D11). `lab hotl-executor` runs
+`RunDetectors` and verifies pending operations on a five-second loop under the
+`hotl` lease. A detector can write only under a due, active mandate and the
+engine execution sequence in §5. The repair witness signs using a separate
+read-only Kubernetes identity. The executor keeps the SQLite ledger on the
+`repair-ledger` PVC. Authenticated loopback operator routes issue, revoke and
+stop mandates and expose their projected state.
+
+The HOTL MCP surface offers only `inspect_repair`. The value `selected`
+rotates across deployments with active mandates, and an explicit name must
+also be covered by an active mandate. `execute_repair` and
+`propose_rollout_restore` return `UNSUPPORTED_REPAIR_TOOL`. The agent and its
+scheduled trigger report observed state and recorded outcomes. One active
+mandate per deployment allows eviction or, with `allow_restore=true`, restore
+of the pinned template. Mandates last 60 to 3,600 seconds. A consumed single-use
+mandate has status `EXHAUSTED` and is projected as revoked for older clients.
 
 ## 10. Implementation notes (Step 6)
 

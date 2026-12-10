@@ -34,7 +34,7 @@ import (
 
 func lab(args []string, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|witness|keygen [flags]")
+		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|hotl-executor|witness|keygen [flags]")
 		return 2
 	}
 	if args[0] == "keygen" {
@@ -53,11 +53,13 @@ func lab(args []string, stderr io.Writer) int {
 	var err error
 	switch args[0] {
 	case "hitl-executor":
-		err = hitlExecutor(ctx, args[1:], stderr)
+		err = executor(ctx, "hitl", args[1:], stderr)
+	case "hotl-executor":
+		err = executor(ctx, "hotl", args[1:], stderr)
 	case "witness":
 		err = witness(ctx, args[1:], stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|witness|keygen [flags]")
+		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|hotl-executor|witness|keygen [flags]")
 		return 2
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
@@ -191,6 +193,7 @@ func witness(ctx context.Context, args []string, stderr io.Writer) error {
 	keyID := fs.String("key-id", "lab-verifier-1", "key ID named in signatures")
 	clientKey := fs.String("client-key", "/keys/witness-client", "bearer key of the executor")
 	operatorKey := fs.String("operator-key", "/keys/operator", "bearer key of the operator's ad hoc /observe on 127.0.0.1:9090")
+	fixture := fs.String("fixture-image", os.Getenv("LAB_FIXTURE_IMAGE"), "image of the disposable repair fixture (demo fault marker)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -223,25 +226,43 @@ func witness(ctx context.Context, args []string, stderr io.Writer) error {
 	mux.Handle(remote.ObservePath, remote.WitnessHandler(w, bearer))
 	mux.HandleFunc("/health", func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write([]byte("ok")) })
 	errc := make(chan error, 2)
+	change := (&labcompat.Observer{Live: reader, Identity: w.Identity()}).Handler(operator)
+	repair := (&labcompat.RepairObserver{Live: reader, Identity: w.Identity(), ClusterUID: w.ClusterUID(), FixtureImage: *fixture}).Handler(operator)
 	go func() {
-		errc <- serve(ctx, "127.0.0.1:9090", (&labcompat.Observer{Live: reader, Identity: w.Identity()}).Handler(operator))
+		// The operator's unsigned ad hoc reads: POST /observe (HITL change),
+		// GET /observe?deployment= (repair).
+		errc <- serve(ctx, "127.0.0.1:9090", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				repair.ServeHTTP(rw, r)
+				return
+			}
+			change.ServeHTTP(rw, r)
+		}))
 	}()
 	go func() { errc <- serve(ctx, *addr, mux) }()
 	return <-errc
 }
 
-func hitlExecutor(ctx context.Context, args []string, stderr io.Writer) error {
-	fs := flag.NewFlagSet("lab hitl-executor", flag.ContinueOnError)
+// executor runs one lab tier on the engine: "hitl" (lab-executor) or "hotl"
+// (lab-repair-executor, D11: the detector loop repairs, the agent only reads).
+func executor(ctx context.Context, tier string, args []string, stderr io.Writer) error {
+	sa, verifier, witnessName, keyNames := "lab-executor", "lab-verifier", "lab-verifier", []string{"client", "operator", "diagnose", "witness-client"}
+	if tier == "hotl" {
+		sa, verifier, witnessName, keyNames = "lab-repair-executor", "lab-repair-verifier", "lab-repair-verifier", []string{"client", "operator", "witness-client"}
+	}
+	fs := flag.NewFlagSet("lab "+tier+"-executor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	db := fs.String("db", "/state/control-plane.db", "SQLite ledger")
 	policyFile := fs.String("policy", "/policy/policy.yaml", "CapabilityPolicy")
 	cpNamespaces := fs.String("control-plane-namespaces", "kagent-execution,kagent", "namespaces the control plane runs in")
-	keys := fs.String("keys", "/keys", "directory with client, operator, diagnose, witness-client, witness.pub, audit.key")
-	identity := fs.String("identity", "system:serviceaccount:kagent-execution:lab-executor", "executor identity recorded on operations")
-	witnessURL := fs.String("witness-url", "http://lab-verifier.kagent-execution.svc:8081", "witness base URL")
-	witnessIdentity := fs.String("witness-identity", "system:serviceaccount:kagent-execution:lab-verifier", "identity the witness signs for")
-	witnessKeyID := fs.String("witness-key-id", "lab-verifier-1", "witness key ID")
-	diagnoseURL := fs.String("diagnose-url", "http://127.0.0.1:8090/diagnose", "read-only diagnostic sidecar")
+	keys := fs.String("keys", "/keys", "directory with "+strings.Join(keyNames, ", ")+", witness.pub, audit.key")
+	identity := fs.String("identity", "system:serviceaccount:kagent-execution:"+sa, "executor identity recorded on operations")
+	witnessURL := fs.String("witness-url", "http://"+witnessName+".kagent-execution.svc:8081", "witness base URL")
+	witnessIdentity := fs.String("witness-identity", "system:serviceaccount:kagent-execution:"+verifier, "identity the witness signs for")
+	witnessKeyID := fs.String("witness-key-id", verifier+"-1", "witness key ID")
+	diagnoseURL := fs.String("diagnose-url", "http://127.0.0.1:8090/diagnose", "read-only diagnostic sidecar (hitl)")
+	fixture := fs.String("fixture-image", os.Getenv("LAB_FIXTURE_IMAGE"), "image of the disposable repair fixture (hotl)")
+	every := fs.Duration("interval", 5*time.Second, "detector and verifier interval (hotl)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -252,7 +273,7 @@ func hitlExecutor(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	k := func(name string) string { return *keys + "/" + name }
 	var bearer = map[string]string{}
-	for _, name := range []string{"client", "operator", "diagnose", "witness-client"} {
+	for _, name := range keyNames {
 		v, err := readKey(k(name))
 		if err != nil {
 			return err
@@ -304,7 +325,7 @@ func hitlExecutor(ctx context.Context, args []string, stderr io.Writer) error {
 	e, err := engine.New(engine.Config{Store: st, Policy: pol, Live: reader, Writer: writer,
 		Witness:     remote.NewWitness(*witnessURL, bearer["witness-client"]),
 		WitnessKeys: map[string]engine.WitnessKey{*witnessKeyID: {Identity: *witnessIdentity, Key: witnessPub}},
-		ClusterUID:  cluster, Executor: *identity, Profile: "hitl", Holder: holder})
+		ClusterUID:  cluster, Executor: *identity, Profile: tier, Holder: holder})
 	if err != nil {
 		return err
 	}
@@ -312,8 +333,8 @@ func hitlExecutor(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	const leaseTTL = 30 * time.Second
-	if ok, err := st.AcquireLease(ctx, "hitl", holder, leaseTTL); err != nil || !ok {
-		return fmt.Errorf("executor lease for hitl not acquired (held elsewhere?): %v", err)
+	if ok, err := st.AcquireLease(ctx, tier, holder, leaseTTL); err != nil || !ok {
+		return fmt.Errorf("executor lease for %s not acquired (held elsewhere?): %v", tier, err)
 	}
 	recovered, err := e.Start(ctx)
 	if err != nil {
@@ -322,8 +343,19 @@ func hitlExecutor(ctx context.Context, args []string, stderr io.Writer) error {
 	for _, op := range recovered {
 		log.Printf("crash recovery: operation %s is UNKNOWN and blocks its target until reconciled", op.ID)
 	}
-	h := &labcompat.HITL{Engine: e, Store: st, Diagnoser: labcompat.NewRemoteDiagnoser(*diagnoseURL, bearer["diagnose"]),
-		Cluster: cluster, Agent: labcompat.AgentPrincipal(), Operator: labcompat.OperatorPrincipal()}
+	var admin, agent http.Handler
+	var loop func(context.Context)
+	if tier == "hotl" {
+		h := &labcompat.HOTL{Engine: e, Store: st, Executor: *identity, Cluster: cluster, Operator: labcompat.RepairOperatorPrincipal(),
+			Observer: &labcompat.RepairObserver{Live: reader, Identity: *identity, ClusterUID: cluster, FixtureImage: *fixture}}
+		admin, agent = h.Admin(bearer["operator"]), h.Handler(bearer["client"])
+		loop = func(ctx context.Context) { h.Loop(ctx, *every, log.Printf) }
+	} else {
+		h := &labcompat.HITL{Engine: e, Store: st, Diagnoser: labcompat.NewRemoteDiagnoser(*diagnoseURL, bearer["diagnose"]),
+			Cluster: cluster, Agent: labcompat.AgentPrincipal(), Operator: labcompat.OperatorPrincipal()}
+		admin, agent = h.Admin(bearer["operator"]), h.Handler(bearer["client"], bearer["diagnose"])
+		loop = func(ctx context.Context) { h.Verifier(ctx, 3*time.Second, log.Printf) }
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errc := make(chan error, 3)
@@ -335,19 +367,19 @@ func hitlExecutor(ctx context.Context, args []string, stderr io.Writer) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if ok, err := st.RenewLease(ctx, "hitl", holder, leaseTTL); err != nil || !ok {
+				if ok, err := st.RenewLease(ctx, tier, holder, leaseTTL); err != nil || !ok {
 					errc <- fmt.Errorf("executor lease lost: %v", err)
 					return
 				}
 			}
 		}
 	}()
-	go h.Verifier(ctx, 3*time.Second, log.Printf)
-	go func() { errc <- serve(ctx, "127.0.0.1:9090", h.Admin(bearer["operator"])) }()
-	go func() { errc <- serve(ctx, ":8080", h.Handler(bearer["client"], bearer["diagnose"])) }()
-	log.Printf("hitl executor %s on the engine: cluster %s, policy %s", *identity, cluster, pol.Digest())
+	go loop(ctx)
+	go func() { errc <- serve(ctx, "127.0.0.1:9090", admin) }()
+	go func() { errc <- serve(ctx, ":8080", agent) }()
+	log.Printf("%s executor %s on the engine: cluster %s, policy %s", tier, *identity, cluster, pol.Digest())
 	err = <-errc
 	cancel()
-	_ = st.ReleaseLease(context.Background(), "hitl", holder)
+	_ = st.ReleaseLease(context.Background(), tier, holder)
 	return err
 }

@@ -129,13 +129,42 @@ func (h *HITL) Call(ctx context.Context, name string, args json.RawMessage) (any
 		if err := remote.DecodeStrict(bytes.NewReader(args), &in); err != nil {
 			return nil, err
 		}
-		p, err := h.proposal(ctx, in.ID)
-		if err != nil || p.Client != h.Agent.SUB {
+		ledger, err := h.Ledger(ctx)
+		if err != nil {
 			return nil, fmt.Errorf("PROPOSAL_NOT_FOUND")
 		}
-		return proposalStatusView(p), nil
+		p := ledger.Proposals[in.ID]
+		if p == nil || p.Client != h.Agent.SUB {
+			return nil, fmt.Errorf("PROPOSAL_NOT_FOUND")
+		}
+		return proposalStatusView(p, approvalCommand(ledger, p, h.now())), nil
 	}
 	return nil, fmt.Errorf("UNKNOWN_TOOL")
+}
+
+const missingApproval = "PERMISSION_REQUIRED: fresh one-time approval of exact action/resource/namespace"
+
+// Offer the operator command only after a matching attempt lacked approval.
+// A proposal that ever received an authorization cannot receive a second one.
+func approvalCommand(ledger Ledger, p *Proposal, now time.Time) string {
+	if p.Status != "PENDING" || !now.Before(p.Expires) {
+		return ""
+	}
+	for _, grant := range ledger.Grants {
+		if grant.Proposal == p.ID {
+			return ""
+		}
+	}
+	for i := len(ledger.Events) - 1; i >= 0; i-- {
+		event := ledger.Events[i]
+		if event.Proposal == p.ID && event.Kind == "DENIED" {
+			if event.Result == missingApproval {
+				return fmt.Sprintf("make approval-grant PROPOSAL=%s DIGEST=%s TTL_SECONDS=120", p.ID, p.Digest)
+			}
+			break
+		}
+	}
+	return ""
 }
 
 // request maps an old change to an engine request.
@@ -230,7 +259,7 @@ func (h *HITL) execute(ctx context.Context, id, digest string, displayed Change)
 		return nil, err
 	}
 	if !ok {
-		return nil, h.deny(ctx, id, "PERMISSION_REQUIRED: fresh one-time approval of exact action/resource/namespace")
+		return nil, h.deny(ctx, id, missingApproval)
 	}
 	if auth.Status != "ISSUED" || auth.ProposalDigest != p.Digest {
 		return nil, h.deny(ctx, id, "APPROVAL_INVALID_EXPIRED_REVOKED_OR_CONSUMED")
@@ -397,18 +426,7 @@ func (h *HITL) Decide(ctx context.Context, v DecisionRequest) (any, error) {
 // VerifyOnce makes one verification attempt for every applied operation and
 // expires stale proposals and authorizations.
 func (h *HITL) VerifyOnce(ctx context.Context, logf func(string, ...any)) {
-	if _, err := h.Store.SweepExpired(ctx); err != nil {
-		logf("sweep: %v", err)
-	}
-	ops, err := h.Engine.Pending(ctx)
-	if err != nil {
-		logf("pending: %v", err)
-	}
-	for _, op := range ops {
-		if _, err := h.Engine.Verify(ctx, op.ID); err != nil {
-			logf("verify %s: %v", op.ID, err)
-		}
-	}
+	VerifyPending(ctx, h.Engine, h.Store, logf)
 }
 
 // Verifier runs VerifyOnce every interval until ctx ends.

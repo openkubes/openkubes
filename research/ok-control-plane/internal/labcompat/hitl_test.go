@@ -58,7 +58,7 @@ func newFx(t *testing.T) *fx {
 	f.must(err)
 	t.Cleanup(func() { _ = f.st.Close() })
 	f.must(f.st.BindCluster(ctx, "kind-ok-hitl-hotl-lab", clusterUID))
-	e, err := engine.New(engine.Config{Store: f.st, Policy: pol, Live: f.c, Writer: f.c, Witness: witness{f.c}, WitnessKeys: witnessKeys,
+	e, err := engine.New(engine.Config{Store: f.st, Policy: pol, Live: f.c, Writer: f.c, Witness: witness{c: f.c}, WitnessKeys: witnessKeys,
 		ClusterUID: clusterUID, Executor: executorID, Profile: "hitl", Holder: "pod-1"})
 	f.must(err)
 	f.must(e.ActivatePolicy(ctx, "lab-install"))
@@ -253,7 +253,15 @@ func TestApproveExecuteVerify(t *testing.T) {
 		t.Fatalf("patch %v", patch)
 	}
 	f.refused("execute_change", args, "PERMISSION_REQUIRED")
+	read := map[string]any{"proposal_id": p["id"]}
+	wantCommand := "make approval-grant PROPOSAL=" + p["id"].(string) + " DIGEST=" + p["digest"].(string) + " TTL_SECONDS=120"
+	if got := f.tool("get_proposal", read); !strings.HasSuffix(got["final_report"].(string), "\n"+wantCommand) || f.c.writes != 0 || len(f.state().Grants) != 0 {
+		t.Fatalf("missing approval report or unexpected change: %v", got)
+	}
 	g := f.approve(p)
+	if got := f.tool("get_proposal", read); strings.Contains(got["final_report"].(string), "make approval-grant") {
+		t.Fatalf("proposal already has an approval: %v", got)
+	}
 	if g["proposal_id"] != p["id"] || g["digest"] != p["digest"] || g["mode"] != "one-time" || g["issuer_key_id"] != "local-operator" || g["consumed"] != false {
 		t.Fatalf("approval %v", g)
 	}
@@ -307,6 +315,26 @@ func TestApproveExecuteVerify(t *testing.T) {
 	}
 }
 
+func TestApprovalCommandRequiresPendingPermissionRefusal(t *testing.T) {
+	f := newFx(t)
+	p := f.tool("propose_change", scale("web", "3"))
+	read := map[string]any{"proposal_id": p["id"]}
+	assertNoCommand := func() {
+		t.Helper()
+		if got := f.tool("get_proposal", read); strings.Contains(got["final_report"].(string), "make approval-grant") {
+			t.Fatalf("unexpected approval command: %v", got)
+		}
+	}
+	assertNoCommand()
+	bad := maps(execArgs(p))
+	bad["digest"] = strings.Repeat("0", 64)
+	f.refused("execute_change", bad, "DIGEST_MISMATCH")
+	assertNoCommand()
+	f.refused("execute_change", execArgs(p), "PERMISSION_REQUIRED")
+	f.h.Now = func() time.Time { return time.Now().Add(24 * time.Hour) }
+	assertNoCommand()
+}
+
 func maps(m map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range m {
@@ -326,7 +354,8 @@ func TestRejectIsFinal(t *testing.T) {
 		t.Fatalf("reject: %d %v", code, out)
 	}
 	got := f.tool("get_proposal", map[string]any{"proposal_id": p["id"]})
-	if got["status"] != "REJECTED" || got["reason"] != "not during the freeze" || got["terminal"] != true {
+	if got["status"] != "REJECTED" || got["reason"] != "not during the freeze" || got["terminal"] != true ||
+		strings.Contains(got["final_report"].(string), "make approval-grant") {
 		t.Fatalf("get_proposal %v", got)
 	}
 	f.refused("execute_change", execArgs(p), "PROPOSAL_REJECTED: not during the freeze")

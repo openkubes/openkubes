@@ -351,6 +351,11 @@ test-hotl-json-mutation: ## Require red/green for final JSON generation, isolati
 
 .PHONY: test-hotl-json-mutation
 
+test-verify-repair: ## Require red/green for the offline repair evidence check over an engine-projected ledger
+	@bash tests/verify-repair-evidence.sh
+
+.PHONY: test-verify-repair
+
 demo-workloads: ## Create or reset the demo workloads (3 HOTL-ready, 3 HITL baselines)
 	@bash scripts/lab.sh demo-workloads
 

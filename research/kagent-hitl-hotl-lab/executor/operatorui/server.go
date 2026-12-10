@@ -387,7 +387,7 @@ func validate(c Command, keys map[string]bool) error {
 			break
 		}
 		add("ttl_seconds", "max_uses", "min_interval_seconds", "binding", "allow_restore")
-		if !digestPattern.MatchString(c.Binding) || c.TTL < 1 || c.TTL > 3600 || c.Uses < 1 || c.Uses > 10 || c.Interval != 60 {
+		if !digestPattern.MatchString(c.Binding) || c.TTL < 60 || c.TTL > 3600 || c.Uses < 1 || c.Uses > 10 || c.Interval != 60 {
 			return fmt.Errorf("mandate limits")
 		}
 	case "start", "stop", "fault", "tick", "baseline_ingress", "proof_repair", "proof_revocation":
