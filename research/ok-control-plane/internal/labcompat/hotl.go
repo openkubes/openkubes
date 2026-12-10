@@ -130,16 +130,17 @@ type RepairEvent struct {
 // RepairLedger is the old repair /state document, projected from the store,
 // plus the engine marker and the witness's signed verdicts per operation.
 type RepairLedger struct {
-	Schema        string                      `json:"schema"`
-	Engine        string                      `json:"engine"`
-	Cluster       string                      `json:"cluster_uid"`
-	Stopped       bool                        `json:"stopped"`
-	Active        string                      `json:"current_mandate_id"`
-	LastSubmit    time.Time                   `json:"last_submission_at"`
-	Mandates      map[string]*RepairMandate   `json:"mandates"`
-	Operations    map[string]*RepairOperation `json:"operations"`
-	Events        []RepairEvent               `json:"events"`
-	Verifications map[string][]Verification   `json:"verifications"`
+	Schema              string                      `json:"schema"`
+	Engine              string                      `json:"engine"`
+	Cluster             string                      `json:"cluster_uid"`
+	Stopped             bool                        `json:"stopped"`
+	Active              string                      `json:"current_mandate_id"`
+	LastSubmit          time.Time                   `json:"last_submission_at"`
+	Mandates            map[string]*RepairMandate   `json:"mandates"`
+	Operations          map[string]*RepairOperation `json:"operations"`
+	Events              []RepairEvent               `json:"events"`
+	Verifications       map[string][]Verification   `json:"verifications"`
+	ReconciliationCases []ReconciliationCase        `json:"reconciliation_cases,omitempty"`
 }
 
 func oldRepairAction(a string) string {
@@ -526,10 +527,17 @@ func (h *HOTL) Admin(operatorKey string) http.Handler {
 			return
 		}
 		switch {
+		case r.URL.Path == ReconciliationPath:
+			serveReconciliation(w, r, h.Engine, h.Operator)
 		case r.Method == http.MethodGet && r.URL.Path == "/state":
 			l, err := h.Ledger(r.Context())
 			if err != nil {
 				respond(w, 503, map[string]string{"error": err.Error()})
+				return
+			}
+			l.ReconciliationCases, err = reconciliationCases(r.Context(), h.Store)
+			if err != nil {
+				respond(w, http.StatusServiceUnavailable, map[string]string{"error": "RECONCILIATION_UNAVAILABLE"})
 				return
 			}
 			respond(w, 200, l)

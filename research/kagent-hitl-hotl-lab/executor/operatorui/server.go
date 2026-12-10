@@ -11,6 +11,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -29,23 +30,35 @@ var assets embed.FS
 var deploymentNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
 
 type Command struct {
-	IncidentID   string `json:"incident_id,omitempty"`
-	TargetUID    string `json:"target_uid,omitempty"`
-	AllowRestore bool   `json:"allow_restore,omitempty"`
-	Prompt       string `json:"prompt,omitempty"`
-	Deployment   string `json:"deployment,omitempty"`
-	Replicas     *int   `json:"replicas,omitempty"`
-	Binding      string `json:"binding,omitempty"`
-	Action       string `json:"action"`
-	ProposalID   string `json:"proposal_id,omitempty"`
-	Digest       string `json:"digest,omitempty"`
-	ApprovalID   string `json:"approval_id,omitempty"`
-	MandateID    string `json:"mandate_id,omitempty"`
-	Reason       string `json:"reason,omitempty"`
-	TTL          int    `json:"ttl_seconds,omitempty"`
-	Uses         int    `json:"max_uses,omitempty"`
-	Interval     int    `json:"min_interval_seconds,omitempty"`
+	Tier           string `json:"tier,omitempty"`
+	OperationID    string `json:"operation_id,omitempty"`
+	AttestationID  string `json:"attestation_id,omitempty"`
+	PayloadDigest  string `json:"payload_digest,omitempty"`
+	Classification string `json:"classification,omitempty"`
+	Note           string `json:"note,omitempty"`
+	IncidentID     string `json:"incident_id,omitempty"`
+	TargetUID      string `json:"target_uid,omitempty"`
+	AllowRestore   bool   `json:"allow_restore,omitempty"`
+	Prompt         string `json:"prompt,omitempty"`
+	Deployment     string `json:"deployment,omitempty"`
+	Replicas       *int   `json:"replicas,omitempty"`
+	Binding        string `json:"binding,omitempty"`
+	Action         string `json:"action"`
+	ProposalID     string `json:"proposal_id,omitempty"`
+	Digest         string `json:"digest,omitempty"`
+	ApprovalID     string `json:"approval_id,omitempty"`
+	MandateID      string `json:"mandate_id,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	TTL            int    `json:"ttl_seconds,omitempty"`
+	Uses           int    `json:"max_uses,omitempty"`
+	Interval       int    `json:"min_interval_seconds,omitempty"`
 }
+
+// ReconciliationRefusal is a bounded error from the executor's private API.
+type ReconciliationRefusal string
+
+func (r ReconciliationRefusal) Error() string { return string(r) }
+
 type Backend interface {
 	Run(context.Context, Command) (json.RawMessage, error)
 }
@@ -213,6 +226,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		data, err := s.config.Backend.Run(r.Context(), cmd)
 		s.events.refresh()
+		var refusal ReconciliationRefusal
+		if errors.As(err, &refusal) {
+			fail(w, http.StatusConflict, refusal.Error())
+			return
+		}
 		s.result(w, data, err)
 	case r.URL.Path == "/api/lock" && r.Method == "POST":
 		// Revoke authority before ending the operator session. Failure stays visible.
@@ -356,6 +374,23 @@ func validate(c Command, keys map[string]bool) error {
 		}
 	}
 	switch c.Action {
+	case "collect_reconciliation", "acknowledge_reconciliation":
+		add("tier", "operation_id")
+		if (c.Tier != "hitl" && c.Tier != "hotl") || !idPattern.MatchString(c.OperationID) {
+			return fmt.Errorf("invalid reconciliation scope")
+		}
+		if c.Action == "acknowledge_reconciliation" {
+			add("attestation_id", "payload_digest", "classification", "note")
+			if !idPattern.MatchString(c.AttestationID) || !digestPattern.MatchString(c.PayloadDigest) ||
+				strings.TrimSpace(c.Note) == "" || len(c.Note) > 2000 || strings.ContainsRune(c.Note, 0) {
+				return fmt.Errorf("invalid reconciliation binding")
+			}
+			switch c.Classification {
+			case "MATCHES_INTENDED", "MATCHES_BEFORE", "DIVERGED", "TARGET_GONE":
+			default:
+				return fmt.Errorf("invalid reconciliation classification")
+			}
+		}
 	case "approve", "reject", "proof_hitl":
 		add("proposal_id", "digest")
 		if !idPattern.MatchString(c.ProposalID) || !digestPattern.MatchString(c.Digest) {

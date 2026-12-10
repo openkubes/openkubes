@@ -17,7 +17,7 @@ function frame(name,session=''){
  for(const tab of ['operations','hitl','hotl','inspector'])$('tab-'+tab).classList.toggle('selected',name==='lab-'+tab);
 }
 async function request(path,method='GET',body){const h={};if(csrf)h['X-Operator-CSRF']=csrf;if(method==='POST')h['Content-Type']='application/json';const r=await fetch(path,{method,headers:h,credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok){if(r.status===401)lock();throw new Error(result.error||'Request not confirmed');}return result;}
-function lock(){events?.close();events=null;csrf='';$('workspace').hidden=true;$('locked').hidden=false;$('connection').textContent='Locked';$('connection').className='badge';$('refresh').disabled=true;$('native').removeAttribute('src');}
+function lock(){events?.close();events=null;resetReconciliation();$('reconciliation-receipt').hidden=true;csrf='';$('workspace').hidden=true;$('locked').hidden=false;$('connection').textContent='Locked';$('connection').className='badge';$('refresh').disabled=true;$('native').removeAttribute('src');}
 async function connected(s){csrf=s.csrf;nativeOrigin=s.native_origin;$('locked').hidden=true;$('workspace').hidden=false;$('connection').textContent='Human operator · expires '+new Date(s.expires_at).toLocaleTimeString();$('connection').className='badge good';$('refresh').disabled=false;frame('lab-operations');await refresh();if(csrf)subscribe();}
 async function refresh() {
  if(busy||refreshRequest||!csrf)return;
@@ -30,7 +30,7 @@ async function refresh() {
  catch(e){notice(e.message,true);}
  finally{refreshRequest=null;$('refresh').disabled=busy||!csrf;}
 }
-async function action(command) {
+async function action(command,{snapshot=true,confirmation='Action recorded. Review the current authoritative state below.'}={}) {
  if(busy){const error=new Error('An operator action is already running. Check its result first.');notice(error.message,true);throw error;}
  busy=true;
  $('refresh').disabled=true;
@@ -38,10 +38,10 @@ async function action(command) {
  notice('Checking the owned lab and recording the exact action…');
  try {
   if(refreshRequest)await refreshRequest;
-  state=await request('/api/action','POST',command);
-  render();
-  notice('Action recorded. Review the current authoritative state below.');
-  return state;
+  const output=await request('/api/action','POST',command);
+  if(snapshot){state=output;render();}
+  notice(confirmation);
+  return output;
  }catch(e){notice(e.message,true);throw e;}
  finally{busy=false;$('refresh').disabled=!csrf;document.body.classList.remove('busy');}
 }
@@ -227,6 +227,7 @@ function renderHITL(){
 
 function render(){
  renderOperations();
+ renderReconciliation();
  if(!state)return;
  $('observed').textContent='Actual state read '+fmt(state.observed_at);
  renderScaleTargets();
@@ -477,6 +478,107 @@ function renderOperations(){
   }));
 }
 $('ops-stop').onclick=()=>$('stop').onclick();
+const reconciliationLabels={
+ MATCHES_INTENDED:'Matches intended state',MATCHES_BEFORE:'Matches before-state',
+ DIVERGED:'Diverged',TARGET_GONE:'Target gone or replaced',
+};
+let reconciliationEvidence=null,reconciliationExpiry=null;
+function reconciliationCases(){
+ return ['hitl','hotl'].flatMap(tier=>(state?.[tier==='hitl'?'hitl':'repair']?.reconciliation_cases||[])
+  .map(item=>({...item,tier,key:tier+'/'+item.operation_id})));
+}
+function selectedReconciliation(){
+ return reconciliationCases().find(item=>item.key===$('reconciliation-case').value);
+}
+function resetReconciliation(){
+ clearTimeout(reconciliationExpiry);
+ reconciliationEvidence=null;
+ $('reconciliation-evidence').hidden=true;
+ $('reconciliation-classification').value='';
+ $('reconciliation-note').value='';
+ $('acknowledge-reconciliation').disabled=true;
+}
+function renderReconciliation(){
+ const items=reconciliationCases(),select=$('reconciliation-case'),current=select.value;
+ const key=JSON.stringify(items);
+ if(select.dataset.cases!==key){
+  select.replaceChildren(...items.map(item=>{
+   const option=node('option',item.tier.toUpperCase()+' · '+item.namespace+'/'+item.name+' · '+item.status);
+   option.value=item.key;
+   return option;
+  }));
+  if(items.some(item=>item.key===current))select.value=current;
+  select.dataset.cases=key;
+ }
+ $('reconciliation-empty').hidden=items.length>0;
+ $('reconciliation-controls').hidden=items.length===0;
+ const item=selectedReconciliation();
+ if(reconciliationEvidence?.key!==item?.key)resetReconciliation();
+ $('reconciliation-target').textContent=item?item.kind+' · '+item.operation_id+(item.reason?' · '+item.reason:''):'';
+}
+function reconciliationReady(){
+ const evidence=reconciliationEvidence;
+ const note=$('reconciliation-note').value.trim();
+ const fresh=Boolean(evidence&&Date.parse(evidence.expires_at)>Date.now());
+ $('acknowledge-reconciliation').disabled=!fresh||!$('reconciliation-classification').value||!note||
+  new TextEncoder().encode(note).length>2000;
+ if(evidence&&!fresh)$('reconciliation-suggestion').textContent='Evidence expired. Collect signed evidence again.';
+ return fresh;
+}
+$('reconciliation-case').onchange=()=>{resetReconciliation();renderReconciliation();};
+$('reconciliation-note').oninput=reconciliationReady;
+$('reconciliation-classification').onchange=reconciliationReady;
+$('collect-reconciliation').onclick=async()=>{
+ const item=selectedReconciliation();
+ if(!item)return;
+ resetReconciliation();
+ try{
+  const evidence=await action({action:'collect_reconciliation',tier:item.tier,operation_id:item.operation_id},
+   {snapshot:false,confirmation:'Signed witness evidence collected.'});
+  if(selectedReconciliation()?.key!==item.key)return;
+  reconciliationEvidence={...evidence,key:item.key};
+  $('reconciliation-witness').textContent=evidence.witness_identity+' · '+evidence.key_id+' · observed '+fmt(evidence.observed_at)+' · expires '+fmt(evidence.expires_at);
+  const rows=evidence.comparison.rows.map(row=>{
+   const tr=node('tr'),field=node('th',row.field);
+   field.scope='row';
+   tr.append(field,...[row.before,row.intended,row.actual].map(value=>node('td',value==null?'—':typeof value==='string'?value:JSON.stringify(value))));
+   return tr;
+  });
+  $('reconciliation-values').replaceChildren(...rows);
+  $('reconciliation-suggestion').textContent='Suggested classification: '+(reconciliationLabels[evidence.comparison.suggested]||evidence.comparison.suggested);
+  $('reconciliation-evidence').hidden=false;
+  reconciliationReady();
+  reconciliationExpiry=setTimeout(reconciliationReady,Math.max(0,Date.parse(evidence.expires_at)-Date.now()));
+ }catch(_){}
+};
+$('acknowledge-reconciliation').onclick=()=>{
+ const item=selectedReconciliation(),evidence=reconciliationEvidence;
+ if(!item||!evidence||item.key!==evidence.key||!reconciliationReady()||$('acknowledge-reconciliation').disabled)return;
+ const command={action:'acknowledge_reconciliation',tier:item.tier,operation_id:item.operation_id,
+  attestation_id:evidence.attestation_id,payload_digest:evidence.payload_digest,
+  classification:$('reconciliation-classification').value,note:$('reconciliation-note').value.trim()};
+ openReview('Acknowledge '+item.namespace+'/'+item.name,
+  'Record your classification of the signed comparison. The acknowledgement clears this operation’s block when the policy quorum is met. The original request stays closed and any suspended mandate stays suspended.',
+  command,async()=>{
+   if(reconciliationEvidence!==evidence||selectedReconciliation()?.key!==item.key||!reconciliationReady()){
+    notice('Collect current evidence for this operation before acknowledging.',true);
+    return;
+   }
+   try{
+    const receipt=await action(command,{snapshot:false,confirmation:'Reconciliation acknowledgement recorded.'});
+    const status=$('reconciliation-receipt');
+    status.textContent=(receipt.status==='COMPLETED'?'Reconciled · block cleared':'Acknowledged · additional approval required')+' · '+item.namespace+'/'+item.name+' · '+receipt.id;
+    status.hidden=false;
+    resetReconciliation();
+    await refresh();
+   }catch(_){}
+  },{confirm:'Record acknowledgement',facts:[
+   ['Target',item.kind+' '+item.namespace+'/'+item.name],
+   ['Classification',reconciliationLabels[command.classification]],
+   ['Witness',evidence.witness_identity+' · '+fmt(evidence.observed_at)],
+   ['Operator note',command.note],
+  ]});
+};
 function subscribe(){
  events?.close();
  events=new EventSource('/api/events');

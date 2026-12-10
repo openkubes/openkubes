@@ -85,6 +85,8 @@ func (b *Backend) Run(parent context.Context, command operatorui.Command) (json.
 	var err error
 	switch command.Action {
 	case "snapshot":
+	case "collect_reconciliation", "acknowledge_reconciliation":
+		return b.reconcile(ctx, command)
 	case "verify_incident":
 		if err := b.verifyIncident(ctx, command.IncidentID); err != nil {
 			return nil, err

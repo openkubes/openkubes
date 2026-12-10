@@ -84,9 +84,11 @@ operator creates a **new** proposal from current live state.
 ## Implementation notes (Step 8)
 
 Step 8 implements the workflow in the engine (`internal/engine/reconcile.go`,
-`suggest.go`). Under D9 there is no HTTP layer: the console (Step 12) calls
-`CollectEvidence`, `Acknowledge` and `DecideReconciliation` in-process. The
-endpoints above stay the contract if an HTTP API is added later.
+`suggest.go`). Step 12 uses the lab executors' existing authenticated loopback
+operator listener. Each executor calls `CollectEvidence` and `Acknowledge`
+in-process against its own ledger. This lab bridge serves the static dev
+reconciler and the existing one-person lab quorum. The endpoints above remain
+the contract for a future public API, including further reconciler decisions.
 
 - **Caller.** All three require an issuer and subject, `auth_method` `oidc` (or
   `dev` only when the policy's `environment` is `lab`) and the `reconciler` role
@@ -123,3 +125,18 @@ endpoints above stay the contract if an HTTP API is added later.
 - Nothing in this path writes to the cluster: the tests assert that the write
   count does not change, the authorization stays `CONSUMED` and a suspended
   mandate stays `SUSPENDED`.
+
+## Local operator workflow (Step 12)
+
+The console lists `UNKNOWN` and `UNVERIFIED` operations with open blocks from
+both lab executors. The operator selects the operation, collects signed
+evidence and compares the plugin's **Before**, **Intended** and **Actual**
+values. The comparison displays the witness, verification key ID, and
+observation and expiry times. Its suggestion is advisory.
+
+The operator selects a classification and supplies a note, then confirms the
+review dialog. The browser action is authenticated and CSRF-checked. The
+console sends the operation ID, attestation ID, payload digest, classification
+and note to the selected executor's private operator listener. The engine
+rechecks the binding and freshness in the store. The console displays a
+cleared block after a `COMPLETED` receipt and refreshes the ledger state.

@@ -289,5 +289,8 @@ mutant "native console accepts foreign cluster" internal/labconsole/cluster.go '
 mutant "native console follows operator redirects" internal/labconsole/client.go 'CheckRedirect: rejectRedirect' 'CheckRedirect: nil' ./internal/labconsole/
 mutant "native confirmation ignores extra or duplicate arguments" internal/labconsole/hitl.go 'strictArguments(v.Args.Call.Args, args) != nil' 'false' ./internal/labconsole/
 
+mutant "lab reconciliation drops the acknowledged digest" internal/labcompat/reconciliation.go 'PayloadDigest: req.PayloadDigest,' 'PayloadDigest: "",' ./internal/labcompat/
+mutant "lab reconciliation acknowledges as the agent" internal/labcompat/reconciliation.go 'Note: req.Note, By: operator,' 'Note: req.Note, By: AgentPrincipal(),' ./internal/labcompat/
+
 echo "mutation: $pass killed, $failed failed"
 [ "$failed" = 0 ]

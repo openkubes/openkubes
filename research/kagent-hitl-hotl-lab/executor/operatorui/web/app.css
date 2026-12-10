@@ -37,3 +37,10 @@ body{height:100vh;display:flex;flex-direction:column}header,.notice{flex-shrink:
 @media(max-width:800px){.ops-grid{grid-template-columns:1fr}.ops-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .evidence-list{padding-left:19px;overflow-wrap:anywhere}
 .incident-evidence h3{margin:12px 0 6px}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.reconciliation-table{overflow-x:auto;margin:12px 0}
+.reconciliation-table table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff}
+.reconciliation-table th,.reconciliation-table td{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.reconciliation-table thead th{background:#edf2f8}
+.reconciliation-table td{font:12px/1.5 ui-monospace,monospace}
+#reconciliation-receipt{color:var(--green);overflow-wrap:anywhere}

@@ -65,6 +65,20 @@ parent's `127.0.0.1` address: cookies are not isolated by port, so the two surfa
 intentionally also use different hostnames. After connecting, the following demo
 steps need no terminal. The existing CLI runbooks remain available for operators.
 
+## Reconcile a blocked operation
+
+1. Under **Operations → Reconciliation**, select the `UNKNOWN` or `UNVERIFIED`
+   operation and choose **Collect signed evidence**.
+2. Compare **Before**, **Intended** and **Actual**. Check the witness and
+   observation time, choose a classification and record the basis for it in
+   the operator note. Collect a fresh observation if the evidence expires.
+3. Choose **Review acknowledgement**, verify the operation and classification,
+   check the confirmation box and choose **Record acknowledgement**.
+
+The receipt identifies the reviewed operation. A completed acknowledgement
+clears its block. The original execution stays closed and a suspended HOTL
+mandate stays suspended. Any further workload change needs fresh authority.
+
 ## HITL: approve or reject
 
 1. In **HITL approvals**, describe the task under **Request or describe a problem**

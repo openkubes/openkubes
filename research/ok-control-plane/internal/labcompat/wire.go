@@ -104,13 +104,14 @@ type Verification struct {
 // Ledger is the old /state document (schema ok236.authorization/v1) plus the
 // engine's verification evidence.
 type Ledger struct {
-	Schema        string                    `json:"schema"`
-	Cluster       string                    `json:"cluster_uid"`
-	Proposals     map[string]*Proposal      `json:"proposals"`
-	Grants        map[string]*Grant         `json:"grants"`
-	Events        []Event                   `json:"events"`
-	Engine        string                    `json:"engine"`
-	Verifications map[string][]Verification `json:"verifications"`
+	Schema              string                    `json:"schema"`
+	Cluster             string                    `json:"cluster_uid"`
+	Proposals           map[string]*Proposal      `json:"proposals"`
+	Grants              map[string]*Grant         `json:"grants"`
+	Events              []Event                   `json:"events"`
+	Engine              string                    `json:"engine"`
+	Verifications       map[string][]Verification `json:"verifications"`
+	ReconciliationCases []ReconciliationCase      `json:"reconciliation_cases,omitempty"`
 }
 
 // ToolChange is the flat MCP argument shape (wire.go).

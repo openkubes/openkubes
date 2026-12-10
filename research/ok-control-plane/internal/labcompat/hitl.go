@@ -326,10 +326,19 @@ func (h *HITL) Admin(operatorKey string) http.Handler {
 			respond(w, 401, map[string]string{"error": "OPERATOR_AUTH_REQUIRED"})
 			return
 		}
+		if r.URL.Path == ReconciliationPath {
+			serveReconciliation(w, r, h.Engine, h.Operator)
+			return
+		}
 		if r.URL.Path == "/state" && r.Method == http.MethodGet {
 			l, err := h.Ledger(r.Context())
 			if err != nil {
 				respond(w, 503, map[string]string{"error": err.Error()})
+				return
+			}
+			l.ReconciliationCases, err = reconciliationCases(r.Context(), h.Store)
+			if err != nil {
+				respond(w, http.StatusServiceUnavailable, map[string]string{"error": "RECONCILIATION_UNAVAILABLE"})
 				return
 			}
 			respond(w, 200, l)

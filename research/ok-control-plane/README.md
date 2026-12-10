@@ -221,3 +221,13 @@ bindings and route approval and mandate changes through the separate
 operator-authenticated executor endpoints. The console keeps local incident
 history and proof files. The [console guide](../kagent-hitl-hotl-lab/OPERATOR-UI.md)
 describes startup and scope.
+
+### Lab reconciliation console (Step 12)
+
+The Operations view lists blocked `UNKNOWN` and `UNVERIFIED` operations from
+both lab executors. It renders the witness comparison, suggestion and expiry,
+and records the authenticated operator's classification and note against the
+exact attestation ID and digest. The existing private executor listeners call
+the reconciliation engine against their respective SQLite ledgers. See the
+[reconciliation contract](spec/reconciliation.md) for block and authority
+transitions.

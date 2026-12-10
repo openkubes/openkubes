@@ -21,6 +21,35 @@
    <section class="ops-panel"><h2>Automation history</h2><div id="ops-history"></div></section>
   </div>
  </div>
+ <section class="ops-panel" aria-labelledby="reconciliation-title">
+  <h2 id="reconciliation-title">Reconciliation</h2>
+  <p id="reconciliation-empty" class="muted">No blocked operation needs reconciliation.</p>
+  <p id="reconciliation-receipt" role="status" hidden></p>
+  <div id="reconciliation-controls" hidden>
+   <label for="reconciliation-case">Blocked operation</label><select id="reconciliation-case"></select>
+   <p id="reconciliation-target" class="muted"></p>
+   <button id="collect-reconciliation">Collect signed evidence</button>
+   <div id="reconciliation-evidence" hidden>
+    <p id="reconciliation-witness" class="muted"></p>
+    <div class="reconciliation-table">
+     <table><caption class="visually-hidden">Witness comparison</caption>
+      <thead><tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">Intended</th><th scope="col">Actual</th></tr></thead>
+      <tbody id="reconciliation-values"></tbody>
+     </table>
+    </div>
+    <p id="reconciliation-suggestion" class="muted"></p>
+    <label for="reconciliation-classification">Classification</label><select id="reconciliation-classification">
+     <option value="">Choose a classification</option>
+     <option value="MATCHES_INTENDED">Matches intended state</option>
+     <option value="MATCHES_BEFORE">Matches before-state</option>
+     <option value="DIVERGED">Diverged</option>
+     <option value="TARGET_GONE">Target gone or replaced</option>
+    </select>
+    <label for="reconciliation-note">Operator note</label><textarea id="reconciliation-note" rows="2" maxlength="2000" required></textarea>
+    <button id="acknowledge-reconciliation" class="primary" disabled>Review acknowledgement</button>
+   </div>
+  </div>
+ </section>
  <section class="ops-panel"><h2>Completed incidents</h2><div id="closed-incidents"></div></section>
 </section>
 <section id="hitl-controls" hidden class="controls hitl-demo">

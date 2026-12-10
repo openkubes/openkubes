@@ -98,7 +98,7 @@ constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
 |---|---|---|---|
 | 10 | Native collectors + clients | Operations workload collector and clients used by the console (D9) | ✅ included in Step 11 |
 | 11 | Native backend + SSE | Host console uses the native Go backend and an authenticated `EventSource` stream | ✅ |
-| 12 | Reconciliation UI **[live]** | simple before/intended/actual view and acknowledgement in the console; live lab check | ⬜ |
+| 12 | Reconciliation UI **[live]** | before/intended/actual signed comparison and bound acknowledgement in the console; live HITL lab check | ✅ |
 
 ### Phase 3: Deterministic orchestration, diagnostics, GitOps
 
@@ -537,4 +537,42 @@ constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
   passed.
 - **NOT PROVEN**. The native console cut-over and browser workflow against the
   live kind lab were outside this offline checkpoint.
+
+### Step 12: Lab reconciliation UI (D9)
+
+- The existing loopback operator listener on each executor serves a private
+  reconciliation action. Its `/state` projects open blocks in `UNKNOWN` or
+  `UNVERIFIED` independently of the recent ledger window. The authenticated
+  operator is the configured lab reconciler. The owning executor invokes
+  `CollectEvidence` and `Acknowledge` in-process against its ledger.
+- The Operations view displays **Before**, **Intended** and **Actual**, the
+  witness identity and key, observation and expiry, and the engine's
+  suggestion. The operator chooses a classification, enters a note and
+  confirms the specific operation, attestation and digest. The browser
+  displays block clearance only after a `COMPLETED` receipt.
+- Module gate **PASS**. `make verify` passed formatting, vet, unit and parity
+  tests, `envtest`, build, schema checks and 235 mutations. Both new mutants
+  failed after dropping the acknowledgement digest or replacing the static
+  operator with the agent principal.
+- Lab offline gate **PASS**. All 13 targets from Step 11 passed after the final
+  form label edit. `make operator-ui-build` and `node --check
+  executor/operatorui/web/app.js` passed. Targeted tests covered the console
+  authorization boundary, the HITL attestation binding and replay refusal,
+  and expired HOTL evidence and continued mandate suspension.
+- Live **PASS** in the Kind lab with the recorded `kube-system` UID checked
+  before writes. An independently approved disposable Deployment scale from
+  1 to 2 reached `UNVERIFIED` while the HITL witness was paused. After restoring
+  the witness, Chromium displayed 1 / 2 / 2 for Before / Intended / Actual.
+  A false digest returned HTTP 409 and preserved the block. The browser
+  required explicit confirmation, then returned a `COMPLETED` receipt for the
+  exact attestation. The ledger recorded `RECONCILED` with one original write
+  intent and a consumed grant. Kubernetes spec and generation were identical
+  before and after the acknowledgement. The witness was Ready and the fixture
+  was removed after matching its UID.
+- Fixed during verification. The HOTL test now uses the fake writer's
+  uncertainty hook for evictions. The first browser run found an ambiguous
+  implicit label for the classification selector. Explicit label associations
+  passed the repeat browser run and the lab gate.
+- **NOT PROVEN live**. Reconciliation of a live `UNKNOWN` operation and a live
+  HOTL suspension were covered by offline tests only.
 
