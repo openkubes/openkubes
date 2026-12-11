@@ -144,10 +144,11 @@ func (h *HITL) Call(ctx context.Context, name string, args json.RawMessage) (any
 
 const missingApproval = "PERMISSION_REQUIRED: fresh one-time approval of exact action/resource/namespace"
 
-// Offer the operator command only after a matching attempt lacked approval.
+// ApprovalGrantCommand formats a terminal grant for an already matched proposal.
 // A proposal that ever received an authorization cannot receive a second one.
-func approvalCommand(ledger Ledger, p *Proposal, now time.Time) string {
-	if p.Status != "PENDING" || !now.Before(p.Expires) {
+func ApprovalGrantCommand(ledger Ledger, p *Proposal, now time.Time) string {
+	if p == nil || !idPattern.MatchString(p.ID) || !payloadDigestPattern.MatchString(p.Digest) ||
+		p.Status != "PENDING" || !now.Before(p.Expires) {
 		return ""
 	}
 	for _, grant := range ledger.Grants {
@@ -155,11 +156,16 @@ func approvalCommand(ledger Ledger, p *Proposal, now time.Time) string {
 			return ""
 		}
 	}
+	return fmt.Sprintf("make approval-grant PROPOSAL=%s DIGEST=%s TTL_SECONDS=120", p.ID, p.Digest)
+}
+
+// For the agent, offer the command only after a matching attempt lacked approval.
+func approvalCommand(ledger Ledger, p *Proposal, now time.Time) string {
 	for i := len(ledger.Events) - 1; i >= 0; i-- {
 		event := ledger.Events[i]
 		if event.Proposal == p.ID && event.Kind == "DENIED" {
 			if event.Result == missingApproval {
-				return fmt.Sprintf("make approval-grant PROPOSAL=%s DIGEST=%s TTL_SECONDS=120", p.ID, p.Digest)
+				return ApprovalGrantCommand(ledger, p, now)
 			}
 			break
 		}

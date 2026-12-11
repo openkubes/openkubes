@@ -292,7 +292,9 @@ func (b *Backend) preparePDB(ctx context.Context, name string) error {
 		len(d.Spec.Selector.MatchLabels) == 0 || len(d.Spec.Selector.MatchExpressions) > 0 {
 		return errors.New("deployment is not eligible for disruption protection")
 	}
-	minimum := intstr.FromInt32(1)
+	// A percentage uses the Deployment's desired scale during surge. Rounding
+	// up still preserves at least one healthy Pod at every positive scale.
+	minimum := intstr.FromString("1%")
 	evictionPolicy := policyv1.IfHealthyBudget
 	p := &policyv1.PodDisruptionBudget{ObjectMeta: metav1.ObjectMeta{Name: d.Name, Namespace: labNamespace,
 		OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "Deployment", Name: d.Name, UID: d.UID}}},

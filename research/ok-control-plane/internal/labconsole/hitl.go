@@ -47,10 +47,12 @@ type hitlRun struct {
 
 type hitlView struct {
 	hitlRun
-	TaskState string              `json:"task_state"`
-	Pending   *labcompat.Proposal `json:"pending"`
-	Proposal  *labcompat.Proposal `json:"proposal"`
-	Report    string              `json:"report"`
+	TaskState       string              `json:"task_state"`
+	Pending         *labcompat.Proposal `json:"pending"`
+	Proposal        *labcompat.Proposal `json:"proposal"`
+	Report          string              `json:"report"`
+	ApprovalCommand string              `json:"approval_command,omitempty"`
+	ApprovalID      string              `json:"approval_id,omitempty"`
 }
 
 func sameTarget(a, b labcompat.Change) bool {
@@ -153,6 +155,11 @@ func confirmation(run hitlRun, t task, l labcompat.Ledger, now time.Time) (*labc
 			return nil, nil, errors.New("proposal already received a refusal")
 		}
 	}
+	for _, grant := range l.Grants {
+		if grant.Proposal == p.ID && !matchesApproval(grant, p, now) {
+			return nil, nil, errors.New("the recorded approval is no longer usable")
+		}
+	}
 	if run.Mode == "prompt" {
 		if run.Started.IsZero() || p.Created.Before(run.Started.Truncate(time.Second)) {
 			return nil, nil, errors.New("proposal predates task")
@@ -218,7 +225,17 @@ func (b *Backend) hitlView(ctx context.Context, l labcompat.Ledger) *hitlView {
 	}
 	view.TaskState, view.Report = t.Status.State, t.report(false, 2000)
 	if run.Decision == "" && t.Status.State == "input-required" {
-		view.Pending, _, _ = confirmation(run, t, l, time.Now())
+		now := time.Now()
+		view.Pending, _, _ = confirmation(run, t, l, now)
+		if p := view.Pending; p != nil {
+			view.ApprovalCommand = labcompat.ApprovalGrantCommand(l, p, now)
+			for _, grant := range l.Grants {
+				if matchesApproval(grant, p, now) {
+					view.ApprovalID = grant.ID
+					break
+				}
+			}
+		}
 	}
 	return view
 }
@@ -404,6 +421,11 @@ func (b *Backend) incidentFacts(ctx context.Context, name, uid string) (json.Raw
 	return facts, read()
 }
 
+func matchesApproval(grant *labcompat.Grant, p *labcompat.Proposal, now time.Time) bool {
+	return grant != nil && idPattern.MatchString(grant.ID) && grant.Proposal == p.ID &&
+		grant.Digest == p.Digest && grant.Mode == "one-time" && !grant.Revoked && !grant.Consumed && now.Before(grant.Expires)
+}
+
 func (b *Backend) deliverDecision(ctx context.Context, l labcompat.Ledger, run hitlRun, p *labcompat.Proposal, cmd operatorui.Command) error {
 	if run.Decision != "" {
 		return errors.New("operator decision was already reserved")
@@ -426,24 +448,36 @@ func (b *Backend) deliverDecision(ctx context.Context, l labcompat.Ledger, run h
 		}
 		run.Observed = &o
 	}
+	var grant *labcompat.Grant
+	for _, recorded := range l.Grants {
+		if recorded.Proposal != p.ID {
+			continue
+		}
+		if cmd.Action != "approve" || !matchesApproval(recorded, p, time.Now()) {
+			return errors.New("proposal already has a recorded decision; revoke an unused approval or prepare a fresh proposal")
+		}
+		grant = recorded
+		break
+	}
 	run.Decision, run.Proposal, run.Delivery = cmd.Action, p.ID, "unconfirmed"
 	if err := b.save(hitlRunFile, run); err != nil {
 		return err
 	}
-	var reply struct {
-		Decision string           `json:"decision"`
-		Approval *labcompat.Grant `json:"approval"`
+	if grant == nil {
+		var reply struct {
+			Decision string           `json:"decision"`
+			Approval *labcompat.Grant `json:"approval"`
+		}
+		request := labcompat.DecisionRequest{Decision: cmd.Action, Reason: cmd.Reason, Proposal: p.ID, Digest: p.Digest, Mode: "one-time", TTL: 120}
+		if err := b.decide(ctx, request, &reply); err != nil {
+			return err
+		}
+		if reply.Decision != cmd.Action {
+			return errors.New("operator decision not confirmed")
+		}
+		grant = reply.Approval
 	}
-	request := labcompat.DecisionRequest{Decision: cmd.Action, Reason: cmd.Reason, Proposal: p.ID, Digest: p.Digest, Mode: "one-time", TTL: 120}
-	if err := b.decide(ctx, request, &reply); err != nil {
-		return err
-	}
-	if reply.Decision != cmd.Action {
-		return errors.New("operator decision not confirmed")
-	}
-	grant := reply.Approval
-	if cmd.Action == "approve" && (grant == nil || !idPattern.MatchString(grant.ID) || grant.Proposal != p.ID ||
-		grant.Digest != p.Digest || grant.Mode != "one-time" || grant.Revoked || grant.Consumed || !time.Now().Before(grant.Expires)) {
+	if cmd.Action == "approve" && !matchesApproval(grant, p, time.Now()) {
 		return errors.New("operator grant does not match the proposal")
 	}
 	t, err = b.client.getTask(ctx, run.Task, run.Session)

@@ -125,6 +125,25 @@ func TestConfirmationBindsExactlyOneNativeTaskAndProposal(t *testing.T) {
 		}
 	}
 	task.Status.Message.Parts = []textPart{call(args)}
+	grant := &labcompat.Grant{ID: strings.Repeat("c", 32), Proposal: id, Digest: digest, Mode: "one-time", Expires: p.Expires}
+	ledger.Grants = map[string]*labcompat.Grant{grant.ID: grant}
+	if _, _, err := confirmation(run, task, ledger, now); err != nil {
+		t.Fatalf("recorded CLI approval did not preserve the native confirmation: %v", err)
+	}
+	if command := labcompat.ApprovalGrantCommand(ledger, &p, now); command != "" {
+		t.Fatal("offered a second grant for an already authorized proposal")
+	}
+	for _, invalid := range []labcompat.Grant{
+		{ID: grant.ID, Proposal: id, Digest: strings.Repeat("d", 64), Mode: "one-time", Expires: p.Expires},
+		{ID: grant.ID, Proposal: id, Digest: digest, Mode: "one-time", Expires: now},
+		{ID: grant.ID, Proposal: id, Digest: digest, Mode: "one-time", Expires: p.Expires, Revoked: true},
+	} {
+		ledger.Grants[grant.ID] = &invalid
+		if _, _, err := confirmation(run, task, ledger, now); err == nil {
+			t.Fatal("accepted native continuation with an unusable approval")
+		}
+	}
+	delete(ledger.Grants, grant.ID)
 	if _, _, err := confirmation(run, task, ledger, p.Expires); err == nil {
 		t.Fatal("expired proposal accepted")
 	}

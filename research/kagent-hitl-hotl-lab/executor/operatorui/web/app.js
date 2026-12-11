@@ -138,7 +138,7 @@ function renderHITL(){
  const incident=ops?.incidents.find(item=>item.id===demo?.incident_id);
  $('hitl-proof').hidden=!proof;
  if(proof)$('hitl-proof').textContent=JSON.stringify(proof,null,2);
- const key=JSON.stringify([proposal,demo?.task_state,Boolean(demo?.pending),demo?.delivery,Boolean(proof),demo?.report,failure?.result,incident?.reason,incident?.analysis]);
+ const key=JSON.stringify([proposal,demo?.task_state,Boolean(demo?.pending),demo?.delivery,Boolean(proof),demo?.report,demo?.approval_command,demo?.approval_id,failure?.result,incident?.reason,incident?.analysis]);
  if(key===hitlCardKey)return;
  hitlCardKey=key;
  if(!demo){
@@ -157,18 +157,21 @@ function renderHITL(){
   card.append(node('strong',title),node('p',change,'change-value'),node('p',effect));
   let reviewButtons;
   if(demo.pending){
-   const approve=node('button','Approve change','primary');
-   const reject=node('button','Reject change','danger');
+   const approve=node('button',demo.approval_id?'Continue with recorded approval':'Approve change','primary');
    const decide=decision=>action({action:decision,proposal_id:proposal.id,digest:proposal.digest,
     ...(decision==='reject'?{reason:'Rejected by the operator in the local console.'}:{})}).catch(()=>{});
    approve.onclick=()=>decide('approve');
-   reject.onclick=()=>decide('reject');
-   const buttons=node('div',undefined,'button-row');buttons.append(approve,reject);reviewButtons=buttons;
+   const alternative=node('button',demo.approval_id?'Revoke approval':'Reject change','danger');
+   alternative.onclick=()=>demo.approval_id
+    ?action({action:'revoke_approval',approval_id:demo.approval_id}).catch(()=>{})
+    :decide('reject');
+   const buttons=node('div',undefined,'button-row');buttons.append(approve,alternative);reviewButtons=buttons;
   }else{
    const status=proof?'Independent before/after check passed.':
     proposal.status==='VERIFIED'?'The independent witness verified the change.':
     proposal.status==='APPLIED_NOT_VERIFIED'?'Kubernetes accepted the change. Waiting for independent verification.':
     proposal.status==='REJECTED'?'Rejected. No change was authorized.':
+    proposal.status==='REFUSED'?'Kubernetes refused the approved change. '+(proposal.reason||'Review the platform policy before preparing a new proposal.'):
     failure?.result==='TARGET_CHANGED'?'The Deployment changed after review. Prepare a fresh proposal before approving.':
     failure?'The executor declined this request: '+failure.result+'.':
     demo.delivery==='sent'&&running?'Decision sent. Waiting for the executor…':
@@ -222,6 +225,16 @@ function renderHITL(){
   hitlDisclosure={id:proposal.id,details,audit};
   card.append(details);
   if(reviewButtons)card.append(reviewButtons);
+  if(demo.pending&&demo.approval_command){
+   const command=node('pre',demo.approval_command);
+   const copy=node('button','Copy approval command');
+   copy.onclick=async()=>{
+    try{await navigator.clipboard.writeText(demo.approval_command);notice('Approval command copied.');}
+    catch(_){notice('Select and copy the approval command manually.',true);}
+   };
+   card.append(node('p','For terminal approval, run this command from the lab directory after reviewing the change. Then select Continue with recorded approval.'),
+    command,copy);
+  }
  }
  $('proposals').replaceChildren(card);
 }
@@ -299,7 +312,7 @@ $('prepare-pdb').onclick=()=>{
  const deployment=state?.repair_selection;
  if(!deployment||!state.witness.error?.startsWith('PDB_MISSING:'))return;
  openReview('Add disruption protection for '+deployment,'Create a PodDisruptionBudget for this deployment.',
-  {kind:'PodDisruptionBudget',namespace:'kagent-lab',name:deployment,minAvailable:1},
+  {kind:'PodDisruptionBudget',namespace:'kagent-lab',name:deployment,minAvailable:'1%'},
   ()=>action({action:'prepare_pdb',deployment}),
   {confirm:'Create disruption budget',facts:[['Target','kagent-lab/'+deployment],['Effect','Keep at least one Pod available during voluntary disruptions.']]});
 };
