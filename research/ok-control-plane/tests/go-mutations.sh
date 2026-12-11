@@ -236,7 +236,9 @@ lc "stop leaves mandates active" hotl.go '		if err := h.Store.RevokeMandate(ctx,
 lc "detector refusal hidden" hotl.go '	case refused != nil && (last == nil || refused.At.After(last.Created)):' '	case false:'
 lc "repair GitOps object" repair.go '	if gitOpsManaged(d) {' '	if false {'
 lc "repair single replica" repair.go '	if replicas < 2 {' '	if replicas < 1 {'
-lc "repair unstable rollout" repair.go '	if integer(d, "status", "observedGeneration") != gen || integer(d, "status", "updatedReplicas") != replicas {' '	if false {'
+lc "repair stale rollout observation" repair.go '	if integer(d, "status", "observedGeneration") != gen {' '	if false {'
+lc "repair unstable rollout with budget" repair.go '	if updated != replicas {' '	if false {'
+lc "prepare PDB without ready capacity" repair.go 'ready < 1 || (updated == replicas && ready != replicas)' '(updated == replicas && ready != replicas)'
 lc "repair under autoscaler" repair.go '		if str(h, "spec", "scaleTargetRef", "kind") == "Deployment" && str(h, "spec", "scaleTargetRef", "name") == name {' '		if str(h, "spec", "scaleTargetRef", "kind") == "Deployment" && str(h, "spec", "scaleTargetRef", "name") == name && false {'
 lc "repair without PDB" repair.go '		return s, fmt.Errorf("PDB_MISSING: create a PodDisruptionBudget for %s before granting repair", name)' '		_ = 0'
 lc "repair unsafe pod" repair.go '		if !pattern.MatchString(str(p, "metadata", "name")) || !engine.SafePodSpec(spec) {' '		if (!pattern.MatchString(str(p, "metadata", "name")) || !engine.SafePodSpec(spec)) && false {'
@@ -288,6 +290,8 @@ kb "secret reads permitted" identity.go '{"get", "", "secrets", ""}, {"list", ""
 kb "cluster without UID" identity.go 'if ns.UID == "" {' 'if false {'
 
 mutant "native console accepts foreign cluster" internal/labconsole/cluster.go 'if ns.Name != "kube-system" || string(ns.UID) != c.uid {' 'if ns.Name != "kube-system" {' ./internal/labconsole/
+mutant "native console ignores failed health probe" internal/labconsole/cluster.go 'if response.StatusCode != http.StatusOK {' 'if false {' ./internal/labconsole/
+mutant "PDB setup ignores reviewed deployment" internal/labconsole/hotl.go 'if pdbSetupBinding(d) != binding {' 'if false {' ./internal/labconsole/
 mutant "native console follows operator redirects" internal/labconsole/client.go 'CheckRedirect: rejectRedirect' 'CheckRedirect: nil' ./internal/labconsole/
 mutant "native confirmation ignores extra or duplicate arguments" internal/labconsole/hitl.go 'strictArguments(v.Args.Call.Args, args) != nil' 'false' ./internal/labconsole/
 

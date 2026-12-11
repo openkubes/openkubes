@@ -188,9 +188,10 @@ func (o *RepairObserver) Observe(ctx context.Context, name string) (RepairSnapsh
 		return s, fmt.Errorf("UNSAFE_POD_TEMPLATE: repair requires stateless, unprivileged Pods with token mounting disabled")
 	}
 	gen := integer(d, "metadata", "generation")
-	if integer(d, "status", "observedGeneration") != gen || integer(d, "status", "updatedReplicas") != replicas {
+	updated := integer(d, "status", "updatedReplicas")
+	if integer(d, "status", "observedGeneration") != gen {
 		return s, fmt.Errorf("ROLLOUT_NOT_STABLE: %d of %d replicas use the current template; inspect rollout status and readiness probes",
-			integer(d, "status", "updatedReplicas"), replicas)
+			updated, replicas)
 	}
 	s = RepairSnapshot{DeploymentName: name, At: o.now(), DeploymentUID: str(d, "metadata", "uid"), Generation: int64(gen),
 		SpecDigest: engine.SpecDigest(d), TemplateDigest: engine.TemplateDigest(d), DeploymentReplicas: replicas}
@@ -205,13 +206,16 @@ func (o *RepairObserver) Observe(ctx context.Context, name string) (RepairSnapsh
 	}
 	pdb, err := o.Live.Get(ctx, "PodDisruptionBudget", labNamespace, name)
 	if errors.Is(err, engine.ErrNotFound) {
-		if ready := integer(d, "status", "readyReplicas"); ready != replicas {
-			return s, fmt.Errorf("PDB_SETUP_WAIT_FOR_READY: %s has %d/%d Ready replicas. Establish a healthy rollout before setting up HOTL protection", name, ready, replicas)
+		if ready := integer(d, "status", "readyReplicas"); ready < 1 || (updated == replicas && ready != replicas) {
+			return s, fmt.Errorf("PDB_SETUP_WAIT_FOR_READY: %s has %d/%d Ready replicas. Establish healthy capacity before setting up disruption protection", name, ready, replicas)
 		}
 		return s, fmt.Errorf("PDB_MISSING: create a PodDisruptionBudget for %s before granting repair", name)
 	}
 	if err != nil {
 		return s, err
+	}
+	if updated != replicas {
+		return s, fmt.Errorf("ROLLOUT_NOT_STABLE: %d of %d replicas use the current template; inspect rollout status and readiness probes", updated, replicas)
 	}
 	policy := field(pdb, "spec", "unhealthyPodEvictionPolicy")
 	if field(pdb, "metadata", "deletionTimestamp") != nil || (policy != nil && policy != "IfHealthyBudget") ||

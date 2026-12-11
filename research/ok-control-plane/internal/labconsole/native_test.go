@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,99 @@ func TestForeignClusterStopsBeforeOperatorTransport(t *testing.T) {
 	}
 	if _, err := b.Run(context.Background(), operatorui.Command{Action: "stop"}); err == nil {
 		t.Fatal("foreign cluster was accepted")
+	}
+}
+
+func TestNativeStartupWaitsForReachableControllerAndUI(t *testing.T) {
+	var probes atomic.Int32
+	var closes, attempts int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/health" || r.Header.Get("Authorization") != "" {
+			t.Errorf("invalid startup probe: %s %s", r.Method, r.URL.Path)
+		}
+		if probes.Add(1) == 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	lifetime, cancelLifetime := context.WithCancel(context.Background())
+	defer cancelLifetime()
+	startup, cancelStartup := context.WithTimeout(lifetime, 3*time.Second)
+	defer cancelStartup()
+	base, closeUI, err := waitForNativeUI(lifetime, startup, time.Millisecond,
+		func(ctx, setup context.Context, target destination) (string, func(), error) {
+			if ctx != lifetime || setup != startup {
+				t.Fatal("tunnel lifetime and startup deadline were confused")
+			}
+			attempts++
+			if attempts == 1 {
+				return "", nil, errNoReadyPod
+			}
+			want := controller
+			if attempts%2 == 1 {
+				want = nativeUI
+			}
+			if target != want {
+				t.Fatalf("attempt %d: got %s, want %s", attempts, target.name, want.name)
+			}
+			return server.URL, func() { closes++ }, nil
+		})
+	if err != nil || base != server.URL || probes.Load() != 4 || closes != 3 {
+		t.Fatalf("unexpected startup result: %s, probes=%d closed=%d err=%v", base, probes.Load(), closes, err)
+	}
+	cancelStartup()
+	if lifetime.Err() != nil {
+		t.Fatal("the startup deadline cancelled the running tunnel")
+	}
+	closeUI()
+}
+
+func TestNativeStartupCannotRetryPastAnOwnershipFailure(t *testing.T) {
+	wrongCluster := errors.New("lab ownership check failed")
+	calls := 0
+	_, _, err := waitForNativeUI(context.Background(), context.Background(), time.Millisecond,
+		func(context.Context, context.Context, destination) (string, func(), error) {
+			calls++
+			return "", nil, wrongCluster
+		})
+	if calls != 1 || !errors.Is(err, wrongCluster) {
+		t.Fatalf("unexpected handling of ownership failure: %d %v", calls, err)
+	}
+}
+
+func TestPDBSetupForStalledRolloutRequiresReviewedUIDAndGeneration(t *testing.T) {
+	two := int32(2)
+	d := &apps.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: labNamespace, Name: "stalled", UID: "reviewed", Generation: 4},
+		Spec:   apps.DeploymentSpec{Replicas: &two, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "stalled"}}},
+		Status: apps.DeploymentStatus{ObservedGeneration: 4, UpdatedReplicas: 1, ReadyReplicas: 1}}
+	k := fake.NewClientset(d, &core.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: "owned"}})
+	witness := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"PDB_MISSING: create a PodDisruptionBudget"}`))
+	}))
+	defer witness.Close()
+	b := Backend{cluster: &cluster{host: k, reader: k, uid: "owned"}, client: client{
+		forward: func(context.Context, destination) (string, func(), error) { return witness.URL, func() {}, nil },
+	}}
+	ctx := context.Background()
+	binding := pdbSetupBinding(d)
+	newGeneration, replacement := d.DeepCopy(), d.DeepCopy()
+	newGeneration.Generation++
+	replacement.UID = "replacement"
+	for _, changed := range []*apps.Deployment{newGeneration, replacement} {
+		if err := b.preparePDB(ctx, d.Name, pdbSetupBinding(changed)); err == nil {
+			t.Fatal("accepted a disruption budget for an unreviewed deployment")
+		}
+	}
+	if err := b.preparePDB(ctx, d.Name, binding); err != nil {
+		t.Fatal(err)
+	}
+	pdb, err := k.PolicyV1().PodDisruptionBudgets(labNamespace).Get(ctx, d.Name, metav1.GetOptions{})
+	if err != nil || pdb.Spec.MinAvailable.String() != "1%" || len(pdb.OwnerReferences) != 1 ||
+		pdb.OwnerReferences[0].UID != d.UID || pdb.Spec.Selector.MatchLabels["app"] != d.Name {
+		t.Fatalf("budget did not match the reviewed deployment: %+v, %v", pdb, err)
 	}
 }
 

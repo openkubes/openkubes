@@ -67,7 +67,9 @@ func New(lab string) (*Backend, error) {
 }
 
 func (b *Backend) OpenUI(ctx context.Context) (string, func(), error) {
-	return b.cluster.forward(ctx, nativeUI)
+	startup, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	return waitForNativeUI(ctx, startup, time.Second, b.cluster.forwardWithSetup)
 }
 
 func (b *Backend) Run(parent context.Context, command operatorui.Command) (json.RawMessage, error) {
@@ -178,7 +180,18 @@ func (b *Backend) snapshot(ctx context.Context) (json.RawMessage, error) {
 		if errors.As(witnessErr, &denied) {
 			msg = denied.message
 		}
-		witness = map[string]string{"error": msg}
+		view := map[string]string{"error": msg}
+		if strings.HasPrefix(msg, "PDB_MISSING:") {
+			for i := range deployments.Items {
+				d := &deployments.Items[i]
+				if d.Namespace == labNamespace && d.Name == selection && d.UID != "" {
+					view["pdb_setup_binding"] = pdbSetupBinding(d)
+					view["deployment_uid"] = string(d.UID)
+					break
+				}
+			}
+		}
+		witness = view
 	}
 	type scaleTarget struct {
 		Name    string `json:"name"`

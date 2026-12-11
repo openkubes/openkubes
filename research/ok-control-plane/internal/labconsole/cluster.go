@@ -18,6 +18,7 @@ import (
 
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/kubernetes"
@@ -146,6 +147,12 @@ var (
 	hotlWitness   = destination{execNamespace, "lab-repair-verifier", 9090, false}
 )
 
+var (
+	errNoReadyPod       = errors.New("lab endpoint has no ready owned pod")
+	errTunnelNotReady   = errors.New("lab tunnel could not be established")
+	errEndpointStarting = errors.New("lab endpoint health check is not ready")
+)
+
 func (c *cluster) endpointPod(ctx context.Context, target destination) (string, error) {
 	var selector labels.Selector
 	var deployment *apps.Deployment
@@ -194,7 +201,7 @@ func (c *cluster) endpointPod(ctx context.Context, target destination) (string, 
 		}
 		return p.Name, nil
 	}
-	return "", errors.New("lab endpoint has no ready owned pod")
+	return "", errNoReadyPod
 }
 
 type tunnelTransport struct {
@@ -209,7 +216,11 @@ func (t tunnelTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // forward opens an ephemeral local tunnel to a fixed pod endpoint. No
 // operator credential is sent before checking the cluster namespace UID.
 func (c *cluster) forward(ctx context.Context, target destination) (string, func(), error) {
-	check, cancelCheck := context.WithTimeout(ctx, 8*time.Second)
+	return c.forwardWithSetup(ctx, ctx, target)
+}
+
+func (c *cluster) forwardWithSetup(ctx, setup context.Context, target destination) (string, func(), error) {
+	check, cancelCheck := context.WithTimeout(setup, 8*time.Second)
 	defer cancelCheck()
 	if err := c.owned(check); err != nil {
 		return "", nil, err
@@ -241,7 +252,7 @@ func (c *cluster) forward(ctx context.Context, target destination) (string, func
 	case <-ready:
 	case err := <-errs:
 		closeTunnel()
-		return "", nil, fmt.Errorf("lab tunnel stopped: %v", err)
+		return "", nil, fmt.Errorf("%w: %w", errTunnelNotReady, err)
 	case <-check.Done():
 		closeTunnel()
 		return "", nil, check.Err()
@@ -252,6 +263,65 @@ func (c *cluster) forward(ctx context.Context, target destination) (string, func
 		return "", nil, errors.New("lab tunnel has no local port")
 	}
 	return "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(int(ports[0].Local))), closeTunnel, nil
+}
+
+func probeEndpoint(ctx context.Context, base string) error {
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(probe, http.MethodGet, base+"/health", nil)
+	if err != nil {
+		return err
+	}
+	transport := &http.Transport{DisableKeepAlives: true}
+	response, err := (&http.Client{Transport: transport, CheckRedirect: rejectRedirect}).Do(request)
+	if err != nil {
+		return fmt.Errorf("%w: %v", errEndpointStarting, err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: HTTP %d", errEndpointStarting, response.StatusCode)
+	}
+	return nil
+}
+
+// waitForNativeUI only retries startup reads and health probes. A successful
+// UI tunnel belongs to lifetime and survives the startup deadline.
+func waitForNativeUI(lifetime, startup context.Context, interval time.Duration,
+	open func(context.Context, context.Context, destination) (string, func(), error),
+) (string, func(), error) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := startup.Err(); err != nil {
+			return "", nil, err
+		}
+		var last error
+		for _, target := range []destination{controller, nativeUI} {
+			base, closeTunnel, err := open(lifetime, startup, target)
+			if err == nil {
+				err = probeEndpoint(startup, base)
+				if err == nil && target == nativeUI {
+					return base, closeTunnel, nil
+				}
+				closeTunnel()
+			}
+			if err != nil {
+				last = fmt.Errorf("%s: %w", target.name, err)
+				break
+			}
+		}
+		var connection *net.OpError
+		if !errors.Is(last, errNoReadyPod) && !errors.Is(last, errEndpointStarting) &&
+			!errors.Is(last, errTunnelNotReady) && !errors.Is(last, context.DeadlineExceeded) &&
+			!errors.As(last, &connection) && !apierrors.IsNotFound(last) && !apierrors.IsServiceUnavailable(last) {
+			return "", nil, last
+		}
+		select {
+		case <-startup.Done():
+			return "", nil, fmt.Errorf("waiting for the lab console endpoints: %w (last check: %v)", startup.Err(), last)
+		case <-ticker.C:
+		}
+	}
 }
 
 func rejectRedirect(_ *http.Request, _ []*http.Request) error {

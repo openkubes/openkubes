@@ -36,9 +36,6 @@ func main() {
 			panic("unsafe operator directory")
 		}
 	}
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
 	listener, e := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
 	if e != nil {
 		panic(e)
@@ -79,7 +76,7 @@ func main() {
 	if e != nil {
 		panic(e)
 	}
-	ctxOps, cancelOps := context.WithCancel(context.Background())
+	ctxOps, cancelOps := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancelOps()
 	operations, e := operatorui.NewOperations(*lab)
 	if e != nil {
@@ -89,6 +86,7 @@ func main() {
 	if e != nil {
 		panic(e)
 	}
+	fmt.Println("Waiting for the owned kagent controller and UI to become reachable…")
 	native, closeTunnel, e := backend.OpenUI(ctxOps)
 	if e != nil {
 		panic(e)
@@ -112,7 +110,7 @@ func main() {
 	go func() { serveResult <- srv.Serve(listener) }()
 	go func() { serveResult <- controlServer.Serve(control) }()
 	select {
-	case <-signals:
+	case <-ctxOps.Done():
 	case <-stop:
 	case err := <-serveResult:
 		if err != http.ErrServerClosed {

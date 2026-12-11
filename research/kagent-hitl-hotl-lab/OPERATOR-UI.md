@@ -114,10 +114,12 @@ requires a different operating contract.
 **Set up disruption protection** creates the matching PodDisruptionBudget
 with `minAvailable: "1%"`. Kubernetes calculates this minimum from the
 Deployment's desired scale during a rollout with surge and rounds up, so the
-budget requires at least one healthy Pod. The button appears once the workload
-is eligible and its rollout is healthy. For example, a Deployment with zero of
-two replicas Ready needs diagnosis first. Review existing integer-valued
-budgets separately before granting rollback authority.
+budget requires at least one healthy Pod. The button also appears during an
+observed mixed-revision rollout with at least one Ready replica. Review the
+exact Deployment before creating the budget, then use a separate HITL proposal
+to restore a healthy revision. A Deployment with zero Ready replicas needs
+diagnosis first. Review existing integer-valued budgets separately before
+granting rollback authority.
 
 1. Choose **1–10 uses** and an expiry up to **1 hour**. Click **Review & grant
    mandate** and read the selected scope. The 60-second minimum interval is

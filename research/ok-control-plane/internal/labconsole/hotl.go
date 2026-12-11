@@ -3,6 +3,7 @@ package labconsole
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	batch "k8s.io/api/batch/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -55,7 +57,7 @@ func (b *Backend) hotlAction(ctx context.Context, cmd operatorui.Command) error 
 				return errors.New("repair mandate unconfirmed")
 			}
 		case "prepare_pdb":
-			if err := b.preparePDB(ctx, cmd.Deployment); err != nil {
+			if err := b.preparePDB(ctx, cmd.Deployment, cmd.Binding); err != nil {
 				return err
 			}
 		}
@@ -273,7 +275,14 @@ func (b *Backend) fault(ctx context.Context, name string) error {
 	return b.cluster.injectFault(ctx, p.Name)
 }
 
-func (b *Backend) preparePDB(ctx context.Context, name string) error {
+func pdbSetupBinding(d *appsv1.Deployment) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d", d.UID, d.Generation))))
+}
+
+func (b *Backend) preparePDB(ctx context.Context, name, binding string) error {
+	if !hexKey.MatchString(binding) {
+		return errors.New("review the exact disruption protection target")
+	}
 	_, err := b.client.observeHOTL(ctx, name)
 	var denied *refusal
 	if !errors.As(err, &denied) || !strings.HasPrefix(denied.message, "PDB_MISSING:") {
@@ -286,9 +295,12 @@ func (b *Backend) preparePDB(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	if pdbSetupBinding(d) != binding {
+		return errors.New("deployment changed since disruption protection was reviewed")
+	}
 	desired := int32(replicas(*d))
-	if d.DeletionTimestamp != nil || desired < 2 || d.Status.ObservedGeneration != d.Generation ||
-		d.Status.UpdatedReplicas != desired || d.Status.ReadyReplicas != desired || d.Spec.Selector == nil ||
+	if d.UID == "" || d.DeletionTimestamp != nil || d.Spec.Paused || desired < 2 || d.Status.ObservedGeneration != d.Generation ||
+		d.Status.ReadyReplicas < 1 || (d.Status.UpdatedReplicas == desired && d.Status.ReadyReplicas != desired) || d.Spec.Selector == nil ||
 		len(d.Spec.Selector.MatchLabels) == 0 || len(d.Spec.Selector.MatchExpressions) > 0 {
 		return errors.New("deployment is not eligible for disruption protection")
 	}

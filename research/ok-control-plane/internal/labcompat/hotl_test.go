@@ -658,6 +658,48 @@ func TestRepairObserver(t *testing.T) {
 	}
 }
 
+func TestMissingBudgetOnObservedStalledRolloutAllowsSetupOnly(t *testing.T) {
+	f := newHOTL(t)
+	const name = "stalled"
+	f.repairable(name, 2)
+	f.c.edit("Deployment", name, func(o engine.Object) {
+		status := o["status"].(map[string]any)
+		status["updatedReplicas"], status["readyReplicas"] = float64(1), float64(2)
+	})
+	f.c.mu.Lock()
+	pdbKey := key("PodDisruptionBudget", labNamespace, name)
+	pdb := f.c.objs[pdbKey]
+	delete(f.c.objs, pdbKey)
+	f.c.mu.Unlock()
+	for _, tc := range []struct {
+		ready, observed int
+		want            string
+	}{
+		{2, 1, "PDB_MISSING:"},
+		{1, 1, "PDB_MISSING:"},
+		{0, 1, "PDB_SETUP_WAIT_FOR_READY:"},
+		{2, 0, "ROLLOUT_NOT_STABLE:"},
+	} {
+		f.c.edit("Deployment", name, func(o engine.Object) {
+			status := o["status"].(map[string]any)
+			status["readyReplicas"], status["observedGeneration"] = float64(tc.ready), float64(tc.observed)
+		})
+		code, out := f.observe(name)
+		if code != 409 || !strings.HasPrefix(out["error"].(string), tc.want) || out["observed"] != nil {
+			t.Fatalf("ready=%d observed=%d: %d %v", tc.ready, tc.observed, code, out)
+		}
+	}
+	f.c.mu.Lock()
+	f.c.objs[pdbKey] = pdb
+	f.c.mu.Unlock()
+	f.c.edit("Deployment", name, func(o engine.Object) {
+		o["status"].(map[string]any)["observedGeneration"] = float64(1)
+	})
+	if code, out := f.observe(name); code != 409 || !strings.HasPrefix(out["error"].(string), "ROLLOUT_NOT_STABLE:") {
+		t.Fatalf("a budget made the stalled deployment an eligible HOTL baseline: %d %v", code, out)
+	}
+}
+
 // A Deployment missing one of its Pods is neither a grantable baseline nor
 // HEALTHY: the remaining Ready Pod does not prove the desired count.
 func TestMissingReplicaIsNotHealthy(t *testing.T) {

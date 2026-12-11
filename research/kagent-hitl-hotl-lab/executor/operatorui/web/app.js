@@ -261,7 +261,7 @@ function render(){
  if(s)observed.push(node('div',ready+' / '+(s.deployment_desired_replicas??'?')+' Ready','big'),
   node('p','PDB requires '+s.desired_healthy+' healthy · '+s.pods.length+' observed Pods'));
  else observed.push(node('p',state.witness.error?.replace(/^[A-Z_]+: /,'')||'Observation unavailable','review-error'));
- $('prepare-pdb').hidden=!state.witness.error?.startsWith('PDB_MISSING:');
+ $('prepare-pdb').hidden=!state.witness.pdb_setup_binding;
  $('request-hitl').hidden=!state.witness.error?.startsWith('ROLLOUT_NOT_STABLE:');
  $('repair-state').replaceChildren(...observed);
  const active=renderMandates(target);
@@ -310,10 +310,11 @@ function repairFacts(observation, ttl, uses) {
 $('repair-target').onchange=event=>action({action:'select_repair',deployment:event.target.value}).catch(()=>{});
 $('prepare-pdb').onclick=()=>{
  const deployment=state?.repair_selection;
- if(!deployment||!state.witness.error?.startsWith('PDB_MISSING:'))return;
- openReview('Add disruption protection for '+deployment,'Create a PodDisruptionBudget for this deployment.',
-  {kind:'PodDisruptionBudget',namespace:'kagent-lab',name:deployment,minAvailable:'1%'},
-  ()=>action({action:'prepare_pdb',deployment}),
+ const binding=state?.witness.pdb_setup_binding;
+ if(!deployment||!binding)return;
+ openReview('Add disruption protection for '+deployment,'Create a PodDisruptionBudget. Review a separate HITL proposal to roll back a failed rollout.',
+  {kind:'PodDisruptionBudget',namespace:'kagent-lab',name:deployment,owner_uid:state.witness.deployment_uid,minAvailable:'1%'},
+  ()=>action({action:'prepare_pdb',deployment,binding}),
   {confirm:'Create disruption budget',facts:[['Target','kagent-lab/'+deployment],['Effect','Keep at least one Pod available during voluntary disruptions.']]});
 };
 $('grant').onclick=()=>{

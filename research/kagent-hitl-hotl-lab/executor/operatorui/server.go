@@ -433,7 +433,14 @@ func validate(c Command, keys map[string]bool) error {
 		if !deploymentNamePattern.MatchString(c.Deployment) {
 			return fmt.Errorf("deployment name")
 		}
-		if c.Action != "grant" {
+		if c.Action == "select_repair" {
+			break
+		}
+		if c.Action == "prepare_pdb" {
+			add("binding")
+			if !digestPattern.MatchString(c.Binding) {
+				return fmt.Errorf("disruption protection review binding")
+			}
 			break
 		}
 		add("ttl_seconds", "max_uses", "min_interval_seconds", "binding", "allow_restore")
