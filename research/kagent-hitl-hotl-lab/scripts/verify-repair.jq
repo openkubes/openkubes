@@ -15,8 +15,16 @@ def readback_ok($op;$m;$ledger):
   $op.independent_readback as $w | $w.observed as $s |
   $w.identity == "system:serviceaccount:kagent-execution:lab-repair-verifier" and $w.cluster_uid == $ledger.cluster_uid and
   ($w.at|epoch) >= ($op.created_at|epoch) and $s.deployment_uid == $m.owner_deployment_uid and
-  ($s.pods|length) == $s.deployment_desired_replicas and ($s.pods|length) >= 2 and
-  all($s.pods[]; .ready and (.deleting|not) and .phase=="Running" and .uid != $op.pod.uid);
+  $s.deployment_desired_replicas >= 2 and
+  (if $op.action=="restore_deployment_rollout" then
+    $s.generation == $op.before.generation + 1 and
+    $s.deployment_observed_generation == $s.generation and
+    $s.deployment_ready_replicas == $s.deployment_desired_replicas and
+    $s.deployment_updated_replicas == $s.deployment_desired_replicas
+  else
+    ($s.pods|length) == $s.deployment_desired_replicas and
+    all($s.pods[]; .ready and (.deleting|not) and .phase=="Running" and .uid != $op.pod.uid)
+  end);
 def verified_ok($op;$ledger):
   $ledger.mandates[$op.mandate_id] as $m |
   $m != null and $op.client == "detector" and $op.cluster_uid == $ledger.cluster_uid and $op.namespace == "kagent-lab" and
@@ -27,7 +35,8 @@ def verified_ok($op;$ledger):
   witnessed($op;$ledger) and readback_ok($op;$m;$ledger) and
   (if $op.action == "restore_deployment_rollout" then
      $m.allow_restore == true and $op.eviction_request.verb == "patch" and $op.eviction_request.kind == "Deployment" and
-     $op.eviction_request.name == $m.deployment_name and
+     $op.eviction_request.name == $m.deployment_name and $op.eviction_request.namespace == "kagent-lab" and
+     ($m.template_digest|test("^[a-f0-9]{64}$")) and $op.restore.restored_template_digest == $m.template_digest and
      $op.independent_readback.observed.template_digest == $op.restore.restored_template_digest
    else
      $op.action == "evict_unhealthy_owned_pod" and ($op.pod.fault_exit_23 or (($op.pod.failure // "")|length) > 0) and

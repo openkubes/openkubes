@@ -34,6 +34,33 @@ for m in \
   echo "PASS: rejected $m"
 done
 
+# Restore signs the rolled-out Deployment rather than individual Pods.
+jq '
+  (.mandates[] | .action)="restore_deployment_rollout" |
+  (.mandates[] | .allow_restore)=true |
+  (.operations[] | .independent_readback.observed.template_digest) as $digest |
+  (.mandates[] | .template_digest)=$digest |
+  (.operations[] | .action)="restore_deployment_rollout" |
+  (.operations[] | .restore)={restored_template_digest:$digest} |
+  (.operations[] | .eviction_request)={verb:"patch",kind:"Deployment",name:"repair-once",namespace:"kagent-lab"} |
+  (.operations[] | .before.generation)=1 |
+  (.operations[] | .independent_readback.observed) |=
+    (del(.pods) | .generation=2 | .deployment_observed_generation=2 |
+     .deployment_ready_replicas=.deployment_desired_replicas |
+     .deployment_updated_replicas=.deployment_desired_replicas)
+' "$ledger" > "$work/restore.json"
+verified "$work/restore.json" || { echo 'FAIL: signed stable Deployment restore rejected'; exit 1; }
+echo 'PASS: signed stable Deployment restore accepted'
+for m in \
+ '(.operations[]|.independent_readback.observed.deployment_ready_replicas)=1' \
+ '(.operations[]|.independent_readback.observed.deployment_updated_replicas)=1' \
+ '(.operations[]|.independent_readback.observed.deployment_observed_generation)=1' \
+ '(.operations[]|.restore.restored_template_digest)="other"'; do
+  jq "$m" "$work/restore.json" > "$work/mutant.json"
+  if verified "$work/mutant.json"; then echo "FAIL: restore mutation escaped: $m"; exit 1; fi
+  echo "PASS: rejected restore $m"
+done
+
 # Revoked mode: all authority revoked and nothing changed between two reads.
 jq '.stopped=true|(.mandates[]|.status)="REVOKED"|(.mandates[]|.revoked)=true' "$ledger" > "$work/revoked.json"
 # Two reads after the last recorded event: 1 s and 61 s later.

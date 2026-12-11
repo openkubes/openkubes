@@ -166,14 +166,15 @@ function renderHITL(){
    const buttons=node('div',undefined,'button-row');buttons.append(approve,reject);reviewButtons=buttons;
   }else{
    const status=proof?'Independent before/after check passed.':
-    proposal.status==='APPLIED_NOT_VERIFIED'?'Kubernetes accepted the change.':
+    proposal.status==='VERIFIED'?'The independent witness verified the change.':
+    proposal.status==='APPLIED_NOT_VERIFIED'?'Kubernetes accepted the change. Waiting for independent verification.':
     proposal.status==='REJECTED'?'Rejected. No change was authorized.':
     failure?.result==='TARGET_CHANGED'?'The Deployment changed after review. Prepare a fresh proposal before approving.':
     failure?'The executor declined this request: '+failure.result+'.':
     demo.delivery==='sent'&&running?'Decision sent. Waiting for the executor…':
     'Delivery or execution is unconfirmed. Check the current state.';
    card.append(node('p',status,'decision-status'));
-   if(!proof&&['APPLIED_NOT_VERIFIED','REJECTED'].includes(proposal.status)){
+   if(!proof&&['VERIFIED','REJECTED'].includes(proposal.status)){
     const verify=node('button','Verify independent before / after');
     verify.onclick=()=>action({action:'proof_hitl',proposal_id:proposal.id,digest:proposal.digest}).catch(()=>{});
     card.append(verify);
@@ -308,7 +309,7 @@ $('grant').onclick=()=>{
  const s=state.witness.observed;
  const deployment=s.deployment_name||'repair-once';
  openReview('Allow bounded repair of '+deployment,'This records the mandate. Start periodic checks or run one fixed check separately.',
-  {action:'evict_unhealthy_owned_pod',namespace:'kagent-lab',owner:deployment,allow_restore,owner_uid:s.deployment_uid,spec_digest:s.spec_digest,
+  {action:allow_restore?'restore_deployment_rollout':'evict_unhealthy_owned_pod',namespace:'kagent-lab',owner:deployment,allow_restore,owner_uid:s.deployment_uid,spec_digest:s.spec_digest,
    pdb_digest:s.pdb_digest,ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60},
   ()=>action({action:'grant',deployment,binding:s.binding,allow_restore,ttl_seconds:ttl,max_uses:uses,min_interval_seconds:60}),
   {confirm:'Record bounded mandate',facts:[...repairFacts(s,ttl,uses),['Repair action',allow_restore?'Rollout restore to this healthy, reviewed configuration, instead of Pod eviction (one standing mandate per deployment).':'Evict one unhealthy owned Pod per use. A rollback requires a separate human decision.']]});

@@ -212,21 +212,30 @@ func verifyRepair(l labcompat.RepairLedger, o *labcompat.RepairOperation) bool {
 		m.Expires.Sub(m.Issued) > time.Hour || m.MaxUses > 10 || m.MinIntervalSeconds < 60 ||
 		o.Created.Before(m.Issued) || !o.Created.Before(m.Expires) || !hexKey.MatchString(o.RequestDigest) ||
 		w.Identity != repairWitnessIdentity || w.Cluster != l.Cluster || w.At.Before(o.Created) || w.Observed.DeploymentUID != m.OwnerUID ||
-		len(w.Observed.Pods) != w.Observed.DeploymentReplicas || len(w.Observed.Pods) < 2 {
+		w.Observed.DeploymentReplicas < 2 {
 		return false
 	}
-	for _, p := range w.Observed.Pods {
-		if !p.Ready || p.Deleting || p.Phase != "Running" || p.UID == o.Pod.UID {
-			return false
-		}
-	}
+
 	switch o.Action {
 	case restore:
 		if !m.AllowRestore || o.Restore == nil || o.Request["verb"] != "patch" || o.Request["kind"] != "Deployment" ||
-			o.Request["name"] != m.DeploymentName || w.Observed.TemplateDigest != o.Restore.RestoredTemplate {
+			o.Request["name"] != m.DeploymentName || o.Request["namespace"] != labNamespace ||
+			o.Restore.RestoredTemplate != m.TemplateDigest || !hexKey.MatchString(m.TemplateDigest) ||
+			w.Observed.TemplateDigest != o.Restore.RestoredTemplate ||
+			w.Observed.Generation != o.Before.Generation+1 || w.Observed.DeploymentObservedGeneration != w.Observed.Generation ||
+			w.Observed.DeploymentReadyReplicas != w.Observed.DeploymentReplicas ||
+			w.Observed.DeploymentUpdatedReplicas != w.Observed.DeploymentReplicas {
 			return false
 		}
 	case eviction:
+		if len(w.Observed.Pods) != w.Observed.DeploymentReplicas {
+			return false
+		}
+		for _, p := range w.Observed.Pods {
+			if !p.Ready || p.Deleting || p.Phase != "Running" || p.UID == o.Pod.UID {
+				return false
+			}
+		}
 		if (!o.Pod.Fault && o.Pod.Failure == "") || o.Submission == nil || o.Request["verb"] != "evict" || o.Request["kind"] != "Pod" ||
 			o.Request["name"] != o.Pod.Name || o.Request["namespace"] != labNamespace || o.Request["uid"] != o.Pod.UID || o.Submission.UID != o.Pod.UID ||
 			o.Request["resourceVersion"] != o.Submission.Version || o.Before.PDBUID != m.PDBUID || o.Before.PDBDigest != m.PDBDigest ||

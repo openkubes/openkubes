@@ -39,20 +39,23 @@ type RepairPod struct {
 
 // RepairSnapshot is the old repair observation of one Deployment.
 type RepairSnapshot struct {
-	DeploymentName     string      `json:"deployment_name,omitempty"`
-	Binding            string      `json:"binding,omitempty"`
-	DemoFault          bool        `json:"demo_fault_supported,omitempty"`
-	At                 time.Time   `json:"at"`
-	DeploymentUID      string      `json:"deployment_uid"`
-	Generation         int64       `json:"generation"`
-	SpecDigest         string      `json:"spec_digest"`
-	TemplateDigest     string      `json:"template_digest"`
-	PDBUID             string      `json:"pdb_uid"`
-	PDBDigest          string      `json:"pdb_digest"`
-	DeploymentReplicas int         `json:"deployment_desired_replicas,omitempty"`
-	CurrentHealthy     int         `json:"current_healthy"`
-	DesiredHealthy     int         `json:"desired_healthy"`
-	Pods               []RepairPod `json:"pods"`
+	DeploymentName               string      `json:"deployment_name,omitempty"`
+	Binding                      string      `json:"binding,omitempty"`
+	DemoFault                    bool        `json:"demo_fault_supported,omitempty"`
+	At                           time.Time   `json:"at"`
+	DeploymentUID                string      `json:"deployment_uid"`
+	Generation                   int64       `json:"generation"`
+	SpecDigest                   string      `json:"spec_digest"`
+	TemplateDigest               string      `json:"template_digest"`
+	PDBUID                       string      `json:"pdb_uid"`
+	PDBDigest                    string      `json:"pdb_digest"`
+	DeploymentReplicas           int         `json:"deployment_desired_replicas,omitempty"`
+	DeploymentObservedGeneration int64       `json:"deployment_observed_generation,omitempty"`
+	DeploymentReadyReplicas      int         `json:"deployment_ready_replicas,omitempty"`
+	DeploymentUpdatedReplicas    int         `json:"deployment_updated_replicas,omitempty"`
+	CurrentHealthy               int         `json:"current_healthy"`
+	DesiredHealthy               int         `json:"desired_healthy"`
+	Pods                         []RepairPod `json:"pods"`
 }
 
 // RepairWitness is the old verifier's answer: an unsigned ad hoc read.

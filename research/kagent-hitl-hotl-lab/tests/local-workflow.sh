@@ -69,7 +69,7 @@ local_demo_make() {
     [[ "$target" != "$MOCK_FAIL" ]] || return 42
     case "$target" in
       up) printf '{"cluster_uid":"owned"}\n' > "$RUNTIME/owner.json" ;;
-      hitl-install|hotl-install|permission-install)
+      hitl-install|hotl-install)
         printf '{"cluster_uid":"owned"}\n' > "$RUNTIME/${target%-install}-enabled.json" ;;
       admission-install) MOCK_CRD=1; MOCK_POLICY=1 ;;
     esac
@@ -89,7 +89,7 @@ kubectl_read() {
   esac
 }
 local_demo_install > "$TEMP/fresh" 2>&1
-printf '%s\n' preflight up hitl-install hotl-install permission-install kyverno-charts admission-install hotl-stop operator-ui-build local-verify > "$TEMP/expected"
+printf '%s\n' preflight up hitl-install hotl-install kyverno-charts admission-install hotl-stop operator-ui-build local-verify > "$TEMP/expected"
 cmp "$TEMP/expected" "$LOG" || die 'Incomplete or unsafe fresh installation order'
 echo 'PASS: full fresh install ordering; no grants, downloads, UI launch or scheduler start'
 : > "$LOG"
@@ -105,10 +105,10 @@ echo 'PASS: foreign ownership blocks orchestration'
 MOCK_API_ERROR=1 expect_failure "$TEMP/api" 'Admission API error accepted' local_demo_install
 if grep -Eq '^(kyverno-charts|admission-install|operator-ui-build|local-verify)$' "$LOG"; then die 'API failure triggered fallback installation'; fi
 echo 'PASS: admission read failure does not trigger an installation fallback'
-rm "$RUNTIME/hotl-enabled.json" "$RUNTIME/permission-enabled.json"
+rm "$RUNTIME/hotl-enabled.json"
 : > "$LOG"
 MOCK_FAIL=hotl-install expect_failure "$TEMP/failure" 'Failed installation reported success' local_demo_install
-if grep -Eq '^(permission-install|admission-install|operator-ui-build|local-verify)$' "$LOG"; then die 'Failed installation continued'; fi
+if grep -Eq '^(admission-install|operator-ui-build|local-verify)$' "$LOG"; then die 'Failed installation continued'; fi
 echo 'PASS: failed component stops subsequent installation steps'
 : > "$LOG"
 MOCK_BAD_CONTEXT=1 expect_failure "$TEMP/cleanup" 'Foreign cleanup accepted' local_demo_clean

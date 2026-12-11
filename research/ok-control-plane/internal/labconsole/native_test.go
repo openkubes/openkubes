@@ -3,6 +3,7 @@ package labconsole
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -126,6 +127,55 @@ func TestConfirmationBindsExactlyOneNativeTaskAndProposal(t *testing.T) {
 	task.Status.Message.Parts = []textPart{call(args)}
 	if _, _, err := confirmation(run, task, ledger, p.Expires); err == nil {
 		t.Fatal("expired proposal accepted")
+	}
+}
+
+func TestSnapshotBoundsNativeHistoryLookup(t *testing.T) {
+	b := Backend{dir: t.TempDir()}
+	run := hitlRun{
+		Task:     "a2180189-56ac-477e-85a5-dd48ac98e178",
+		Session:  "a5081e52-922f-41d9-9e16-b545e19beb6f",
+		Proposal: strings.Repeat("a", 32),
+	}
+	if err := b.save(hitlRunFile, run); err != nil {
+		t.Fatal(err)
+	}
+	p := &labcompat.Proposal{ID: run.Proposal, Status: "VERIFIED"}
+	l := labcompat.Ledger{Proposals: map[string]*labcompat.Proposal{p.ID: p}}
+	b.client.forward = func(ctx context.Context, target destination) (string, func(), error) {
+		deadline, ok := ctx.Deadline()
+		if target != controller || !ok || time.Until(deadline) > 2*time.Second {
+			t.Fatalf("unbounded native history lookup: %v", deadline)
+		}
+		return "", nil, errors.New("native task unavailable")
+	}
+	view := b.hitlView(context.Background(), l)
+	if view.TaskState != "unavailable" || view.Proposal != p || view.Pending != nil {
+		t.Fatalf("unexpected snapshot after native task failure: %+v", view)
+	}
+}
+
+func TestNativeTaskReplacementRequiresFinalRecordedDecision(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	run := hitlRun{Proposal: id, Decision: "approve", Delivery: "sent"}
+	p := &labcompat.Proposal{ID: id, Status: "VERIFIED"}
+	l := labcompat.Ledger{Proposals: map[string]*labcompat.Proposal{id: p}}
+	if !run.hasFinalDecision(l) {
+		t.Fatal("verified approval did not establish a final decision")
+	}
+	for _, status := range []string{"PENDING", "UNKNOWN", "APPLIED_UNVERIFIED", "REJECTED"} {
+		p.Status = status
+		if run.hasFinalDecision(l) {
+			t.Fatalf("approval in status %s accepted as final", status)
+		}
+	}
+	run.Decision = "reject"
+	if !run.hasFinalDecision(l) {
+		t.Fatal("recorded rejection did not establish a final decision")
+	}
+	run.Delivery = "unconfirmed"
+	if run.hasFinalDecision(l) {
+		t.Fatal("unconfirmed delivery accepted as final")
 	}
 }
 

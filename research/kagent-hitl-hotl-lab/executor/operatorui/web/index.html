@@ -76,7 +76,7 @@
 <div id="repair-state" class="state-card"></div>
 <button id="prepare-pdb" hidden>Set up disruption protection</button>
 <div id="mandate-state" class="state-card"></div>
-<div class="grant-fields"><label>Expiry<select id="ttl"><option value="600">10 minutes</option><option value="1800">30 minutes</option><option value="3600" selected>1 hour</option></select></label><label>Maximum uses<select id="uses"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label></div>
+<div class="grant-fields"><label>Expiry<select id="ttl"><option value="120">2 minutes</option><option value="600">10 minutes</option><option value="1800">30 minutes</option><option value="3600" selected>1 hour</option></select></label><label>Maximum uses<select id="uses"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label></div>
 <p class="muted">Minimum interval is fixed at 60 seconds. Each grant pins the current owner, approved spec and PDB. No automatic renewal.</p>
 <label class="consent"><input type="checkbox" id="allow-restore"> Allow rollback to the currently healthy configuration</label>
 <button id="request-hitl" hidden>Investigate with HITL</button>

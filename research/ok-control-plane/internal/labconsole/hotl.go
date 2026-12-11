@@ -97,7 +97,8 @@ func (b *Backend) hotlAction(ctx context.Context, cmd operatorui.Command) error 
 			if m == nil || m.Revoked {
 				continue
 			}
-			if m.Action != eviction || m.Mode != "standing" || m.Namespace != labNamespace || m.MinIntervalSeconds != 60 ||
+			validAction := m.Action == eviction && !m.AllowRestore || m.Action == restore && m.AllowRestore
+			if !validAction || m.Mode != "standing" || m.Namespace != labNamespace || m.MinIntervalSeconds != 60 ||
 				m.MaxUses < 1 || m.MaxUses > 10 || m.Expires.Sub(m.Issued) > time.Hour {
 				return errors.New("a live mandate exceeds the operator limits")
 			}

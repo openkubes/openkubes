@@ -66,17 +66,24 @@ verify_hitl_rights() {
   local writer_expected=$1 identity ns resource verb
   local executor=system:serviceaccount:kagent-execution:lab-executor
   local verifier=system:serviceaccount:kagent-execution:lab-verifier
+  local reader=system:serviceaccount:kagent-execution:lab-reader
   [[ "$(kubectl_read get deployment lab-executor -n kagent-execution -o jsonpath='{.spec.template.spec.serviceAccountName}')" == lab-executor ]] || die 'Unexpected executor identity'
   [[ "$(kubectl_read get deployment lab-verifier -n kagent-execution -o jsonpath='{.spec.template.spec.serviceAccountName}')" == lab-verifier ]] || die 'Unexpected verifier identity'
+  [[ "$(kubectl_read get deployment lab-reader -n kagent-execution -o jsonpath='{.spec.template.spec.serviceAccountName}')" == lab-reader ]] || die 'Unexpected reader identity'
+  named_permission no "$executor" get ingresses.networking.k8s.io lab-ingress
+  named_permission no "$executor" get deployments.apps healthy
+  check_permission no "$executor" list horizontalpodautoscalers.autoscaling kagent-lab
   named_permission "$writer_expected" "$executor" patch ingresses.networking.k8s.io lab-ingress
   named_permission "$writer_expected" "$executor" patch deployments.apps healthy scale
   named_permission no "$executor" patch ingresses.networking.k8s.io foreign
   named_permission "$writer_expected" "$executor" patch deployments.apps foreign scale
   named_permission "$writer_expected" "$executor" patch deployments.apps healthy
-  for identity in "$executor" "$verifier"; do
-    named_permission yes "$identity" get ingresses.networking.k8s.io lab-ingress
-    named_permission yes "$identity" get deployments.apps healthy scale
-    check_permission yes "$identity" list horizontalpodautoscalers.autoscaling kagent-lab
+  for identity in "$reader" "$verifier" "$executor"; do
+    if [[ "$identity" != "$executor" ]]; then
+      named_permission yes "$identity" get ingresses.networking.k8s.io lab-ingress
+      named_permission yes "$identity" get deployments.apps healthy scale
+      check_permission yes "$identity" list horizontalpodautoscalers.autoscaling kagent-lab
+    fi
     check_permission no "$identity" patch ingresses.networking.k8s.io kagent-lab
     for resource in nodes namespaces persistentvolumes clusterroles.rbac.authorization.k8s.io clusterrolebindings.rbac.authorization.k8s.io customresourcedefinitions.apiextensions.k8s.io validatingwebhookconfigurations.admissionregistration.k8s.io mutatingwebhookconfigurations.admissionregistration.k8s.io; do
       for verb in get list create update patch delete; do check_permission no "$identity" "$verb" "$resource" kagent-lab; done
@@ -98,6 +105,7 @@ verify_hitl_rights() {
       check_permission no "$identity" create pods/portforward "$ns"
     done
   done
+  named_permission no "$reader" patch ingresses.networking.k8s.io lab-ingress
   named_permission no "$verifier" patch ingresses.networking.k8s.io lab-ingress
   named_permission no "$verifier" patch deployments.apps healthy scale
   named_permission no system:serviceaccount:kagent:lab-inspector patch ingresses.networking.k8s.io lab-ingress
@@ -134,6 +142,7 @@ hitl_install() {
     openssl rand -hex 32 > "$RUNTIME/keys/client"
     openssl rand -hex 32 > "$RUNTIME/keys/operator"
     openssl rand -hex 32 > "$RUNTIME/keys/diagnose"
+    openssl rand -hex 32 > "$RUNTIME/keys/reader-client"
     printf '%s\n' "$cluster" > "$RUNTIME/keys/cluster"
   fi
   if [[ ! -s "$RUNTIME/keys/diagnose" ]]; then openssl rand -hex 32 > "$RUNTIME/keys/diagnose"; fi
@@ -142,6 +151,7 @@ hitl_install() {
   build_control_plane
   local cp_image_id
   cp_image_id=$(docker image inspect "$CONTROL_PLANE_IMAGE" --format '{{.Id}}')
+  if [[ ! -s "$RUNTIME/keys/reader-client" ]]; then openssl rand -hex 32 > "$RUNTIME/keys/reader-client"; fi
   if [[ ! -s "$RUNTIME/keys/witness-client" ]]; then openssl rand -hex 32 > "$RUNTIME/keys/witness-client"; fi
   if [[ ! -s "$RUNTIME/keys/witness.key" ]]; then
     rm -f "$RUNTIME/keys/witness.pub" "$RUNTIME/keys/audit.key"
@@ -150,13 +160,14 @@ hitl_install() {
   jq -n --arg image "$EXECUTOR_IMAGE" --arg image_id "$image_id" --arg cluster "$cluster" \
     --arg cp_image "$CONTROL_PLANE_IMAGE" --arg cp_image_id "$cp_image_id" \
     --rawfile client "$RUNTIME/keys/client" --rawfile operator "$RUNTIME/keys/operator" --rawfile diagnose "$RUNTIME/keys/diagnose" \
-    --rawfile witness_client "$RUNTIME/keys/witness-client" --rawfile witness_key "$RUNTIME/keys/witness.key" \
+    --rawfile reader_client "$RUNTIME/keys/reader-client" --rawfile witness_client "$RUNTIME/keys/witness-client" --rawfile witness_key "$RUNTIME/keys/witness.key" \
     --rawfile witness_pub "$RUNTIME/keys/witness.pub" --rawfile audit_key "$RUNTIME/keys/audit.key" \
     --rawfile policy "$LAB_DIR/../ok-control-plane/spec/examples/kagent-lab.policy.yaml" \
     -f "$LAB_DIR/scripts/hitl.jq" > "$RUNTIME/hitl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/hitl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-read-rbac.yaml"
   kubectl_read rollout status deployment/lab-executor -n kagent-execution --timeout=180s
+  kubectl_read rollout status deployment/lab-reader -n kagent-execution --timeout=180s
   kubectl_read rollout status deployment/lab-verifier -n kagent-execution --timeout=180s
   PROBE_EXECUTOR=true verify_isolation
   # On a fresh install, verify that the server still has no mutation permission.

@@ -54,7 +54,6 @@ local_demo_install() {
   if [[ -n "$repair" ]]; then local_demo_make hotl-stop; fi
   if ! local_demo_enabled hitl; then local_demo_make hitl-install; fi
   if ! local_demo_enabled hotl; then local_demo_make hotl-install; fi
-  if ! local_demo_enabled permission; then local_demo_make permission-install; fi
   # An API error is not evidence that a policy is absent.
   local policy='' crd
   crd=$(kubectl_read get crd namespacedvalidatingpolicies.policies.kyverno.io --ignore-not-found -o name)
@@ -73,8 +72,8 @@ local_demo_verify() {
   local name namespace names
   for namespace in kagent kagent-execution kyverno; do
     case "$namespace" in
-      kagent) names='kagent-controller kagent-ui kagent-tools kagent-postgresql lab-runtime-gateway lab-inspector lab-hitl lab-hotl lab-permissions lab-incident' ;;
-      kagent-execution) names='lab-executor lab-verifier lab-repair-executor lab-repair-verifier lab-repair-trigger' ;;
+      kagent) names='kagent-controller kagent-ui kagent-tools kagent-postgresql lab-runtime-gateway lab-inspector lab-hitl lab-hotl lab-incident' ;;
+      kagent-execution) names='lab-executor lab-reader lab-verifier lab-repair-executor lab-repair-reader lab-repair-verifier lab-repair-trigger' ;;
       kyverno) names='kyverno-admission-controller' ;;
     esac
     for name in $names; do kubectl_read rollout status "deployment/$name" -n "$namespace" --timeout=180s; done

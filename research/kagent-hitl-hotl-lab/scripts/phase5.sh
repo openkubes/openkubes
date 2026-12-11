@@ -123,8 +123,15 @@ verify_hotl_rights() {
   local expected=$1 identity ns resource verb
   local executor=system:serviceaccount:kagent-execution:lab-repair-executor
   local verifier=system:serviceaccount:kagent-execution:lab-repair-verifier
+  local reader=system:serviceaccount:kagent-execution:lab-repair-reader
+  named_permission no "$executor" get deployments.apps repair-once
+  check_permission no "$executor" list pods kagent-lab
+  for identity in "$reader" "$verifier"; do
+    named_permission yes "$identity" get deployments.apps repair-once
+    check_permission yes "$identity" list pods kagent-lab
+  done
   check_permission "$expected" "$executor" create pods/eviction kagent-lab
-  for identity in "$executor" "$verifier" system:serviceaccount:kagent-execution:lab-repair-trigger system:serviceaccount:kagent-execution:lab-repair-tick system:serviceaccount:kagent:lab-inspector; do
+  for identity in "$executor" "$reader" "$verifier" system:serviceaccount:kagent-execution:lab-repair-trigger system:serviceaccount:kagent-execution:lab-repair-tick system:serviceaccount:kagent:lab-inspector; do
     if [[ "$identity" != "$executor" ]]; then check_permission no "$identity" create pods/eviction kagent-lab; fi
     for ns in kagent-lab kagent kagent-execution default; do
       for resource in pods deployments.apps ingresses.networking.k8s.io secrets serviceaccounts roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io; do
@@ -165,10 +172,11 @@ hotl_install() {
   cp_image_id=$(docker image inspect "$CONTROL_PLANE_IMAGE" --format '{{.Id}}')
   mkdir -p "$RUNTIME/repair-keys"
   if [[ ! -f "$RUNTIME/repair-keys/cluster" || "$(cat "$RUNTIME/repair-keys/cluster")" != "$cluster" ]]; then
-    for purpose in client operator trigger witness-client; do openssl rand -hex 32 > "$RUNTIME/repair-keys/$purpose"; done
+    for purpose in client operator trigger reader-client witness-client; do openssl rand -hex 32 > "$RUNTIME/repair-keys/$purpose"; done
     rm -f "$RUNTIME/repair-keys/witness.key" "$RUNTIME/repair-keys/witness.pub" "$RUNTIME/repair-keys/audit.key"
     printf '%s\n' "$cluster" > "$RUNTIME/repair-keys/cluster"
   fi
+  if [[ ! -s "$RUNTIME/repair-keys/reader-client" ]]; then openssl rand -hex 32 > "$RUNTIME/repair-keys/reader-client"; fi
   if [[ ! -s "$RUNTIME/repair-keys/witness-client" ]]; then openssl rand -hex 32 > "$RUNTIME/repair-keys/witness-client"; fi
   if [[ ! -s "$RUNTIME/repair-keys/witness.key" ]]; then
     rm -f "$RUNTIME/repair-keys/witness.pub" "$RUNTIME/repair-keys/audit.key"
@@ -186,13 +194,13 @@ hotl_install() {
   jq -n --arg image "$EXECUTOR_IMAGE" --arg image_id "$image_id" --arg cluster "$cluster" --arg fixture "$FIXTURE_IMAGE" \
     --arg cp_image "$CONTROL_PLANE_IMAGE" --arg cp_image_id "$cp_image_id" \
     --rawfile client "$RUNTIME/repair-keys/client" --rawfile operator "$RUNTIME/repair-keys/operator" --rawfile trigger "$RUNTIME/repair-keys/trigger" \
-    --rawfile witness_client "$RUNTIME/repair-keys/witness-client" --rawfile witness_key "$RUNTIME/repair-keys/witness.key" \
+    --rawfile reader_client "$RUNTIME/repair-keys/reader-client" --rawfile witness_client "$RUNTIME/repair-keys/witness-client" --rawfile witness_key "$RUNTIME/repair-keys/witness.key" \
     --rawfile witness_pub "$RUNTIME/repair-keys/witness.pub" --rawfile audit_key "$RUNTIME/repair-keys/audit.key" \
     --rawfile policy "$LAB_DIR/../ok-control-plane/spec/examples/kagent-lab.policy.yaml" \
     -f "$LAB_DIR/scripts/hotl.jq" > "$RUNTIME/hotl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$RUNTIME/hotl.json"
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hotl-read-rbac.yaml" -f "$LAB_DIR/manifests/hotl-network.yaml"
-  for purpose in executor verifier trigger; do
+  for purpose in executor reader verifier trigger; do
     kubectl_read rollout status "deployment/lab-repair-$purpose" -n kagent-execution --timeout=180s
     kubectl_read get deployment "lab-repair-$purpose" -n kagent-execution -o json > "$EVIDENCE_DIR/repair-$purpose-deployment.json"
     jq -e --arg expected "lab-repair-$purpose" '.spec.template.spec.serviceAccountName == $expected' "$EVIDENCE_DIR/repair-$purpose-deployment.json" >/dev/null || die 'Unexpected executing repair identity'
@@ -222,7 +230,7 @@ hotl_capture() {
   jq -e '[.items[]|select(.metadata.labels["openkubes.io/component"]|startswith("lab-repair-"))] as $pods |
     ($pods|length) >= 3 and all($pods[]; .metadata.labels["openkubes.io/component"] as $name |
       .spec.serviceAccountName == $name and
-      (if $name=="lab-repair-executor" or $name=="lab-repair-verifier" then .spec.automountServiceAccountToken == true else .spec.automountServiceAccountToken == false end))' \
+      (if $name=="lab-repair-executor" or $name=="lab-repair-reader" or $name=="lab-repair-verifier" then .spec.automountServiceAccountToken == true else .spec.automountServiceAccountToken == false end))' \
     "$EVIDENCE_DIR/repair-infrastructure-pods.json" >/dev/null || die 'Actual repair Pod identity/token isolation mismatch'
   kubectl_read get roles,rolebindings -n kagent-lab -o json > "$EVIDENCE_DIR/repair-rbac.json"
   local job

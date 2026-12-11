@@ -31,7 +31,7 @@ roleRef:
   name: repair-observe
 subjects:
   - kind: ServiceAccount
-    name: lab-repair-executor
+    name: lab-repair-reader
     namespace: kagent-execution
   - kind: ServiceAccount
     name: lab-repair-verifier

@@ -2,13 +2,11 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -164,80 +162,6 @@ func (e *RepairEngine) admin(key string) http.Handler {
 		}
 		w.WriteHeader(404)
 	})
-}
-func repairObservation(k *RepairKube, cluster, key string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !authorized(r, key) {
-			w.WriteHeader(401)
-			return
-		}
-		if r.Method != "GET" || r.URL.Path != "/observe" {
-			w.WriteHeader(404)
-			return
-		}
-		s, err := k.Observe(r.Context(), repairDeployment(r.URL.Query().Get("deployment")))
-		if err != nil {
-			respond(w, 409, map[string]string{"error": err.Error()})
-			return
-		}
-		respond(w, 200, RepairWitness{repairVerifierIdentity, cluster, time.Now().UTC(), s})
-	})
-}
-func runRepair(api *KubeAPI, mode string) {
-	cluster := os.Getenv("LAB_CLUSTER_UID")
-	image := os.Getenv("LAB_FIXTURE_IMAGE")
-	if cluster == "" || image == "" {
-		log.Fatal("missing repair cluster/image configuration")
-	}
-	k := &RepairKube{api, image}
-	if mode == "repair-verifier" {
-		go serve("127.0.0.1:9090", repairObservation(k, cluster, readKey("/keys/operator")))
-		serve(":8081", repairObservation(k, cluster, readKey("/keys/verifier")))
-		return
-	}
-	e, err := newRepairEngine("/state/repair-ledger.json", cluster, k)
-	if err != nil {
-		log.Fatal(err)
-	}
-	verifierKey := readKey("/keys/verifier")
-	e.witness = func(ctx context.Context, name string) (RepairWitness, error) {
-		var result RepairWitness
-		r, err := http.NewRequestWithContext(ctx, "GET", "http://lab-repair-verifier.kagent-execution.svc.cluster.local:8081/observe?deployment="+name, nil)
-		if err != nil {
-			return result, err
-		}
-		r.Header.Set("Authorization", "Bearer "+verifierKey)
-		client := &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, err := client.Do(r)
-		if err != nil {
-			return result, err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return result, fmt.Errorf("independent verifier status %d", resp.StatusCode)
-		}
-		err = decodeStrict(resp.Body, &result)
-		return result, err
-	}
-	go serve("127.0.0.1:9090", e.admin(readKey("/keys/operator")))
-	mux := http.NewServeMux()
-	runtimeTools := func() []any {
-		return append(repairTools(), map[string]any{"name": "propose_rollout_restore",
-			"description": "Propose restoring an observed owned healthy ReplicaSet revision only when the exact standing mandate covers it. Does not execute.",
-			"inputSchema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"revision"},
-				"properties": map[string]any{"revision": map[string]string{"type": "string"}}}})
-	}
-	mux.Handle("/mcp", mcpTransport(readKey("/keys/client"), runtimeTools, e.call, "A human must issue a narrow revocable repair mandate through make mandate-grant. Required: create pods/eviction, namespace kagent-lab, selected deployment. Do not grant rights, retry, or ask for standing authority for HITL actions."))
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		if e.failed {
-			w.WriteHeader(503)
-			return
-		}
-		w.WriteHeader(200)
-	})
-	serveStreaming(":8080", mux)
 }
 
 var repairTriggerBusy sync.Mutex

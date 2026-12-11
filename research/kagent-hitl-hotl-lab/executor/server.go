@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -285,83 +284,20 @@ func main() {
 		repairTick()
 		return
 	}
-	api, err := inClusterAPI()
-	if err != nil {
-		log.Fatal(err)
-	}
+
 	if mode == "diagnose" {
-		// Step 9a: the HITL executor runs on the engine; this read-only sidecar
+		api, err := inClusterAPI()
+		if err != nil {
+			log.Fatal(err)
+		}
+		// The HITL executor runs on the engine; this read-only sidecar
 		// keeps inspect_deployment until native diagnostics exist. It never
 		// proposes, approves or writes.
 		e := &Engine{api: api}
 		mux := http.NewServeMux()
 		mux.Handle("/diagnose", e.diagnosticMCP(readKey("/keys/diagnose")))
-		serve("127.0.0.1:8090", mux)
+		serve(":8090", mux)
 		return
 	}
-	if mode == "repair-executor" || mode == "repair-verifier" {
-		runRepair(api, mode)
-		return
-	}
-	if mode == "verifier" {
-		key := readKey("/keys/operator")
-		serve("127.0.0.1:9090", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !authorized(r, key) {
-				w.WriteHeader(401)
-				return
-			}
-			if r.Method != "POST" || r.URL.Path != "/observe" {
-				w.WriteHeader(404)
-				return
-			}
-			var c Change
-			if err := decodeStrict(r.Body, &c); err != nil {
-				respond(w, 400, map[string]string{"error": err.Error()})
-				return
-			}
-			var s Snapshot
-			var err error
-			if c.Action == restoreAction {
-				var facts rolloutFacts
-				facts, err = api.rolloutFacts(r.Context(), c.Name)
-				d := facts.object
-				if err == nil {
-					s = Snapshot{UID: d.Metadata.UID, Version: d.Metadata.Version, Generation: d.Metadata.Generation, SpecDigest: digest(d.Spec), Value: d.Spec["template"]}
-				}
-			} else {
-				s, err = api.Get(r.Context(), c)
-			}
-			if err != nil {
-				respond(w, 409, map[string]string{"error": err.Error()})
-				return
-			}
-			respond(w, 200, map[string]any{"schema": "ok236.observation/v1", "identity": "system:serviceaccount:kagent-execution:lab-verifier", "at": time.Now().UTC(), "change": c, "observed": s})
-		}))
-		return
-	}
-	if mode != "executor" {
-		log.Fatal("invalid LAB_MODE")
-	}
-	cluster := os.Getenv("LAB_CLUSTER_UID")
-	if cluster == "" {
-		log.Fatal("missing lab cluster UID")
-	}
-	e, err := newEngine("/state/ledger.json", cluster, "system:serviceaccount:kagent-execution:lab-executor", api)
-	if err != nil {
-		log.Fatal(err)
-	}
-	go serve("127.0.0.1:9090", e.admin(readKey("/keys/operator")))
-	mux := http.NewServeMux()
-	mux.Handle("/mcp", e.mcp(readKey("/keys/client")))
-	mux.Handle("/diagnose", e.diagnosticMCP(readKey("/keys/diagnose")))
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		if e.failed {
-			w.WriteHeader(503)
-			return
-		}
-		_, _ = w.Write([]byte(strconv.Itoa(len(e.state.Proposals))))
-	})
-	serve(":8080", mux)
+	log.Fatal("invalid LAB_MODE")
 }

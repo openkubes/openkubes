@@ -34,7 +34,7 @@ import (
 
 func lab(args []string, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|hotl-executor|witness|keygen [flags]")
+		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|hotl-executor|reader|witness|keygen [flags]")
 		return 2
 	}
 	if args[0] == "keygen" {
@@ -56,10 +56,12 @@ func lab(args []string, stderr io.Writer) int {
 		err = executor(ctx, "hitl", args[1:], stderr)
 	case "hotl-executor":
 		err = executor(ctx, "hotl", args[1:], stderr)
+	case "reader":
+		err = readOnly(ctx, args[1:], stderr)
 	case "witness":
 		err = witness(ctx, args[1:], stderr)
 	default:
-		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|hotl-executor|witness|keygen [flags]")
+		fmt.Fprintln(stderr, "usage: ok-control-plane lab hitl-executor|hotl-executor|reader|witness|keygen [flags]")
 		return 2
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
@@ -185,6 +187,31 @@ func serve(ctx context.Context, addr string, h http.Handler) error {
 	}
 }
 
+func readOnly(ctx context.Context, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("lab reader", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	keyPath := fs.String("client-key", "/keys/reader-client", "executor bearer key")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	key, err := readKey(*keyPath)
+	if err != nil {
+		return err
+	}
+	cfg, err := rest.InClusterConfig()
+	if err != nil {
+		return err
+	}
+	reader, err := kube.NewReader(cfg)
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.Handle(remote.ReadPath, remote.ReaderHandler(reader, key, "kagent-lab"))
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	return serve(ctx, ":8082", mux)
+}
+
 func witness(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("lab witness", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -246,21 +273,23 @@ func witness(ctx context.Context, args []string, stderr io.Writer) error {
 // executor runs one lab tier on the engine: "hitl" (lab-executor) or "hotl"
 // (lab-repair-executor, D11: the detector loop repairs, the agent only reads).
 func executor(ctx context.Context, tier string, args []string, stderr io.Writer) error {
-	sa, verifier, witnessName, keyNames := "lab-executor", "lab-verifier", "lab-verifier", []string{"client", "operator", "diagnose", "witness-client"}
+	sa, verifier, readerName, keyNames := "lab-executor", "lab-verifier", "lab-reader", []string{"client", "operator", "diagnose", "witness-client", "reader-client"}
 	if tier == "hotl" {
-		sa, verifier, witnessName, keyNames = "lab-repair-executor", "lab-repair-verifier", "lab-repair-verifier", []string{"client", "operator", "witness-client"}
+		sa, verifier, readerName, keyNames = "lab-repair-executor", "lab-repair-verifier", "lab-repair-reader", []string{"client", "operator", "witness-client", "reader-client"}
 	}
 	fs := flag.NewFlagSet("lab "+tier+"-executor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	db := fs.String("db", "/state/control-plane.db", "SQLite ledger")
+	coordPath := fs.String("coordination", "/coordination/targets.db", "shared target coordination database")
 	policyFile := fs.String("policy", "/policy/policy.yaml", "CapabilityPolicy")
 	cpNamespaces := fs.String("control-plane-namespaces", "kagent-execution,kagent", "namespaces the control plane runs in")
 	keys := fs.String("keys", "/keys", "directory with "+strings.Join(keyNames, ", ")+", witness.pub, audit.key")
 	identity := fs.String("identity", "system:serviceaccount:kagent-execution:"+sa, "executor identity recorded on operations")
-	witnessURL := fs.String("witness-url", "http://"+witnessName+".kagent-execution.svc:8081", "witness base URL")
+	witnessURL := fs.String("witness-url", "http://"+verifier+".kagent-execution.svc:8081", "witness base URL")
 	witnessIdentity := fs.String("witness-identity", "system:serviceaccount:kagent-execution:"+verifier, "identity the witness signs for")
 	witnessKeyID := fs.String("witness-key-id", verifier+"-1", "witness key ID")
-	diagnoseURL := fs.String("diagnose-url", "http://127.0.0.1:8090/diagnose", "read-only diagnostic sidecar (hitl)")
+	readerURL := fs.String("reader-url", "http://"+readerName+".kagent-execution.svc:8082", "read-only Kubernetes reader")
+	diagnoseURL := fs.String("diagnose-url", "http://lab-reader.kagent-execution.svc:8090/diagnose", "read-only diagnostic endpoint (hitl)")
 	fixture := fs.String("fixture-image", os.Getenv("LAB_FIXTURE_IMAGE"), "image of the disposable repair fixture (hotl)")
 	every := fs.Duration("interval", 5*time.Second, "detector and verifier interval (hotl)")
 	if err := fs.Parse(args); err != nil {
@@ -296,28 +325,31 @@ func executor(ctx context.Context, tier string, args []string, stderr io.Writer)
 	if err != nil {
 		return fmt.Errorf("policy refused: %w", err)
 	}
-	st, err := store.Open(ctx, store.Options{Path: *db, AuditKey: auditKey, AuditKeyID: "lab-executor-audit"})
+	ledger, err := store.Open(ctx, store.Options{Path: *db, AuditKey: auditKey, AuditKeyID: "lab-executor-audit"})
 	if err != nil {
 		return err
 	}
-	defer st.Close()
-	if b, bound, err := st.Cluster(ctx); err != nil {
+	var st store.Store = ledger
+	defer func() { _ = st.Close() }()
+	if b, bound, err := ledger.Cluster(ctx); err != nil {
 		return err
 	} else if !bound {
-		if err := st.BindCluster(ctx, pol.Spec.Cluster.Name, cluster); err != nil {
+		if err := ledger.BindCluster(ctx, pol.Spec.Cluster.Name, cluster); err != nil {
 			return err
 		}
 	} else if b.UID != cluster {
 		return fmt.Errorf("ledger is bound to cluster %s, not %s", b.UID, cluster)
 	}
+	coordinated, err := ledger.Coordinate(ctx, *coordPath, cluster, tier)
+	if err != nil {
+		return err
+	}
+	st = coordinated
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		return err
 	}
-	reader, err := kube.NewReader(cfg)
-	if err != nil {
-		return err
-	}
+	reader := remote.NewReader(*readerURL, bearer["reader-client"])
 	writer, err := kube.NewWriter(cfg)
 	if err != nil {
 		return err

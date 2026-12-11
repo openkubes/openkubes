@@ -221,6 +221,9 @@ func readback(a store.Attestation, name string) *RepairWitness {
 					s.DeploymentUID = str(o, "metadata", "uid")
 					s.Generation, s.SpecDigest, s.TemplateDigest = int64(integer(o, "metadata", "generation")), engine.SpecDigest(o), engine.TemplateDigest(o)
 					s.DeploymentReplicas = integer(o, "spec", "replicas")
+					s.DeploymentObservedGeneration = int64(integer(o, "status", "observedGeneration"))
+					s.DeploymentReadyReplicas = integer(o, "status", "readyReplicas")
+					s.DeploymentUpdatedReplicas = integer(o, "status", "updatedReplicas")
 					continue
 				}
 				if field(o, "spec", "containers") == nil {
@@ -617,32 +620,8 @@ func (h *HOTL) Call(ctx context.Context, name string, args json.RawMessage) (any
 	return h.Inspect(ctx, v.Name)
 }
 
-// selected resolves "selected" to the deployments of the ACTIVE mandates in
-// rotation, like the old cursor.
-// mandated lists the deployments under an ACTIVE mandate, sorted.
-func (h *HOTL) mandated(ctx context.Context) ([]string, error) {
-	active, err := h.Store.ActiveMandates(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, m := range active {
-		if !slices.Contains(names, m.Target.Name) {
-			names = append(names, m.Target.Name)
-		}
-	}
-	slices.Sort(names)
-	if len(names) == 0 {
-		return nil, fmt.Errorf("NO_ACTIVE_MANDATE: %s", repairHint)
-	}
-	return names, nil
-}
-
-func (h *HOTL) selected(ctx context.Context) (string, []string, error) {
-	names, err := h.mandated(ctx)
-	if err != nil {
-		return "", nil, err
-	}
+// selected rotates across the deployments of the active mandates.
+func (h *HOTL) selected(names []string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	next := names[0]
@@ -652,25 +631,31 @@ func (h *HOTL) selected(ctx context.Context) (string, []string, error) {
 		}
 	}
 	h.cursor = next
-	return next, names, nil
+	return next
 }
 
 // Inspect reports the deployment's live state and the latest recorded repair
-// under its mandates. It reads only; the report is never status input.
+// under its active mandate. It reads only; the report is never status input.
 func (h *HOTL) Inspect(ctx context.Context, name string) (map[string]any, error) {
+	active, err := h.Store.ActiveMandates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(active) == 0 {
+		return nil, fmt.Errorf("NO_ACTIVE_MANDATE: %s", repairHint)
+	}
 	var checked []string
-	var err error
 	if name == "selected" {
-		if name, checked, err = h.selected(ctx); err != nil {
-			return nil, err
+		for _, m := range active {
+			if !slices.Contains(checked, m.Target.Name) {
+				checked = append(checked, m.Target.Name)
+			}
 		}
+		slices.Sort(checked)
+		name = h.selected(checked)
 	} else {
-		// Least privilege: the agent reads only deployments a human mandated.
-		names, err := h.mandated(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if name = repairDeployment(name); !slices.Contains(names, name) {
+		name = repairDeployment(name)
+		if !slices.ContainsFunc(active, func(m store.Mandate) bool { return m.Target.Name == name }) {
 			return nil, fmt.Errorf("SCOPE_DENIED: deployment")
 		}
 	}
@@ -678,20 +663,29 @@ func (h *HOTL) Inspect(ctx context.Context, name string) (map[string]any, error)
 	if err != nil {
 		return nil, err
 	}
+	mandates := map[string]bool{}
+	for _, m := range active {
+		if m.Target.Name == name && m.Target.UID == s.DeploymentUID {
+			mandates[m.ID] = true
+		}
+	}
+	if len(mandates) == 0 {
+		return nil, fmt.Errorf("SCOPE_DENIED: deployment UID")
+	}
 	l, err := h.Ledger(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var last *RepairOperation
 	for _, op := range l.Operations {
-		if l.Mandates[op.MandateID] != nil && l.Mandates[op.MandateID].DeploymentName == name && (last == nil || op.Created.After(last.Created)) {
+		if mandates[op.MandateID] && (last == nil || op.Created.After(last.Created)) {
 			last = op
 		}
 	}
 	var refused *RepairEvent
 	for i := len(l.Events) - 1; i >= 0; i-- {
 		e := l.Events[i]
-		if e.Kind == "DENIED" && e.Operation == "" && l.Mandates[e.Mandate] != nil && l.Mandates[e.Mandate].DeploymentName == name {
+		if e.Kind == "DENIED" && e.Operation == "" && mandates[e.Mandate] {
 			refused = &l.Events[i]
 			break
 		}

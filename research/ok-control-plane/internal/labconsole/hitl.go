@@ -195,13 +195,24 @@ func (b *Backend) loadRun() (hitlRun, error) {
 	return run, err
 }
 
+func (r hitlRun) hasFinalDecision(l labcompat.Ledger) bool {
+	p := l.Proposals[r.Proposal]
+	return r.Delivery == "sent" && p != nil && p.ID == r.Proposal &&
+		(r.Decision == "approve" && p.Status == "VERIFIED" ||
+			r.Decision == "reject" && p.Status == "REJECTED")
+}
+
 func (b *Backend) hitlView(ctx context.Context, l labcompat.Ledger) *hitlView {
 	run, err := b.loadRun()
 	if err != nil {
 		return nil
 	}
 	view := &hitlView{hitlRun: run, TaskState: "unavailable", Proposal: l.Proposals[run.Proposal]}
-	t, err := b.client.getTask(ctx, run.Task, run.Session)
+	// Native task history augments the snapshot. An unavailable task should
+	// leave time to publish the independent state to the console.
+	taskCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	t, err := b.client.getTask(taskCtx, run.Task, run.Session)
 	if err != nil {
 		return view
 	}
@@ -256,20 +267,28 @@ func (b *Backend) revokeApproval(ctx context.Context, id string) error {
 func (b *Backend) startHITL(ctx context.Context, cmd operatorui.Command) error {
 	run, err := b.loadRun()
 	if err == nil {
-		t, err := b.client.getTask(ctx, run.Task, run.Session)
-		if err != nil {
-			return err
-		}
-		switch t.Status.State {
-		case "submitted", "working":
-			return errors.New("a native request is in progress")
-		case "input-required":
+		taskCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		t, taskErr := b.client.getTask(taskCtx, run.Task, run.Session)
+		cancel()
+		if taskErr != nil {
+			// The controller can lose task history, while the independent
+			// ledger still proves that the previous decision reached its end.
 			l, err := b.client.hitlState(ctx)
-			if err != nil {
-				return err
+			if err != nil || !run.hasFinalDecision(l) {
+				return taskErr
 			}
-			if p, _, _ := confirmation(run, t, l, time.Now()); run.Decision == "" && p != nil {
-				return errors.New("a native decision is pending")
+		} else {
+			switch t.Status.State {
+			case "submitted", "working":
+				return errors.New("a native request is in progress")
+			case "input-required":
+				l, err := b.client.hitlState(ctx)
+				if err != nil {
+					return err
+				}
+				if p, _, _ := confirmation(run, t, l, time.Now()); run.Decision == "" && p != nil {
+					return errors.New("a native decision is pending")
+				}
 			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

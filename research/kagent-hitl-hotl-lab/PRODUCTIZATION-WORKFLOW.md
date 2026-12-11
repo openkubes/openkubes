@@ -115,7 +115,7 @@ constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
 | 16 | OIDC authentication | pluggable OIDC; local-key mode only behind an explicit dev flag; identity in audit + role checks | ➖ |
 | 17 | mTLS + hardening | TLS/mTLS between all components; read-only root FS, probes, requests/limits; updated Kyverno policies | ➖ |
 | 18 | Packaging + CI | Helm chart; CI running unit, mutation, `envtest`, `kind` e2e, admission and RBAC checks; PostgreSQL store tests | ➖ |
-| 19 | Parity, evidence, retirement **[live]** | full parity + security evidence; promotion package per `research/README.md`; old lab code paths retired | ⬜ |
+| 19 | Parity, evidence, retirement **[live]** | full parity + security evidence; promotion package per `research/README.md`; old lab code paths retired | ✅ |
 
 ## Step log
 
@@ -576,3 +576,73 @@ constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
 - **NOT PROVEN live**. Reconciliation of a live `UNKNOWN` operation and a live
   HOTL suspension were covered by offline tests only.
 
+### Step 19: Parity, evidence and retirement
+
+- Scope confirmed by the operator. Keep separate HITL and HOTL ledgers with
+  shared target coordination. Use the native mandate form for operator
+  decisions. Complete the owned Kind-lab checkpoint and retain the
+  [platform adoption draft](STEP-19-PROMOTION.md).
+- **PASS, module gate.** `make verify` completed with 239 mutations killed,
+  `envtest`, format, vet, unit and parity tests, build, schema and store checks.
+  The final console recovery change also passed `make fmt-check vet test
+  envtest build store-check spec-lint`. Two stale mutation patterns failed
+  on the first run and were re-armed against the refactored guards.
+- **PASS, lab offline gate.** All 13 targets from Step 12 passed after
+  retirement. The historical HITL bindings and diagnostic scope checks in
+  `bash tests/operator-hitl.sh` and the JavaScript syntax check also passed.
+- **PASS, independent authority and reconciliation.** The two lab executors
+  reserve targets on the shared PVC and keep their private ledgers. A disposable
+  drill dropped a successful response to one real eviction. The operation
+  became `UNKNOWN` and the mandate was suspended. HITL was refused after the
+  restart before claiming authority. The console displayed the signed Before,
+  Intended and Actual values, refused a wrong digest, and required confirmation.
+  Acknowledgement changed no workload state and kept the mandate suspended.
+  A fresh HITL grant succeeded after clearance.
+- **PASS, HITL parity.** Browser approval led to witness-verified scale, and
+  browser rejection left the fixture unchanged. `make boundary-drills`
+  refused missing or invalid authority and stale or out-of-scope requests.
+  The witness also verified image change, rollout restore, Ingress backend
+  change and restoration. An immediate Ingress reversal was refused during
+  shared-block publication. A fresh reversal after publication was verified.
+- **PASS, HOTL parity.** `make repair-boundary-drills` and
+  `make repair-positive-control` covered caller and scope boundaries, stop,
+  expiry and witness-verified eviction. `make single-use-drill` observed
+  the second fault unchanged across an interval and the original use count
+  stayed at one. A bounded rollback restored the pinned template with two
+  updated, Ready replicas. `make verify-repair-evidence EXPECT=verified`
+  accepted the signed repair receipts. After retirement, a fixed native
+  report passed `make verify-final-report` exactly and rejected all seven
+  `make test-report-mutation` variants. A fresh mandate no longer inherits a
+  historical repair claim from a prior mandate.
+- **PASS, native mandate replacement.** The browser received an authenticated
+  SSE snapshot. Leaving the review unconfirmed created no mandate. The form
+  recorded a two-minute, single-use eviction mandate and a one-hour
+  rollback mandate with a maximum of three uses. Scheduler start and stop
+  were checked. The healthy target generated no authorized write. The old
+  model had offered the menu as prose instead of calling `ask_user`; the
+  operator chose the native form to replace that path.
+- **PASS, runtime boundaries and retirement.** Live checks confirmed separate
+  reader, writer and witness ServiceAccounts in each tier. The post-retirement
+  permission matrix, isolation and scoped diagnosis checks passed. The
+  retired Agent and its Deployment and Service were removed from the owned
+  cluster. The built image refused the four old executor and verifier modes.
+  The shell-backed console and Operations entry points were removed. The
+  diagnostic provider, runtime gateway, reporting trigger and historical
+  evidence readers remain available.
+- Recovered during live verification. A cold Kind start initially left
+  incorrect Cilium identities for DNS and two kagent workloads. Rolling their
+  Pods restored the existing policies and the isolation probe passed. A
+  30-second lookup of a lost native task had delayed snapshots and blocked
+  new HITL work. Task history lookups now have a short deadline. A missing
+  previous task can be replaced only with a sent decision and its exact
+  terminal result in the independent ledger. The HITL browser approve and
+  reject tests passed after recovery. The first rollout also hit an SSA
+  image-annotation conflict. The lab recovery transferred only that field.
+  The kagent controller recreated dependents during foreground Agent
+  deletion. The retirement released that Agent's foreground finalizer using
+  its recorded UID, and verified the Agent, Deployment and Service were gone.
+- The final owned lab has a suspended scheduler, zero active test mandates,
+  two Ready repair replicas and the original `healthy` Ingress backend.
+  The existing admission controller was left as found. The lab workload
+  admission policy is absent. Platform adoption and its deployment controls
+  remain **NOT PROVEN** under the lab-only scope.

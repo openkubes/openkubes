@@ -225,7 +225,8 @@ lc "grant without baseline proof" hotl.go 'len(s.Pods) < 2 || len(s.Pods) != s.D
 lc "old mandate not superseded" hotl.go '		if old.Target.Name == name {' '		if false {'
 lc "agent write tool accepted" hotl.go '	if name != "inspect_repair" {' '	if false {'
 lc "agent namespace unchecked" hotl.go '	if v.Namespace != labNamespace {' '	if false {'
-lc "agent reads unmandated deployment" hotl.go 'if name = repairDeployment(name); !slices.Contains(names, name) {' 'if name = repairDeployment(name); !slices.Contains(names, name) && false {'
+lc "agent reads unmandated deployment" hotl.go 'if !slices.ContainsFunc(active, func(m store.Mandate) bool { return m.Target.Name == name }) {' 'if false {'
+lc "historical repair attributed to fresh mandate" hotl.go 'if mandates[op.MandateID] && (last == nil || op.Created.After(last.Created)) {' 'if l.Mandates[op.MandateID].DeploymentName == name && (last == nil || op.Created.After(last.Created)) {'
 lc "converging repair reported healthy" hotl.go '	case last != nil && last.Status == string(store.StatusAppliedUnverified):' '	case false:'
 lc "missing replica counted healthy" hotl.go 'healthy := len(s.Pods) > 0 && len(s.Pods) == s.DeploymentReplicas' 'healthy := len(s.Pods) > 0'
 lc "unfinished readback shown" hotl.go '			r.Witness = nil // a NOT_SATISFIED' '			_ = r // a NOT_SATISFIED'
@@ -246,7 +247,8 @@ mutant "view without mandates" internal/store/view.go '		if q.Mandates {' '		if 
 mutant "view drops mandate events" internal/store/view.go 'FROM events WHERE mandate_id = ?' 'FROM events WHERE mandate_id = ? AND seq < 0' ./internal/labcompat/
 rt "short keys authorize" witness.go 'return len(key) >= 32 && subtle' 'return len(key) >= 0 && subtle'
 rt "witness without key" witness.go '		if !Authorized(r, key) {' '		if false {'
-rt "witness follows redirects" witness.go 'error { return http.ErrUseLastResponse }}}' 'error { return nil }}}'
+rt "witness follows redirects" witness.go 'error { return http.ErrUseLastResponse }}' 'error { return nil }}'
+rt "reader serves a foreign namespace" reader.go 'request.Namespace != namespace ||' 'false ||'
 rt "unknown request fields" witness.go '	d.DisallowUnknownFields()' '	// mutated'
 mutant "operator TTL cannot shorten" "$E/engine.go" '	if maxTTL > 0 && maxTTL < ttl {' '	if false {' ./internal/labcompat/
 
@@ -291,6 +293,9 @@ mutant "native confirmation ignores extra or duplicate arguments" internal/labco
 
 mutant "lab reconciliation drops the acknowledged digest" internal/labcompat/reconciliation.go 'PayloadDigest: req.PayloadDigest,' 'PayloadDigest: "",' ./internal/labcompat/
 mutant "lab reconciliation acknowledges as the agent" internal/labcompat/reconciliation.go 'Note: req.Note, By: operator,' 'Note: req.Note, By: AgentPrincipal(),' ./internal/labcompat/
+
+st "coordination allows claims before both tiers enroll" coordination.go 'if enrolled != 2 {' 'if false {'
+st "coordination ignores another tier's block" coordination.go 'AND name = ? LIMIT 1' 'AND name = ? AND 0 LIMIT 1'
 
 echo "mutation: $pass killed, $failed failed"
 [ "$failed" = 0 ]

@@ -218,13 +218,7 @@ hotl-diff: ## Diff the stopped repair tier without exposing Secrets or resetting
 verify-repair-evidence: ## Correlate repair receipts; EXPECT=revoked also checks BEFORE/AFTER observations
 	@bash scripts/lab.sh verify-repair-evidence
 
-permission-install: ## Install a native ask_user workflow without granting any repair authority
-	@bash scripts/lab.sh permission-install
-
-permission-debug: ## Capture private interactive-agent logs and actual Pod state
-	@bash scripts/lab.sh permission-debug
-
-verify-permission-evidence: ## Check native SESSION for explicit scope, CHOICE, exact operation IDs and no retry
+verify-permission-evidence: ## Check a historical permission transcript (SESSION and CHOICE)
 	@bash scripts/lab.sh verify-permission-evidence
 
 single-use-drill: ## After a fresh single-use verified repair, fault again and prove exhaustion before expiry
@@ -313,8 +307,6 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 .PHONY: hotl-debug
 .PHONY: verify-repair-evidence
 .PHONY: hotl-diff
-.PHONY: permission-install
-.PHONY: permission-debug
 .PHONY: verify-permission-evidence
 .PHONY: single-use-drill
 .PHONY: kyverno-charts
@@ -331,10 +323,7 @@ test-mutation: ## Prove safety tests fail when the cleanup guard is deliberately
 operator-ui-build: ## Build the host-only operator console with the pinned Go builder
 	@bash scripts/lab.sh operator-ui-build
 
-operator-ui-action: ## Internal fixed JSON-file operator action; never accepts shell text
-	@bash scripts/lab.sh operator-ui-action
-
-.PHONY: operator-ui-build operator-ui-action
+.PHONY: operator-ui-build
 
 test-operator-ui-mutation: ## Require red/green evidence for host operator auth, isolation and scope guards
 	@bash scripts/lab.sh test-operator-ui-mutation

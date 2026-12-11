@@ -310,6 +310,16 @@ func TestDetectorRepairsUnderMandate(t *testing.T) {
 		!strings.Contains(r["final_response"].(map[string]any)["final_report"].(string), "VERIFIED by "+RepairVerifierIdentity) {
 		t.Fatalf("inspect after repair: %v", r)
 	}
+	// A later mandate for the same UID has not repaired anything yet.
+	f.clk.Advance(time.Second)
+	if next := f.granted("repair-once", 2); next == id {
+		t.Fatal("mandate was not superseded")
+	}
+	r = f.inspect()
+	if r["status"] != "HEALTHY" || r["last_operation"] != nil ||
+		strings.Contains(r["final_response"].(map[string]any)["final_report"].(string), "Last repair under the mandate") {
+		t.Fatalf("fresh mandate inherited a historical repair: %v", r)
+	}
 }
 
 // D11: the agent has no write tool left.
@@ -329,7 +339,10 @@ func TestAgentHasOnlyInspect(t *testing.T) {
 	}
 	fx.refused("inspect_repair", map[string]any{"namespace": "default", "name": "selected"}, "SCOPE_DENIED")
 	f.repairable("web", 2)
-	fx.refused("inspect_repair", map[string]any{"namespace": "kagent-lab", "name": "web"}, "SCOPE_DENIED: deployment")
+	outside, denied := fx.call("/mcp", clientKey, "inspect_repair", map[string]any{"namespace": labNamespace, "name": "web"})
+	if !denied || outside["error"] != "SCOPE_DENIED: deployment" {
+		t.Fatalf("a name outside the mandate must be refused before observation: %v", outside)
+	}
 	if r := fx.tool("inspect_repair", map[string]any{"namespace": "kagent-lab", "name": "repair-once"}); r["status"] != "REPAIR_PENDING" {
 		t.Fatalf("explicit mandated inspect: %v", r)
 	}

@@ -1,4 +1,4 @@
-// Package remote carries the witness across a process boundary: the witness
+// Package remote connects the executor to the read-only reader and witness. The witness
 // runs with its own identity and signing key in its own Pod, and the executor
 // reaches it over HTTP. The transport adds nothing to trust: the engine checks
 // every signature against a configured public key.
@@ -98,8 +98,12 @@ type Witness struct {
 
 // NewWitness returns a client with a bounded timeout and no redirects.
 func NewWitness(url, key string) *Witness {
-	return &Witness{URL: url, Key: key, Client: &http.Client{Timeout: 20 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Witness{URL: url, Key: key, Client: newClient()}
+}
+
+func newClient() *http.Client {
+	return &http.Client{Timeout: 20 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // Observe implements engine.Witness. The answer is only transported here; the

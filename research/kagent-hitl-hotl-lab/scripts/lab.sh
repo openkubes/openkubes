@@ -405,8 +405,6 @@ case "${1:-}" in
   hotl-debug) hotl_debug ;;
   hotl-diff) hotl_diff ;;
   verify-repair-evidence) verify_repair_evidence ;;
-  permission-install) permission_install ;;
-  permission-debug) permission_debug ;;
   verify-permission-evidence) verify_permission_evidence ;;
   single-use-drill) single_use_drill ;;
   kyverno-charts) kyverno_charts ;;
@@ -465,10 +463,7 @@ case "${1:-}" in
     ;;
   dashboard) operator_ui ;;
   operations-close-ui) assert_context; local_demo_close_ui ;;
-  operations-observe) source "$LAB_DIR/scripts/operations.sh"; operations_observe ;;
-  operations-analyze) source "$LAB_DIR/scripts/operations.sh"; operations_analyze ;;
   operator-ui-build) operator_ui_build ;;
-  operator-ui-action) source "$LAB_DIR/scripts/operator-hitl.sh"; operator_ui_action ;;
   test-operator-ui-mutation) operator_ui_mutations ;;
   clean)
     mkdir "$RUNTIME/lifecycle.lock" 2>/dev/null || die 'Another lifecycle operation is running (or a stale lock needs review)'

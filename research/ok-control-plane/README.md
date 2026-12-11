@@ -231,3 +231,16 @@ exact attestation ID and digest. The existing private executor listeners call
 the reconciliation engine against their respective SQLite ledgers. See the
 [reconciliation contract](spec/reconciliation.md) for block and authority
 transitions.
+
+### Shared lab authority boundary (Step 19)
+
+The HITL and HOTL tiers have separate SQLite ledgers on their existing PVCs.
+Both writers use a shared local coordination PVC on the single Kind node.
+An unresolved claim blocks the same workload in both tiers until the ledger
+records verification or reconciliation. Each tier uses separate Kubernetes
+ServiceAccounts for planning reads, writes and signed witness observations.
+
+The native console records bounded HOTL mandates. Lab reporting and diagnosis
+continue through their scoped read-only interfaces. See the
+[Step 19 adoption draft](../kagent-hitl-hotl-lab/STEP-19-PROMOTION.md) for rollout
+requirements and the remaining platform decisions.

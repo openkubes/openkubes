@@ -21,6 +21,9 @@ rules:
     resources: [services]
     resourceNames: [healthy, healthy-alt]
     verbs: [get]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list]
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
     verbs: [list]
@@ -32,7 +35,7 @@ metadata:
   namespace: kagent-lab
 subjects:
   - kind: ServiceAccount
-    name: lab-executor
+    name: lab-reader
     namespace: kagent-execution
   - kind: ServiceAccount
     name: lab-verifier
@@ -62,7 +65,7 @@ metadata:
   namespace: kagent-lab
 subjects:
   - kind: ServiceAccount
-    name: lab-executor
+    name: lab-reader
     namespace: kagent-execution
 roleRef:
   apiGroup: rbac.authorization.k8s.io
