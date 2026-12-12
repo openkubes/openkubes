@@ -63,6 +63,63 @@ func TestForeignClusterStopsBeforeOperatorTransport(t *testing.T) {
 	}
 }
 
+func TestResourceInspectionUsesOwnedReadOnlyEndpoint(t *testing.T) {
+	name := "healthy"
+	var mismatch atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Method string `json:"method"`
+			Params struct {
+				Name      string            `json:"name"`
+				Arguments map[string]string `json:"arguments"`
+			} `json:"params"`
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/diagnose" || r.Header.Get("Authorization") != "Bearer read-key" ||
+			json.NewDecoder(r.Body).Decode(&request) != nil || request.Method != "tools/call" ||
+			request.Params.Name != "inspect_resource" || request.Params.Arguments["kind"] != "Service" ||
+			request.Params.Arguments["name"] != name || len(request.Params.Arguments) != 2 {
+			t.Error("console did not use the scoped diagnosis endpoint")
+		}
+		resultName := name
+		if mismatch.Load() {
+			resultName = "unrelated"
+		}
+		raw, err := json.Marshal(labcompat.ResourceEvidence{Kind: "Service", Namespace: labNamespace,
+			Name: resultName, UID: "service", ObservedAt: time.Now().UTC(), Facts: map[string]any{"type": "ClusterIP"}})
+		if err != nil {
+			t.Error(err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "resource-inspection", "result": map[string]any{"content": []map[string]string{{"type": "text", "text": string(raw)}}},
+		})
+	}))
+	defer server.Close()
+	k := fake.NewClientset(&core.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: "owned"}})
+	calls := 0
+	b := Backend{cluster: &cluster{host: k, uid: "owned"}, gate: make(chan struct{}, 1), client: client{
+		diagnoseKey: "read-key",
+		forward: func(_ context.Context, target destination) (string, func(), error) {
+			if target != hitlDiagnosis {
+				t.Fatal("console did not use the HITL diagnosis destination")
+			}
+			calls++
+			return server.URL, func() {}, nil
+		},
+	}}
+	command := operatorui.Command{Action: "inspect_resource", ResourceKind: "Service", ResourceName: name}
+	if raw, err := b.Run(context.Background(), command); err != nil || !strings.Contains(string(raw), `"type":"ClusterIP"`) {
+		t.Fatalf("unexpected inspection response: %s %v", raw, err)
+	}
+	mismatch.Store(true)
+	if _, err := b.Run(context.Background(), command); err == nil {
+		t.Fatal("mismatched resource evidence was accepted")
+	}
+	b.cluster.uid = "foreign"
+	if _, err := b.Run(context.Background(), command); err == nil || calls != 2 {
+		t.Fatal("unexpected cluster reached the read endpoint")
+	}
+}
+
 func TestNativeStartupWaitsForReachableControllerAndUI(t *testing.T) {
 	var probes atomic.Int32
 	var closes, attempts int

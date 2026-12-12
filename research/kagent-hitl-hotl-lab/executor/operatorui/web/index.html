@@ -21,6 +21,15 @@
    <section class="ops-panel"><h2>Automation history</h2><div id="ops-history"></div></section>
   </div>
  </div>
+ <section class="ops-panel" aria-labelledby="resource-inspection-title">
+  <h2 id="resource-inspection-title">Resource inspection</h2>
+  <form id="resource-inspection" class="grant-fields">
+   <label>Kind<select id="inspect-kind"><option>ReplicaSet</option><option>DaemonSet</option><option>Service</option><option>Ingress</option></select></label>
+   <label>Name<input id="inspect-name" required maxlength="253" autocomplete="off"></label>
+   <button type="submit">Inspect</button>
+  </form>
+  <div id="inspection-result" role="status"></div>
+ </section>
  <section class="ops-panel" aria-labelledby="reconciliation-title">
   <h2 id="reconciliation-title">Reconciliation</h2>
   <p id="reconciliation-empty" class="muted">No blocked operation needs reconciliation.</p>

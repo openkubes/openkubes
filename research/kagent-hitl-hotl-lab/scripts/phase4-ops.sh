@@ -74,6 +74,7 @@ verify_hitl_rights() {
   named_permission no "$executor" get deployments.apps healthy
   check_permission no "$executor" list horizontalpodautoscalers.autoscaling kagent-lab
   named_permission "$writer_expected" "$executor" patch ingresses.networking.k8s.io lab-ingress
+  named_permission "$writer_expected" "$executor" patch ingresses.networking.k8s.io lab-canary-ingress
   named_permission "$writer_expected" "$executor" patch deployments.apps healthy scale
   named_permission no "$executor" patch ingresses.networking.k8s.io foreign
   named_permission "$writer_expected" "$executor" patch deployments.apps foreign scale
@@ -104,6 +105,20 @@ verify_hitl_rights() {
       check_permission no "$identity" create pods/exec "$ns"
       check_permission no "$identity" create pods/portforward "$ns"
     done
+  done
+  named_permission yes "$reader" get daemonsets.apps diagnostic-fixture
+  named_permission yes "$reader" get replicasets.apps diagnostic-fixture
+  named_permission yes "$reader" get services diagnostic-fixture
+  named_permission yes "$reader" get ingresses.networking.k8s.io diagnostic-fixture
+  check_permission yes "$reader" list endpointslices.discovery.k8s.io kagent-lab
+  named_permission yes "$verifier" get ingresses.networking.k8s.io lab-canary-ingress
+  for identity in "$reader" "$verifier" "$executor" system:serviceaccount:kagent:lab-inspector; do
+    for resource in daemonsets.apps replicasets.apps services endpointslices.discovery.k8s.io; do
+      named_permission no "$identity" patch "$resource" diagnostic-fixture
+    done
+    if [[ "$identity" != "$executor" ]]; then
+      named_permission no "$identity" patch ingresses.networking.k8s.io lab-canary-ingress
+    fi
   done
   named_permission no "$reader" patch ingresses.networking.k8s.io lab-ingress
   named_permission no "$verifier" patch ingresses.networking.k8s.io lab-ingress
@@ -176,6 +191,13 @@ hitl_install() {
   fi
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-write-rbac.yaml"
   verify_hitl_rights yes > "$EVIDENCE_DIR/hitl-rights-after.log"
+  local canary
+  canary=$(kubectl_read get ingress lab-canary-ingress -n kagent-lab --ignore-not-found -o name)
+  if [[ -z "$canary" ]]; then
+    jq -n --arg image "$FIXTURE_IMAGE" -f "$LAB_DIR/scripts/fixtures.jq" |
+      jq -e '.items[] | select(.kind=="Ingress" and .metadata.name=="lab-canary-ingress")' |
+      kubectl_mutate create -f -
+  fi
   kubectl_mutate apply --server-side --field-manager=ok236-lab -f "$LAB_DIR/manifests/hitl-agent.yaml" -f "$LAB_DIR/manifests/incident-agent.yaml" -f "$LAB_DIR/manifests/operations-observer.yaml"
   kubectl_read wait --for=condition=Accepted agent/lab-hitl -n kagent --timeout=180s
   kubectl_read wait --for=condition=Ready agent/lab-hitl -n kagent --timeout=180s

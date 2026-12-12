@@ -6,7 +6,7 @@ metadata:
 rules:
   - apiGroups: [networking.k8s.io]
     resources: [ingresses]
-    resourceNames: [lab-ingress]
+    resourceNames: [lab-ingress, lab-canary-ingress]
     verbs: [get]
   - apiGroups: [apps]
     resources: [deployments, deployments/scale]
@@ -57,6 +57,18 @@ rules:
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get]
+  - apiGroups: [apps]
+    resources: [replicasets, daemonsets]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

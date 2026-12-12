@@ -25,13 +25,15 @@ import (
 	"openkubes.org/research/ok-control-plane/internal/engine"
 )
 
-// Kinds are the only kinds the Reader and Witness read: what the five action
-// plugins need. Secrets and ConfigMaps are deliberately absent.
+// Kinds are the only kinds the Reader and Witness read for actions and
+// diagnosis. Secrets and ConfigMaps are deliberately absent.
 var Kinds = map[string]schema.GroupVersionResource{
 	"Deployment":              {Group: "apps", Version: "v1", Resource: "deployments"},
 	"ReplicaSet":              {Group: "apps", Version: "v1", Resource: "replicasets"},
+	"DaemonSet":               {Group: "apps", Version: "v1", Resource: "daemonsets"},
 	"Pod":                     {Version: "v1", Resource: "pods"},
 	"Service":                 {Version: "v1", Resource: "services"},
+	"EndpointSlice":           {Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"},
 	"PodDisruptionBudget":     {Group: "policy", Version: "v1", Resource: "poddisruptionbudgets"},
 	"HorizontalPodAutoscaler": {Group: "autoscaling", Version: "v2", Resource: "horizontalpodautoscalers"},
 	"Ingress":                 {Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"},

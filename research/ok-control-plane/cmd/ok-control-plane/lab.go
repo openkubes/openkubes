@@ -384,7 +384,7 @@ func executor(ctx context.Context, tier string, args []string, stderr io.Writer)
 		loop = func(ctx context.Context) { h.Loop(ctx, *every, log.Printf) }
 	} else {
 		h := &labcompat.HITL{Engine: e, Store: st, Diagnoser: labcompat.NewRemoteDiagnoser(*diagnoseURL, bearer["diagnose"]),
-			Cluster: cluster, Agent: labcompat.AgentPrincipal(), Operator: labcompat.OperatorPrincipal()}
+			ResourceReader: reader, Cluster: cluster, Agent: labcompat.AgentPrincipal(), Operator: labcompat.OperatorPrincipal()}
 		admin, agent = h.Admin(bearer["operator"]), h.Handler(bearer["client"], bearer["diagnose"])
 		loop = func(ctx context.Context) { h.Verifier(ctx, 3*time.Second, log.Printf) }
 	}

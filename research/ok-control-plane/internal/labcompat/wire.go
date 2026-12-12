@@ -156,7 +156,7 @@ func validateChange(c Change) error {
 	}
 	switch c.Action {
 	case ingressAction:
-		if c.Name != "lab-ingress" || (c.Backend != "healthy" && c.Backend != "healthy-alt") || c.Replicas != nil || c.Parameter != "" {
+		if !IngressTarget(c.Name) || (c.Backend != "healthy" && c.Backend != "healthy-alt") || c.Replicas != nil || c.Parameter != "" {
 			return fmt.Errorf("SCOPE_DENIED: ingress action")
 		}
 	case scaleAction:
@@ -174,6 +174,12 @@ func validateChange(c Change) error {
 		return fmt.Errorf("UNSUPPORTED_ACTION")
 	}
 	return nil
+}
+
+// IngressTarget is the lab allowlist shared by the review and observation
+// surfaces. The engine and the writer's resourceNames rules enforce it.
+func IngressTarget(name string) bool {
+	return name == "lab-ingress" || name == "lab-canary-ingress"
 }
 
 func sameChange(a, b Change) bool {
@@ -244,7 +250,7 @@ func proposalStatusView(p *Proposal, approvalCommand string) any {
 	}{final, p.ID, p.Status, p.Reason, p.Status != "PENDING", p.Change, p.Digest}
 }
 
-// ToolDefinitions are the executor's /mcp tools, byte-for-byte the old ones.
+// ToolDefinitions keep the existing HITL request and response shapes.
 func ToolDefinitions() []any { return append(flatToolDefinitions(), InspectDeploymentTool()) }
 
 // InspectDeploymentTool is the read-only diagnostic tool.
@@ -259,7 +265,7 @@ func flatToolDefinitions() []any {
 		return map[string]any{
 			"action":    map[string]any{"type": "string", "enum": []string{ingressAction, scaleAction, restoreAction, imageAction}},
 			"namespace": map[string]any{"type": "string", "description": "Exactly kagent-lab"},
-			"name":      map[string]any{"type": "string", "description": "lab-ingress for backend changes; selected deployment for replica changes"},
+			"name":      map[string]any{"type": "string", "description": "lab-ingress or lab-canary-ingress for backend changes; selected Deployment for Deployment changes"},
 			"value":     map[string]any{"type": "string", "description": "Desired replicas 1–10, Ingress backend name, container=image for set_deployment_image, or observed revision number for restore_deployment_rollout."},
 		}
 	}

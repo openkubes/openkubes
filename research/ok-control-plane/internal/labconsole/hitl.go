@@ -76,7 +76,7 @@ func changeArgs(p *labcompat.Proposal) (labcompat.ToolChange, bool) {
 		}
 		value = strconv.Itoa(*c.Replicas)
 	case ingress:
-		if c.Name != "lab-ingress" || (c.Backend != "healthy" && c.Backend != "healthy-alt") {
+		if !labcompat.IngressTarget(c.Name) || (c.Backend != "healthy" && c.Backend != "healthy-alt") {
 			return labcompat.ToolChange{}, false
 		}
 		value = c.Backend
@@ -340,7 +340,14 @@ func (b *Backend) startHITL(ctx context.Context, cmd operatorui.Command) error {
 		}
 		change := labcompat.Change{Action: scale, Namespace: labNamespace, Name: name, Replicas: &count}
 		if cmd.Action == "baseline_ingress" {
-			change = labcompat.Change{Action: ingress, Namespace: labNamespace, Name: "lab-ingress", Backend: "healthy-alt"}
+			target := cmd.ResourceName
+			if target == "" {
+				target = "lab-ingress"
+			}
+			if !labcompat.IngressTarget(target) {
+				return errors.New("Ingress is outside the lab change scope")
+			}
+			change = labcompat.Change{Action: ingress, Namespace: labNamespace, Name: target, Backend: "healthy-alt"}
 		}
 		o, err := b.client.observeHITL(ctx, change)
 		if err != nil {

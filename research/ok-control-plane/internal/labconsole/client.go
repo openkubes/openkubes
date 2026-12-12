@@ -120,6 +120,35 @@ func (c client) observeHOTL(ctx context.Context, name string) (labcompat.RepairW
 	return r, err
 }
 
+func (c client) inspectResource(ctx context.Context, kind, name string) (labcompat.ResourceEvidence, error) {
+	var evidence labcompat.ResourceEvidence
+	request := map[string]any{
+		"jsonrpc": "2.0", "id": "resource-inspection", "method": "tools/call",
+		"params": map[string]any{"name": "inspect_resource", "arguments": map[string]string{"kind": kind, "name": name}},
+	}
+	var reply struct {
+		ID     string `json:"id"`
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := c.exchange(ctx, hitlDiagnosis, http.MethodPost, "/diagnose", c.diagnoseKey, request, &reply); err != nil {
+		return evidence, err
+	}
+	if reply.ID != "resource-inspection" || reply.Result.IsError || len(reply.Result.Content) != 1 ||
+		reply.Result.Content[0].Type != "text" ||
+		json.Unmarshal([]byte(reply.Result.Content[0].Text), &evidence) != nil ||
+		evidence.Namespace != labNamespace || evidence.Kind != kind || evidence.Name != name ||
+		evidence.UID == "" || evidence.ObservedAt.IsZero() || evidence.Facts == nil {
+		return labcompat.ResourceEvidence{}, errors.New("resource inspection was not confirmed")
+	}
+	return evidence, nil
+}
+
 type textPart struct {
 	Kind string          `json:"kind"`
 	Text string          `json:"text,omitempty"`

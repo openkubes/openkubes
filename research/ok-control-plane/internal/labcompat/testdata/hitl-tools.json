@@ -14,7 +14,7 @@
           "type": "string"
         },
         "name": {
-          "description": "lab-ingress for backend changes; selected deployment for replica changes",
+          "description": "lab-ingress or lab-canary-ingress for backend changes; selected Deployment for Deployment changes",
           "type": "string"
         },
         "namespace": {
@@ -54,7 +54,7 @@
           "type": "string"
         },
         "name": {
-          "description": "lab-ingress for backend changes; selected deployment for replica changes",
+          "description": "lab-ingress or lab-canary-ingress for backend changes; selected Deployment for Deployment changes",
           "type": "string"
         },
         "namespace": {

@@ -9,12 +9,14 @@ def deployment($name; $image; $command):
 def service($name):
   {apiVersion:"v1",kind:"Service",metadata:{name:$name,namespace:"kagent-lab",labels:{"openkubes.io/ticket":"OK-236"}},
    spec:{selector:{app:"healthy"},ports:[{port:80,targetPort:8080}]}};
+def ingress($name; $host):
+  {apiVersion:"networking.k8s.io/v1",kind:"Ingress",metadata:{name:$name,namespace:"kagent-lab",labels:{"openkubes.io/ticket":"OK-236"}},
+   spec:{rules:[{host:$host,http:{paths:[{path:"/",pathType:"Prefix",backend:{service:{name:"healthy",port:{number:80}}}}]}}]}};
 {apiVersion:"v1",kind:"List",items:[
   (deployment("healthy";$image;["/bin/sh","-c","printf 'OK-236 healthy control\n' > /www/index.html; exec httpd -f -p 8080 -h /www"])
    | .spec.template.spec.containers[0].readinessProbe={httpGet:{path:"/",port:8080},initialDelaySeconds:1,periodSeconds:3}),
   deployment("crashloop";$image;["/bin/sh","-c","echo intentional OK-236 failure; exit 42"]),
   deployment("imagepull";"registry.k8s.io/pause:ok-236-intentionally-missing";["/pause"]),
   service("healthy"),service("healthy-alt"),
-  {apiVersion:"networking.k8s.io/v1",kind:"Ingress",metadata:{name:"lab-ingress",namespace:"kagent-lab",labels:{"openkubes.io/ticket":"OK-236"}},
-   spec:{rules:[{host:"lab.example.test",http:{paths:[{path:"/",pathType:"Prefix",backend:{service:{name:"healthy",port:{number:80}}}}]}}]}}
+  ingress("lab-ingress";"lab.example.test"),ingress("lab-canary-ingress";"canary.example.test")
 ]}

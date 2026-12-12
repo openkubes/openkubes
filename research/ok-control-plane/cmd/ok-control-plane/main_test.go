@@ -26,7 +26,7 @@ func TestServingStillRefuses(t *testing.T) {
 
 func TestPolicyCheckPrintsDigest(t *testing.T) {
 	code, stdout, stderr := runCLI("policy", "check", "--control-plane-namespaces", "kagent-execution,kagent", "../../spec/examples/kagent-lab.policy.yaml")
-	if code != 0 || !regexp.MustCompile(`^PASS: policy kagent-lab \(lab, 5 rules\) digest sha256:[0-9a-f]{64}\n$`).MatchString(stdout) {
+	if code != 0 || !regexp.MustCompile(`^PASS: policy kagent-lab \(lab, 6 rules\) digest sha256:[0-9a-f]{64}\n$`).MatchString(stdout) {
 		t.Fatalf("code %d stdout %q stderr %q", code, stdout, stderr)
 	}
 }

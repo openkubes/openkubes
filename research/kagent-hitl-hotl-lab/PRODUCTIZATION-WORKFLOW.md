@@ -646,3 +646,26 @@ constraint; the old tier allowed 1 s); a single-use mandate becomes `EXHAUSTED`
   The existing admission controller was left as found. The lab workload
   admission policy is absent. Platform adoption and its deployment controls
   remain **NOT PROVEN** under the lab-only scope.
+
+### Lab follow-up: resource diagnostics and canary Ingress
+
+- **PASS, offline gates.** Module formatting, vet, unit and parity tests,
+  `envtest`, build, store and schema checks passed. All 243 module mutations
+  failed as expected. The lab offline regression gate passed.
+- **PASS, lab rollout and diagnosis.** `make hitl-install` passed isolation
+  and RBAC checks after the installer reclaimed one manually managed image
+  annotation on `lab-reader`. The owned Kind lab's `kube-system` UID was
+  checked. The browser's resource inspection matched Kubernetes reads for a
+  Deployment-owned ReplicaSet, a disposable DaemonSet, a Service with
+  EndpointSlices, and the canary Ingress. The live agent MCP catalog exposed
+  all four kinds and returned the DaemonSet evidence.
+- **PASS, Ingress authorization.** An execution without approval returned
+  `PERMISSION_REQUIRED`. The executor supplied the exact proposal-bound
+  approval command, and the ledger and independent observations showed zero
+  grants, zero write intents, and unchanged Ingress state. Browser approval
+  of a fresh proposal consumed one exact grant and recorded one write.
+  `make verify-evidence` confirmed the separate signed witness's `SATISFIED`
+  verdict for the `healthy` to `healthy-alt` change. This checks the
+  Kubernetes route configuration. End-to-end traffic delivery was outside
+  the drill. A fresh one-time approval restored `healthy` with separate
+  verification. The disposable DaemonSet was removed with a UID precondition.

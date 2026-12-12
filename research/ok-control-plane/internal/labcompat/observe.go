@@ -115,7 +115,7 @@ func validateObserved(c Change) error {
 	}
 	switch c.Action {
 	case ingressAction:
-		if c.Name != "lab-ingress" {
+		if !IngressTarget(c.Name) {
 			return fmt.Errorf("SCOPE_DENIED: observation target")
 		}
 	case scaleAction, imageAction, restoreAction:

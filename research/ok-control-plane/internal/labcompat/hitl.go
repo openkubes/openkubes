@@ -28,10 +28,11 @@ type Diagnoser interface {
 // HITL is the lab's HITL executor on the engine: the agent proposes and
 // executes through /mcp, the local operator decides through the admin API.
 type HITL struct {
-	Engine    *engine.Engine
-	Store     store.Store
-	Diagnoser Diagnoser
-	Cluster   string
+	Engine         *engine.Engine
+	Store          store.Store
+	Diagnoser      Diagnoser
+	ResourceReader engine.LiveReader
+	Cluster        string
 	// Agent is the principal of the /mcp client key; Operator that of the
 	// admin key. Holding a key is the authentication (lab, D9: no OIDC).
 	Agent, Operator store.Principal
@@ -59,10 +60,16 @@ func OperatorPrincipal() store.Principal {
 // Handler serves :8080: /mcp (client key), /diagnose (diagnose key), /health.
 func (h *HITL) Handler(clientKey, diagnoseKey string) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", MCP(clientKey, ToolDefinitions, h.Call, permissionHint))
-	mux.Handle("/diagnose", MCP(diagnoseKey, func() []any { return []any{InspectDeploymentTool()} },
+	withResources := func(tools []any) []any {
+		if h.ResourceReader != nil {
+			return append(tools, InspectResourceTool())
+		}
+		return tools
+	}
+	mux.Handle("/mcp", MCP(clientKey, func() []any { return withResources(ToolDefinitions()) }, h.Call, permissionHint))
+	mux.Handle("/diagnose", MCP(diagnoseKey, func() []any { return withResources([]any{InspectDeploymentTool()}) },
 		func(ctx context.Context, name string, args json.RawMessage) (any, error) {
-			if name != "inspect_deployment" {
+			if name != "inspect_deployment" && !(name == "inspect_resource" && h.ResourceReader != nil) {
 				return nil, fmt.Errorf("SCOPE_DENIED: diagnostic client is read-only")
 			}
 			return h.Call(ctx, name, args)
@@ -80,6 +87,18 @@ func (h *HITL) Handler(clientKey, diagnoseKey string) http.Handler {
 // Call runs one /mcp tool.
 func (h *HITL) Call(ctx context.Context, name string, args json.RawMessage) (any, error) {
 	switch name {
+	case "inspect_resource":
+		var in struct {
+			Kind string `json:"kind"`
+			Name string `json:"name"`
+		}
+		if err := remote.DecodeStrict(bytes.NewReader(args), &in); err != nil {
+			return nil, err
+		}
+		if h.ResourceReader == nil {
+			return nil, fmt.Errorf("inspection unavailable")
+		}
+		return InspectResource(ctx, h.ResourceReader, in.Kind, in.Name)
 	case "inspect_deployment":
 		var in struct {
 			Name string `json:"name"`

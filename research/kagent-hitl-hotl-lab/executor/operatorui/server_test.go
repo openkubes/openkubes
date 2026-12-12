@@ -204,6 +204,28 @@ func TestRevokeOneMandateReachesBackendTyped(t *testing.T) {
 		t.Fatalf("single-mandate revocation did not reach the backend: %d %+v", w.Code, u.b.calls)
 	}
 }
+
+func TestResourceInspectionHasATypedScope(t *testing.T) {
+	u := newTestUI(t)
+	u.connect(t)
+	for _, body := range []string{
+		`{"action":"inspect_resource","resource_kind":"Service","resource_name":"healthy","namespace":"default"}`,
+		`{"action":"inspect_resource","resource_kind":"Secret","resource_name":"healthy"}`,
+		`{"action":"inspect_resource","resource_kind":"Service","resource_name":"../healthy"}`,
+		`{"action":"inspect_resource","resource_kind":"Service","resource_name":"healthy","replicas":2}`,
+	} {
+		if w := u.do("POST", "/api/action", body, "http://127.0.0.1:8086", u.csrf, true); w.Code != 400 {
+			t.Fatalf("out-of-scope inspection accepted: %s: %d", body, w.Code)
+		}
+	}
+	body := `{"action":"inspect_resource","resource_kind":"Service","resource_name":"healthy"}`
+	w := u.do("POST", "/api/action", body, "http://127.0.0.1:8086", u.csrf, true)
+	if w.Code != 200 || len(u.b.calls) != 1 || u.b.calls[0].Action != "inspect_resource" ||
+		u.b.calls[0].ResourceKind != "Service" || u.b.calls[0].ResourceName != "healthy" {
+		t.Fatalf("typed inspection did not reach the backend: %d %+v", w.Code, u.b.calls)
+	}
+}
+
 func TestLockRevokesBeforeSessionRemoval(t *testing.T) {
 	u := newTestUI(t)
 	u.connect(t)

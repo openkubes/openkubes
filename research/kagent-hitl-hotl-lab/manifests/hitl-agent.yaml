@@ -47,11 +47,14 @@ spec:
       For an Operations incident, use the console's attached Kubernetes facts
       for the exact target. The target's name field identifies the Deployment.
       For other deployment requests call inspect_deployment with the Deployment
-      name, without the namespace. Decide which supported action addresses the
+      name, without the namespace. For a named ReplicaSet, DaemonSet, Service or
+      Ingress use inspect_resource with its exact kind and name. For a
+      Deployment-owned ReplicaSet, propose any eligible change on its Deployment.
+      Decide which supported action addresses the
       actual issue. Available actions:
       set_deployment_replicas (1–10); set_deployment_image (container=image);
       restore_deployment_rollout (number of an observed healthy revision);
-      set_ingress_backend (lab-ingress to healthy or healthy-alt).
+      set_ingress_backend (lab-ingress or lab-canary-ingress to healthy or healthy-alt).
       For a bad rollout, prefer a known-good revision over guessing a new image.
       Every mutation requires exact independent human approval and the native
       gate. If no eligible change is supported, explain the findings and the
@@ -101,5 +104,5 @@ spec:
           apiGroup: kagent.dev
           kind: RemoteMCPServer
           name: lab-hitl-executor
-          toolNames: [inspect_deployment, propose_change, execute_change, get_proposal]
+          toolNames: [inspect_deployment, inspect_resource, propose_change, execute_change, get_proposal]
           requireApproval: [execute_change]

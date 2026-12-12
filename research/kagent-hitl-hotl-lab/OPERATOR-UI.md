@@ -81,6 +81,23 @@ mandate stays suspended. Any further workload change needs fresh authority.
 
 ## HITL: approve or reject
 
+**Resource inspection** in Operations reads a named ReplicaSet, DaemonSet,
+Service, or Ingress in `kagent-lab`. ReplicaSet evidence identifies its
+Deployment owner when present. DaemonSet evidence reports node scheduling and
+owned Pods. Service evidence counts EndpointSlice entries for the matching
+Service UID. Ingress evidence lists configured routes and backends. These
+observations describe Kubernetes state and do not attest to traffic delivery.
+
+The lab permits backend review on `lab-ingress` and `lab-canary-ingress`
+between the two configured ClusterIP Services. Each route has a separate
+policy rule, and the writer's Role names only those two Ingresses. Inspection
+of ReplicaSets, DaemonSets, and Services is read-only. Use the owning
+Deployment for changes to a Deployment-managed ReplicaSet.
+
+After a policy update, proposals and HOTL mandates issued under the previous
+policy digest can no longer authorize changes. Review and issue new authority
+for operations that should continue.
+
 1. In **HITL approvals**, describe the task under **Request or describe a problem**
    and choose **Ask kagent**. For example, enter “Inspect my-live-demo and propose
    increasing it to three replicas” or “Diagnose the stalled rollout of

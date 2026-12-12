@@ -178,9 +178,8 @@ func execArgs(p map[string]any) map[string]any {
 	return p["execute_arguments"].(map[string]any)
 }
 
-// The agents see exactly the old tools (golden captured from the lab executor
-// at ok236-prod/step-08).
-func TestToolsAreTheOldExecutors(t *testing.T) {
+// Keep the existing HITL tools compatible with agents using their flat schema.
+func TestHITLToolSchema(t *testing.T) {
 	f := newFx(t)
 	golden, err := os.ReadFile("testdata/hitl-tools.json")
 	f.must(err)
@@ -192,7 +191,7 @@ func TestToolsAreTheOldExecutors(t *testing.T) {
 	a, _ := json.Marshal(want)
 	b, _ := json.Marshal(got)
 	if string(a) != string(b) {
-		t.Fatalf("tools differ from the old executor:\n%s\n%s", a, b)
+		t.Fatalf("tools differ from the HITL schema fixture:\n%s\n%s", a, b)
 	}
 }
 

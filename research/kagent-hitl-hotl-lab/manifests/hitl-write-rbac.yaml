@@ -6,7 +6,7 @@ metadata:
 rules:
   - apiGroups: [networking.k8s.io]
     resources: [ingresses]
-    resourceNames: [lab-ingress]
+    resourceNames: [lab-ingress, lab-canary-ingress]
     verbs: [patch]
   - apiGroups: [apps]
     resources: [deployments/scale, deployments]

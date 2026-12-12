@@ -77,7 +77,7 @@ func docRule(v map[string]any, name string) map[string]any {
 
 func TestExamplesLoad(t *testing.T) {
 	lab := loadExample(t, "kagent-lab.policy.yaml")
-	if len(lab.Spec.Rules) != 5 || len(lab.Digest()) != 64 {
+	if len(lab.Spec.Rules) != 6 || len(lab.Digest()) != 64 {
 		t.Fatalf("lab policy: %d rules, digest %q", len(lab.Spec.Rules), lab.Digest())
 	}
 	if r := ruleNamed(t, lab, "lab-image"); !r.Requirements.RefuseWhenAutoscaled {

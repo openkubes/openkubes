@@ -210,7 +210,7 @@ lc "admin without key" hitl.go '		if !remote.Authorized(r, operatorKey) {' '		if
 lc "observe without key" observe.go '		if !remote.Authorized(r, operatorKey) {' '		if false {'
 lc "observe any namespace" observe.go '	if c.Namespace != labNamespace || !resourceName.MatchString(c.Name) {' '	if !resourceName.MatchString(c.Name) {'
 lc "applied shown verified" ledger.go '		if op.Status == store.StatusAppliedUnverified {' '		if false {'
-lc "diagnose writes" hitl.go '			if name != "inspect_deployment" {' '			if false {'
+lc "diagnose writes" hitl.go '			if name != "inspect_deployment" && !(name == "inspect_resource" && h.ResourceReader != nil) {' '			if false {'
 lc "sidecar error swallowed" diagnose.go '	if out.Result.IsError {' '	if false {'
 # Step 9b: HOTL detector tier (labcompat hotl.go, repair.go).
 lc "grant TTL above 1h" hotl.go 'g.TTL > 3600' 'g.TTL > 3601'

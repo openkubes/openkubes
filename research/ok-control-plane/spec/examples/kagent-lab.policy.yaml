@@ -111,3 +111,20 @@ spec:
           type: ClusterIP
           selector:
             app: healthy
+
+    - name: lab-canary-ingress
+      action: set_ingress_backend
+      tier: HITL_REQUIRED
+      target:
+        namespace: kagent-lab
+        names: [lab-canary-ingress]
+      parameters:
+        host: canary.example.test
+        path: /
+        pathType: Prefix
+        servicePort: 80
+        backends: [healthy, healthy-alt]
+        backendService:
+          type: ClusterIP
+          selector:
+            app: healthy

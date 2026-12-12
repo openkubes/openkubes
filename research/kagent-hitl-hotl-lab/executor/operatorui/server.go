@@ -41,6 +41,8 @@ type Command struct {
 	AllowRestore   bool   `json:"allow_restore,omitempty"`
 	Prompt         string `json:"prompt,omitempty"`
 	Deployment     string `json:"deployment,omitempty"`
+	ResourceKind   string `json:"resource_kind,omitempty"`
+	ResourceName   string `json:"resource_name,omitempty"`
 	Replicas       *int   `json:"replicas,omitempty"`
 	Binding        string `json:"binding,omitempty"`
 	Action         string `json:"action"`
@@ -374,6 +376,16 @@ func validate(c Command, keys map[string]bool) error {
 		}
 	}
 	switch c.Action {
+	case "inspect_resource":
+		add("resource_kind", "resource_name")
+		if !deploymentNamePattern.MatchString(c.ResourceName) {
+			return fmt.Errorf("resource name")
+		}
+		switch c.ResourceKind {
+		case "ReplicaSet", "DaemonSet", "Service", "Ingress":
+		default:
+			return fmt.Errorf("unsupported diagnostic resource")
+		}
 	case "collect_reconciliation", "acknowledge_reconciliation":
 		add("tier", "operation_id")
 		if (c.Tier != "hitl" && c.Tier != "hotl") || !idPattern.MatchString(c.OperationID) {
@@ -447,7 +459,12 @@ func validate(c Command, keys map[string]bool) error {
 		if !digestPattern.MatchString(c.Binding) || c.TTL < 60 || c.TTL > 3600 || c.Uses < 1 || c.Uses > 10 || c.Interval != 60 {
 			return fmt.Errorf("mandate limits")
 		}
-	case "start", "stop", "fault", "tick", "baseline_ingress", "proof_repair", "proof_revocation":
+	case "baseline_ingress":
+		add("resource_name")
+		if c.ResourceName != "" && !deploymentNamePattern.MatchString(c.ResourceName) {
+			return fmt.Errorf("Ingress name")
+		}
+	case "start", "stop", "fault", "tick", "proof_repair", "proof_revocation":
 	default:
 		return fmt.Errorf("unsupported action")
 	}

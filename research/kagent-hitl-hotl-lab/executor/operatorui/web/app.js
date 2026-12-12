@@ -17,7 +17,7 @@ function frame(name,session=''){
  for(const tab of ['operations','hitl','hotl','inspector'])$('tab-'+tab).classList.toggle('selected',name==='lab-'+tab);
 }
 async function request(path,method='GET',body){const h={};if(csrf)h['X-Operator-CSRF']=csrf;if(method==='POST')h['Content-Type']='application/json';const r=await fetch(path,{method,headers:h,credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok){if(r.status===401)lock();throw new Error(result.error||'Request not confirmed');}return result;}
-function lock(){events?.close();events=null;resetReconciliation();$('reconciliation-receipt').hidden=true;csrf='';$('workspace').hidden=true;$('locked').hidden=false;$('connection').textContent='Locked';$('connection').className='badge';$('refresh').disabled=true;$('native').removeAttribute('src');}
+function lock(){events?.close();events=null;resetReconciliation();$('reconciliation-receipt').hidden=true;$('inspection-result').replaceChildren();csrf='';$('workspace').hidden=true;$('locked').hidden=false;$('connection').textContent='Locked';$('connection').className='badge';$('refresh').disabled=true;$('native').removeAttribute('src');}
 async function connected(s){csrf=s.csrf;nativeOrigin=s.native_origin;$('locked').hidden=true;$('workspace').hidden=false;$('connection').textContent='Human operator · expires '+new Date(s.expires_at).toLocaleTimeString();$('connection').className='badge good';$('refresh').disabled=false;frame('lab-operations');await refresh();if(csrf)subscribe();}
 async function refresh() {
  if(busy||refreshRequest||!csrf)return;
@@ -296,6 +296,26 @@ $('prepare-scale').onclick=()=>{
  action({action:'baseline_scale',deployment,replicas}).catch(()=>{});
 };
 $('prepare-ingress').onclick=()=>action({action:'baseline_ingress'}).catch(()=>{});
+$('resource-inspection').onsubmit=async event=>{
+ event.preventDefault();
+ const result=$('inspection-result'),kind=$('inspect-kind').value,name=$('inspect-name').value.trim();
+ result.replaceChildren();
+ try{
+  const evidence=await action({action:'inspect_resource',resource_kind:kind,resource_name:name},
+   {snapshot:false,confirmation:'Kubernetes resource inspected.'});
+  if(!csrf)return;
+  const details=node('details');
+  details.open=true;
+  details.append(node('summary',evidence.kind+' '+evidence.namespace+'/'+evidence.name),
+   node('p','Observed '+fmt(evidence.observed_at),'muted'),node('pre',JSON.stringify(evidence.facts,null,2)));
+  result.append(details);
+  if(evidence.kind==='Ingress'&&evidence.facts.backend_change_supported){
+   const review=node('button','Prepare backend change');
+   review.onclick=()=>{frame('lab-hitl');action({action:'baseline_ingress',resource_name:evidence.name}).catch(()=>{});};
+   result.append(review);
+  }
+ }catch(_){}
+};
 function repairFacts(observation, ttl, uses) {
  const ready=observation.pods.filter(p=>p.ready&&!p.deleting&&p.phase==='Running').length;
  const faults=observation.pods.filter(p=>!p.ready&&!p.deleting).map(p=>p.name);
