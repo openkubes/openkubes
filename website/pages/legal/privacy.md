@@ -1,6 +1,6 @@
 # Privacy notice
 
-For the OpenKubes project website at `openkubes.org`.
+For the OpenKubes project website at `openkubes.org` and the OpenKubes Academy at `academy.openkubes.org`.
 
 **Last updated: 23 November 2026**
 
@@ -12,7 +12,7 @@ Phone: +49 221 379 90 680
 
 ### 2. Hosting and technical access data
 
-The public website `openkubes.org` is hosted on **GitHub Pages**. GitHub logs visitors’ IP addresses for security. Infrastructure providers may also process technical connection data such as timestamps, requested resources, browser details and HTTP status codes to deliver and secure the website and maintain its reliability. See [GitHub’s privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+The public websites `openkubes.org` and `academy.openkubes.org` are hosted on **GitHub Pages**. GitHub logs visitors’ IP addresses for security. Infrastructure providers may also process technical connection data such as timestamps, requested resources, browser details and HTTP status codes to deliver and secure the website and maintain its reliability. See [GitHub’s privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 For processing necessary to operate our website, our contemplated legal basis is Article 6(1)(f) GDPR (legitimate interest in secure website delivery). Providers may process data outside the EU subject to applicable transfer requirements. Technical log retention depends on the providers' applicable settings and policies and actual operational necessity.
 
@@ -20,11 +20,19 @@ For processing necessary to operate our website, our contemplated legal basis is
 
 The reviewed website code does not load Google Analytics, Google Ads or LinkedIn advertising pixels.
 
-### 4. Outbound links and contact
+### 4. OpenKubes Academy: progress stored in your browser
+
+The OpenKubes Academy at `academy.openkubes.org` can be used without an account. It sets no cookies, uses no tracking and loads no resources from third parties; fonts are served from the Academy itself.
+
+To remember your learning progress (lessons read, flashcard schedule, quiz and scenario results, daily points) and your language choice, the Academy stores this information in your browser's local storage on your device. It is not transmitted to us or to third parties. **Progress → Reset progress** empties your learning progress (an empty progress entry remains); your language choice is kept. To remove both entries completely, delete this site's data in your browser settings. If you use **Export**, the exported data stays with you.
+
+This storage is strictly necessary to provide the learning functions you request (contemplated basis: Section 25(2) no. 2 TDDDG); no personal data is processed on our side for this purpose.
+
+### 5. Outbound links and contact
 
 Our website links to external services including GitHub, YouTube, Slack and Meetup. Their own privacy notices apply when you deliberately open those links. When you email us, we process your information to handle the enquiry (depending on the context, Article 6(1)(b) or (f) GDPR). Messages are deleted when no longer needed, subject to applicable legal and operational retention requirements.
 
-### 5. Your rights
+### 6. Your rights
 
 Subject to the GDPR, you may request access, rectification, erasure, restriction, data portability and object to processing. Consent, where given, can be withdrawn for the future. You may lodge a complaint with a competent data protection authority. Please send privacy enquiries to the contact address above.
 
