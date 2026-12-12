@@ -29,7 +29,7 @@ REPO = CAPABILITY.parents[3]
 LIVE = REPO / 'architecture/spikes/ADR-Platform-039/live'
 EVIDENCE = CAPABILITY / 'evidence'
 DISPOSABLE_CONTEXTS = ('ok-175-proof-admin@ok-175-proof', 'ok-176-c3-admin@ok-176-c3',
-                       'ok-178-ws-admin@ok-178-ws', 'kind-ok175-preflight')
+                       'ok-178-ws-admin@ok-178-ws', 'kind-ok175-preflight', 'kind-ok234-workspace')
 CROSSPLANE_CHART = ('https://charts.crossplane.io/stable', 'crossplane', '2.3.3')
 POD_USER_NAMESPACE_POLICY = 'workspace-pod-user-namespace-required'
 NAMESPACE_HOST_USERS_POLICY = 'developer-workspace-namespace-host-users-guard'
@@ -733,10 +733,24 @@ def uninstall(_args):
     target()
     listed = kubectl(['get', 'developerworkspaces', '-o', 'json'], check=False)
     expect(listed.returncode != 0 and 'the server doesn' in listed.stderr or listed.returncode == 0 and not json.loads(listed.stdout)['items'], 'DeveloperWorkspaces still exist; delete them first')
-    invalidate_admission_ready()
+    installed_crds = {c['metadata']['name'] for c in get_json(['get', 'crd'])['items']}
+    if 'environmentconfigs.apiextensions.crossplane.io' in installed_crds:
+        invalidate_admission_ready()
     for path in ('composition.yaml', 'xrd.yaml', 'install/providerconfig.yaml', *reversed(ADMISSION_GUARDS), 'rbac/authority-boundary.yaml', 'rbac/provider-kubernetes-clusterrole.yaml', 'install/provider-kubernetes.yaml', 'tests/functions.yaml'):
         done = kubectl(['delete', '--ignore-not-found', '--wait=true', '-f', str(CAPABILITY / path)], timeout=600, check=False)
         expect(done.returncode == 0 or 'no matches for kind' in done.stderr, f'deleting {path} failed: {done.stderr.strip()[:300]}')  # kind already gone with its CRD
+    # Package deletion can leave revisions in garbage collection after the parent is gone.
+    # Crossplane must reconcile their finalizers and the lock before Helm stops it.
+    revisions = sorted(installed_crds & {'providerrevisions.pkg.crossplane.io',
+                                        'functionrevisions.pkg.crossplane.io',
+                                        'configurationrevisions.pkg.crossplane.io'})
+    if revisions:
+        wait_until('Crossplane package revisions to finalize',
+                   lambda: not get_json(['get', ','.join(revisions)])['items'], timeout=180, interval=2)
+    if 'locks.pkg.crossplane.io' in installed_crds:
+        kubectl(['delete', 'locks.pkg.crossplane.io', '--all', '--wait=true', '--timeout=180s'], timeout=190)
+    if revisions or 'locks.pkg.crossplane.io' in installed_crds:
+        print('Crossplane package revisions and lock cleared before Helm uninstall.', flush=True)
     if subprocess.run(['helm', 'status', 'crossplane', '-n', 'crossplane-system'], capture_output=True).returncode == 0:
         subprocess.run(['helm', 'uninstall', 'crossplane', '-n', 'crossplane-system', '--wait'], check=True)
     kubectl(['delete', 'namespace', 'crossplane-system', '--ignore-not-found', '--wait=true'], timeout=600)
@@ -2507,7 +2521,7 @@ def composed_child_matches(name, kind, namespace, child, owner_uid):
     return found[0]
 
 
-def up(_args):
+def up(_args, *, print_fixture_command=True):
     path = hands_on_state_path()
     require_fresh_hands_on_ledger(path)
     storage = storage_inputs(); tgt = target(); composition = installed_matches_local()
@@ -2551,9 +2565,10 @@ def up(_args):
         print('Hands-on setup incomplete; use live-down to clean up before retrying.', file=sys.stderr)
         raise
     print(f'Workspace: {HANDS_ON[0]}\nNamespace: {namespace}\nRuntime Pod: {pod}')
-    command = ['kubectl', '--context', tgt['context'], 'exec', '-n', namespace, f'pod/{pod}', '-c', 'runtime', '--',
-               'sh', '-c', "cd /workspace && opencode run --format json '<task>' && sh verify.sh"]
-    print(shlex.join(command))
+    if print_fixture_command:
+        command = ['kubectl', '--context', tgt['context'], 'exec', '-n', namespace, f'pod/{pod}', '-c', 'runtime', '--',
+                   'sh', '-c', "cd /workspace && opencode run --format json '<task>' && sh verify.sh"]
+        print(shlex.join(command))
 
 
 def create_owned_namespace(path, state, doc):
