@@ -138,7 +138,7 @@ function renderHITL(){
  const incident=ops?.incidents.find(item=>item.id===demo?.incident_id);
  $('hitl-proof').hidden=!proof;
  if(proof)$('hitl-proof').textContent=JSON.stringify(proof,null,2);
- const key=JSON.stringify([proposal,demo?.task_state,Boolean(demo?.pending),demo?.delivery,Boolean(proof),demo?.report,demo?.approval_command,demo?.approval_id,failure?.result,incident?.reason,incident?.analysis]);
+ const key=JSON.stringify([proposal,demo?.task_state,Boolean(demo?.pending),demo?.delivery,Boolean(proof),demo?.report,demo?.approval_command,demo?.approval_id,demo?.kyverno_command,failure?.result,incident?.reason,incident?.analysis]);
  if(key===hitlCardKey)return;
  hitlCardKey=key;
  if(!demo){
@@ -177,6 +177,15 @@ function renderHITL(){
     demo.delivery==='sent'&&running?'Decision sent. Waiting for the executor…':
     'Delivery or execution is unconfirmed. Check the current state.';
    card.append(node('p',status,'decision-status'));
+   if(proposal.status==='REFUSED'&&demo.kyverno_command){
+    const command=node('pre',demo.kyverno_command);
+    const copy=node('button','Copy Kyverno policy command');
+    copy.onclick=async()=>{
+     try{await navigator.clipboard.writeText(demo.kyverno_command);notice('Kyverno policy command copied.');}
+     catch(_){notice('Select and copy the Kyverno policy command manually.',true);}
+    };
+    card.append(node('p','The command raises the Kyverno replica limit for this Deployment to '+proposal.change.replicas+'. Review it before running it with policy-maintainer permissions. Prepare a fresh HITL proposal after the policy update.'),command,copy);
+   }
    if(!proof&&['VERIFIED','REJECTED'].includes(proposal.status)){
     const verify=node('button','Verify independent before / after');
     verify.onclick=()=>action({action:'proof_hitl',proposal_id:proposal.id,digest:proposal.digest}).catch(()=>{});

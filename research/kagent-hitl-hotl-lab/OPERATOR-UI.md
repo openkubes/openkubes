@@ -118,6 +118,17 @@ be approved in this view. If delivery is unconfirmed, refresh the current
 state and use the independent proof when available. The console does not retry
 an uncertain delivery.
 
+If Kyverno refuses an approved replica change, the card displays the admission
+reason. For a lab `NamespacedValidatingPolicy` labeled
+`openkubes.io/replica-cap-remediation=true`, it can also offer **Copy Kyverno
+policy command**. The policy must enforce a single replica cap and match
+only updates to the reviewed Deployment name and UID in `kagent-lab`. The
+command checks the lab cluster UID and the policy UID and resource version.
+It raises the cap to the reviewed replica count and updates its explanation.
+Run it with policy-maintainer permissions after review, then prepare a fresh
+HITL proposal. Other denials display their original reason. GitOps-managed
+policies are handled through their source.
+
 ## HOTL: repair a selected deployment
 
 Open **HOTL repair** and choose a Deployment in `kagent-lab`. The console lists

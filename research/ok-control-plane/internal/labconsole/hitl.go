@@ -53,6 +53,7 @@ type hitlView struct {
 	Report          string              `json:"report"`
 	ApprovalCommand string              `json:"approval_command,omitempty"`
 	ApprovalID      string              `json:"approval_id,omitempty"`
+	KyvernoCommand  string              `json:"kyverno_command,omitempty"`
 }
 
 func sameTarget(a, b labcompat.Change) bool {
@@ -215,6 +216,7 @@ func (b *Backend) hitlView(ctx context.Context, l labcompat.Ledger) *hitlView {
 		return nil
 	}
 	view := &hitlView{hitlRun: run, TaskState: "unavailable", Proposal: l.Proposals[run.Proposal]}
+	view.KyvernoCommand = b.kyvernoCommand(ctx, view, l)
 	// Native task history augments the snapshot. An unavailable task should
 	// leave time to publish the independent state to the console.
 	taskCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
