@@ -24,7 +24,7 @@ The reviewed website code does not load Google Analytics, Google Ads or LinkedIn
 
 The OpenKubes Academy at `academy.openkubes.org` can be used without an account. It sets no cookies, uses no tracking and loads no resources from third parties; fonts are served from the Academy itself.
 
-To remember your learning progress (lessons read, flashcard schedule, quiz and scenario results, daily points) and your language choice, the Academy stores this information in your browser's local storage on your device. It is not transmitted to us or to third parties. You can delete it at any time with **Progress → Reset progress** or through your browser settings. If you use **Export**, the file stays with you.
+To remember your learning progress (lessons read, flashcard schedule, quiz and scenario results, daily points) and your language choice, the Academy stores this information in your browser's local storage on your device. It is not transmitted to us or to third parties. **Progress → Reset progress** empties your learning progress (an empty progress entry remains); your language choice is kept. To remove both entries completely, delete this site's data in your browser settings. If you use **Export**, the exported data stays with you.
 
 This storage is strictly necessary to provide the learning functions you request (contemplated basis: Section 25(2) no. 2 TDDDG); no personal data is processed on our side for this purpose.
 
