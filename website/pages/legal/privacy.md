@@ -1,6 +1,6 @@
 # Privacy notice
 
-For the OpenKubes project website at `openkubes.org` and the OpenKubes Operator Trainer of the OpenKubes Academy at `trainer.openkubes.org`.
+For the OpenKubes project website at `openkubes.org`, the OpenKubes Operator Trainer of the OpenKubes Academy at `trainer.openkubes.org` and the OpenKubes Academy MCP server at `mcp.openkubes.org`.
 
 **Last updated: 23 November 2026**
 
@@ -30,11 +30,19 @@ The trainer was previously available at `academy.openkubes.org`. Progress saved 
 
 This storage is strictly necessary to provide the learning functions you request (contemplated basis: Section 25(2) no. 2 TDDDG); no personal data is processed on our side for this purpose.
 
-### 5. Outbound links and contact
+### 5. OpenKubes Academy MCP server
+
+The MCP server at `mcp.openkubes.org` lets AI assistants (for example ChatGPT or Claude) read the published OpenKubes Academy curriculum through the Model Context Protocol. It is read-only and can be used without an account. It does not store learning progress, questions asked to an assistant, or any other content of requests; the application writes no request logs.
+
+The server runs on **Cloudflare Workers**. To deliver and protect the service, Cloudflare processes technical connection data such as IP addresses, timestamps and request metadata, and shows us aggregated usage metrics. To limit abuse, the number of requests per IP address is counted for a short period (60 seconds) at the Cloudflare location that serves the request; these counters are not accessible to us. Detailed request logs (Workers Logs) are switched off. See [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
+
+Requests usually come from the AI service you use, not from your own device; that service's privacy notice governs what it sends and keeps. Our contemplated legal basis is Article 6(1)(f) GDPR (legitimate interest in providing and securing the service). Cloudflare may process data outside the EU subject to applicable transfer requirements.
+
+### 6. Outbound links and contact
 
 Our website links to external services including GitHub, YouTube, Slack and Meetup. Their own privacy notices apply when you deliberately open those links. When you email us, we process your information to handle the enquiry (depending on the context, Article 6(1)(b) or (f) GDPR). Messages are deleted when no longer needed, subject to applicable legal and operational retention requirements.
 
-### 6. Your rights
+### 7. Your rights
 
 Subject to the GDPR, you may request access, rectification, erasure, restriction, data portability and object to processing. Consent, where given, can be withdrawn for the future. You may lodge a complaint with a competent data protection authority. Please send privacy enquiries to the contact address above.
 
