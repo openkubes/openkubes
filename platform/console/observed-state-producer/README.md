@@ -210,3 +210,23 @@ Accepted timestamps are passed through verbatim, including old timestamps,
 fractional seconds and offsets. Freshness
 verdicts belong to the consumer; the existing producer classifications, profiles
 and API versions remain unchanged.
+
+## Optional workload inventory
+
+In hosting-cluster mode, set `OK_OBSERVER_WORKLOAD_INVENTORY` to an explicit
+namespace-to-Deployment map such as `{"openkubes-console":["sample-ready","sample-failing"]}`.
+The authenticated v0alpha2 endpoint includes `data.workloadInventory` only for
+`X-OpenKubes-Workload-Inventory: v1` requests. Its versioned projection follows the
+Deployment → ReplicaSet → Pod controller chain by name and UID. Events are scoped
+to the projected object UID. Raw messages, specs, annotations and Secrets are
+excluded. Pagination and failed reads make the inventory unavailable.
+
+Each Deployment includes its observed ReplicaSets, including those without Pods.
+Each Pod references its parent ReplicaSet by name and UID. Consumers can verify
+that relationship within the Deployment without selecting or joining raw Kubernetes
+objects. The contract omits product-specific usage metrics and reporting.
+
+Provide named Deployment GET permissions and namespace-scoped LIST permissions
+for ReplicaSets, Pods and core Events. Use namespaces governed by the hosting
+cluster's authorized tenant scope. The inventory scope is configured by the
+operator and cannot be selected by the query client.
