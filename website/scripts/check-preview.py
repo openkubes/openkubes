@@ -34,6 +34,20 @@ def main():
     index = SITE / "index.html"
     html = index.read_text(encoding="utf-8")
     original = LEGACY.read_text(encoding="utf-8")
+    lifecycle = SITE / "infrastructure/lifecycle-engine"
+    lifecycle_html = (lifecycle / "index.html").read_text(encoding="utf-8")
+    if "Architecture preview" not in lifecycle_html or "One Engine. Multiple Interfaces. Any Infrastructure." not in lifecycle_html:
+        raise SystemExit("Missing lifecycle architecture scope or headline")
+    from xml.etree import ElementTree as ET
+    ns = {"s": "http://www.w3.org/2000/svg"}
+    for name in ("01-architecture-overview.svg", "02-lifecycle-flow.svg",
+                 "03-state-identity-isolation.svg", "04-infrastructure-independence.svg"):
+        root = ET.parse(lifecycle / name).getroot()
+        if name not in lifecycle_html or root.find("s:title", ns) is None or root.find("s:desc", ns) is None or root.findall(".//s:image", ns):
+            raise SystemExit(f"Missing accessible native lifecycle diagram: {name}")
+    for source in ("features/index.html", "architecture/index.html"):
+        if "infrastructure/lifecycle-engine/" not in (SITE / source).read_text(encoding="utf-8"):
+            raise SystemExit(f"Missing lifecycle entry point: {source}")
     check_retired_widgets(SITE)
     if (SITE / "docs/ok-cluster/registry-trust").exists():
         raise SystemExit("Internal Registry Trust runbook must not be published")

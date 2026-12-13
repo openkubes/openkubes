@@ -48,6 +48,16 @@ def main():
     if not feature_diagram.is_file() or feature_diagram.is_symlink():
         raise SystemExit("Missing native Features diagram")
     shutil.copy2(feature_diagram, TARGET / "features/platform-capabilities.svg")
+    # Stage the lifecycle engine target architecture and native diagrams.
+    lifecycle_source = pages / "infrastructure" / "lifecycle-engine"
+    lifecycle_target = TARGET / "infrastructure" / "lifecycle-engine"
+    lifecycle_target.mkdir(parents=True, exist_ok=True)
+    for filename in ("index.md", "01-architecture-overview.svg", "02-lifecycle-flow.svg",
+                     "03-state-identity-isolation.svg", "04-infrastructure-independence.svg"):
+        src = lifecycle_source / filename
+        if not src.is_file() or src.is_symlink():
+            raise SystemExit(f"Missing Lifecycle Engine asset: {src}")
+        shutil.copy2(src, lifecycle_target / filename)
     # Architecture Security First article and its native SVG illustration.
     architecture_source = pages / "architecture"
     architecture_target = TARGET / "architecture"
