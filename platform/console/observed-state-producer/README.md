@@ -219,7 +219,11 @@ The authenticated v0alpha2 endpoint includes `data.workloadInventory` only for
 `X-OpenKubes-Workload-Inventory: v1` requests. Its versioned projection follows the
 Deployment → ReplicaSet → Pod controller chain by name and UID. Events are scoped
 to the projected object UID. Raw messages, specs, annotations and Secrets are
-excluded. Pagination and failed reads make the inventory unavailable.
+excluded. Pagination and failed Deployment, ReplicaSet or Pod reads make the
+inventory unavailable. Event queries select an exact resource UID and have a
+separate count and time budget. A failed, incomplete or skipped Event query
+produces `events: null` for that resource. An empty array records a successful
+query with no matching Events.
 
 Each Deployment includes its observed ReplicaSets, including those without Pods.
 Each Pod references its parent ReplicaSet by name and UID. Consumers can verify

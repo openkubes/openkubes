@@ -13,10 +13,10 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, inventory_scope, namespace_inventory, read_namespace
+from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
 QUERY_KIND = "ConsoleObservedState"
@@ -272,7 +272,7 @@ class KubernetesApiClient:
             ),
         }
 
-    def _get_json(self, path: str) -> dict[str, Any]:
+    def _get_json(self, path: str, *, timeout: float | None = None) -> dict[str, Any]:
         token = self.token_file.read_text(encoding="utf-8").strip()
         if not token:
             raise RuntimeError("The mounted ServiceAccount token is empty.")
@@ -281,7 +281,7 @@ class KubernetesApiClient:
             method="GET",
             headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
         )
-        with self.opener(request, context=self.context, timeout=self.timeout_seconds) as response:
+        with self.opener(request, context=self.context, timeout=min(timeout, self.timeout_seconds) if timeout is not None else self.timeout_seconds) as response:
             if response.status != 200:
                 raise RuntimeError("The Kubernetes API rejected the read-only observed-state query.")
             body = response.read(2 * 1024 * 1024 + 1)
@@ -297,6 +297,10 @@ class KubernetesApiClient:
 
     def get_inventory_collection(self, path: str, limit: int) -> dict[str, Any]:
         return self._get_json(f"{path}?limit={limit}")
+
+    def get_inventory_events(self, namespace: str, uid: str, limit: int, timeout: float) -> dict[str, Any]:
+        query = urlencode({"limit": limit, "fieldSelector": f"involvedObject.uid={uid}"})
+        return self._get_json(f"/api/v1/namespaces/{quote(namespace, safe='')}/events?{query}", timeout=timeout)
 
 
 def claim_projection(resource: dict[str, Any], observed_at: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -886,12 +890,13 @@ class ObservedStateProducer:
             }
             try:
                 start = self.now()
+                read_events = event_reader(self.client, parse_observation_timestamp)
                 deployments = [
                     item
                     for namespace, names in scopes.items()
                     for item in namespace_inventory(
                         read_namespace(self.client, namespace, names), namespace,
-                        deployment_readiness, ready_condition, parse_observation_timestamp,
+                        deployment_readiness, ready_condition, read_events,
                     )
                 ]
                 inventory.update(status="observed", observedAt=isoformat(start), deployments=deployments)

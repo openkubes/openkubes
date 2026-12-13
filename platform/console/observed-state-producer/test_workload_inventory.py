@@ -3,10 +3,10 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from app import ObservedStateProducer, ProducerConfig, deployment_readiness, parse_observation_timestamp, ready_condition
+from app import KubernetesApiClient, ObservedStateProducer, ProducerConfig, deployment_readiness, parse_observation_timestamp, ready_condition
 from test_app import NOW, hosting_observation
 from test_ownership import tenant_map
-from workload_inventory import namespace_inventory, read_namespace
+from workload_inventory import event_reader, namespace_inventory, read_namespace, scoped_events
 
 NAMESPACE = "demo-apps"
 
@@ -52,9 +52,10 @@ class InventoryTests(unittest.TestCase):
         replaced = resource("unrelated", "new-uid", owner=controller("ReplicaSet", "app-rs", "obsolete-rs-uid"))
         wrong_name = resource("wrong-name", "wrong-uid", owner=controller("ReplicaSet", "impostor", "rs-uid"))
         foreign = resource("foreign", "foreign-uid", namespace="different", owner=controller("ReplicaSet", "app-rs", "rs-uid"))
-        collection = ([rs], [app_pod, replaced, wrong_name, foreign],
-                      [event("own", "pod-uid"), event("old", "old-uid"), event("foreign", "pod-uid", "different")], [app])
-        result = namespace_inventory(collection, NAMESPACE, deployment_readiness, ready_condition, parse_observation_timestamp)
+        events = [event("own", "pod-uid"), event("old", "old-uid"), event("foreign", "pod-uid", "different")]
+        collection = ([rs], [app_pod, replaced, wrong_name, foreign], [app])
+        result = namespace_inventory(collection, NAMESPACE, deployment_readiness, ready_condition, lambda *target:
+                                     scoped_events(events, *target, parse_observation_timestamp))
         pods = result[0]["pods"]
         self.assertEqual(result[0]["replicaSets"], [
             {"name": "app-rs", "uid": "rs-uid", "resourceVersion": "91", "readiness": "Unknown"},
@@ -83,9 +84,31 @@ class InventoryTests(unittest.TestCase):
         workload = resource("sample.app", "deployment-uid")
         rs = resource("sample.app-rs", "rs", owner=controller("Deployment", "sample.app", "deployment-uid"))
         pod = resource("sample.app-rs-pod", "pod", owner=controller("ReplicaSet", "sample.app-rs", "rs"))
-        projected = namespace_inventory(([rs], [pod], [], [workload]), NAMESPACE, deployment_readiness,
-                                        ready_condition, parse_observation_timestamp)
+        projected = namespace_inventory(([rs], [pod], [workload]), NAMESPACE, deployment_readiness,
+                                        ready_condition, lambda *_: [])
         self.assertEqual(projected[0]["pods"][0]["name"], "sample.app-rs-pod")
+
+    def test_scoped_events_are_bounded_and_report_unavailable_without_hiding_workloads(self):
+        client = Mock()
+        client.get_inventory_events.side_effect = [
+            {"items": [], "metadata": {"continue": "page2"}},
+            {"items": [event("good", "pod-uid"), event("wrong", "different-uid")], "metadata": {}},
+        ]
+        clock = Mock(side_effect=[0, 0.1, 0.2, 1.0])
+        read = event_reader(client, parse_observation_timestamp, clock=clock)
+        self.assertIsNone(read(NAMESPACE, "Deployment", {"name": "app", "uid": "deployment-uid"}))
+        observed = read(NAMESPACE, "Pod", {"name": "app-pod", "uid": "pod-uid"})
+        self.assertEqual([item["uid"] for item in observed], ["good"])
+        self.assertIsNone(read(NAMESPACE, "Pod", {"name": "app-pod", "uid": "pod-uid"}))
+        self.assertEqual([call.args[:3] for call in client.get_inventory_events.call_args_list],
+                         [(NAMESPACE, "deployment-uid", 20), (NAMESPACE, "pod-uid", 20)])
+
+    def test_event_query_selects_an_exact_uid_on_the_namespaced_api(self):
+        client = Mock(spec=KubernetesApiClient)
+        KubernetesApiClient.get_inventory_events(client, NAMESPACE, "pod-uid", 20, 0.5)
+        client._get_json.assert_called_once_with(
+            "/api/v1/namespaces/demo-apps/events?limit=20&fieldSelector=involvedObject.uid%3Dpod-uid", timeout=0.5,
+        )
 
     def test_inventory_is_opt_in_and_collection_failure_preserves_base_observation(self):
         client = Mock()

@@ -2,7 +2,9 @@
 
 import re
 from datetime import timezone
+from time import monotonic
 from urllib.parse import quote
+from urllib.error import HTTPError
 
 SCHEMA = "openkubes.workload-inventory/v1"
 DNS_LABEL = re.compile(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?")
@@ -102,13 +104,45 @@ def scoped_events(events, namespace, kind, target, parse_timestamp):
     return result
 
 
-def namespace_inventory(collection, namespace, deployment_readiness, ready_condition, parse_timestamp):
-    replica_sets, pods, events, deployments = collection
+def bounded_items(value, limit):
+    metadata, items = value.get("metadata"), value.get("items")
+    if (not isinstance(metadata, dict) or metadata.get("continue") or not isinstance(items, list)
+            or len(items) > limit or any(not isinstance(item, dict) for item in items)):
+        raise ValueError("Inventory collection is incomplete or exceeds its bound.")
+    return items
+
+
+def event_reader(client, parse_timestamp, clock=monotonic):
+    # Keep optional Event reads within the observation deadline even for a busy namespace.
+    deadline = clock() + 1
+    queries_left = 16
+
+    def read(namespace, kind, target):
+        nonlocal queries_left
+        remaining = deadline - clock()
+        if queries_left == 0 or remaining <= 0:
+            return None
+        queries_left -= 1
+        try:
+            response = client.get_inventory_events(namespace, target["uid"], 20, remaining)
+            return scoped_events(bounded_items(response, 20), namespace, kind, target, parse_timestamp)
+        except HTTPError as error:
+            error.close()
+            return None
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    return read
+
+
+def namespace_inventory(collection, namespace, deployment_readiness, ready_condition, read_events):
+    replica_sets, pods, deployments = collection
     result = []
     for deployment in deployments:
         target = identity(deployment, namespace)
         if not target:
             raise ValueError("Invalid Deployment identity in inventory scope.")
+        deployment_events = read_events(namespace, "Deployment", target)
         sets = {}
         for resource in replica_sets:
             replica_set = identity(resource, namespace)
@@ -129,7 +163,7 @@ def namespace_inventory(collection, namespace, deployment_readiness, ready_condi
                 "phase": phase if phase in PHASES else "Unknown",
                 "readiness": ready_condition(resource)[0],
                 "containers": container_status(resource),
-                "events": scoped_events(events, namespace, "Pod", pod, parse_timestamp),
+                "events": read_events(namespace, "Pod", pod),
             })
         readiness, desired, available = deployment_readiness(deployment)
         result.append({
@@ -137,7 +171,7 @@ def namespace_inventory(collection, namespace, deployment_readiness, ready_condi
             "desiredReplicas": integer(desired), "availableReplicas": integer(available),
             "replicaSets": sorted(sets.values(), key=lambda item: item["name"]),
             "pods": sorted(owned_pods, key=lambda item: item["name"]),
-            "events": scoped_events(events, namespace, "Deployment", target, parse_timestamp),
+            "events": deployment_events,
         })
     return result
 
@@ -159,16 +193,8 @@ def read_namespace(client, namespace, names):
     encoded = quote(namespace, safe="")
     apps, core = f"/apis/apps/v1/namespaces/{encoded}", f"/api/v1/namespaces/{encoded}"
 
-    def bounded_list(path, limit):
-        value = client.get_inventory_collection(path, limit)
-        metadata, items = value.get("metadata"), value.get("items")
-        if (not isinstance(metadata, dict) or metadata.get("continue") or not isinstance(items, list)
-                or len(items) > limit or any(not isinstance(item, dict) for item in items)):
-            raise ValueError("Inventory collection is incomplete or exceeds its bound.")
-        return items
-
     deployments = [client.read_workload_deployment(namespace, name) for name in names]
     if [object_data(dep.get("metadata")).get("name") for dep in deployments] != list(names):
         raise ValueError("Inventory Deployment identity differs from its configured scope.")
-    return (bounded_list(f"{apps}/replicasets", 24), bounded_list(f"{core}/pods", 40),
-            bounded_list(f"{core}/events", 80), deployments)
+    return (bounded_items(client.get_inventory_collection(f"{apps}/replicasets", 24), 24),
+            bounded_items(client.get_inventory_collection(f"{core}/pods", 40), 40), deployments)
