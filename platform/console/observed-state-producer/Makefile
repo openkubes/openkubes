@@ -6,7 +6,7 @@ test:
 	python3 -m unittest discover -s . -p 'test_*.py'
 
 compile:
-	python3 -m py_compile app.py test_app.py test_mtls.py
+	python3 -m py_compile app.py workload_inventory.py test_app.py test_mtls.py test_workload_inventory.py
 
 manifest-check:
 	ruby manifest_test.rb

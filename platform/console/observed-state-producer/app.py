@@ -13,8 +13,10 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+
+from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
 QUERY_KIND = "ConsoleObservedState"
@@ -125,6 +127,7 @@ class ProducerConfig:
     ownership_file: str = ""
     cluster_observations_file: str = ""
     workload_deployments: tuple[str, ...] = ()
+    inventory_namespaces: dict[str, tuple[str, ...]] | None = None
 
     @classmethod
     def from_environment(cls, environment: dict[str, str] | os._Environ[str] = os.environ) -> "ProducerConfig":
@@ -150,6 +153,9 @@ class ProducerConfig:
                 raise ValueError(f"{name} must be a DNS label.")
         if hosting_name == management_name:
             raise ValueError("The hosting cluster must be distinct from the management plane.")
+        raw_inventory = environment.get("OK_OBSERVER_WORKLOAD_INVENTORY")
+        if raw_inventory is not None and (source_mode != "hosting-cluster" or len(raw_inventory) > 2048):
+            raise ValueError("Workload inventory requires a bounded hosting-cluster scope.")
         return cls(
             source_mode=source_mode,
             workload_deployments=workload_deployments,
@@ -167,6 +173,7 @@ class ProducerConfig:
             hosting_namespace=hosting_namespace,
             hosting_deployment=hosting_deployment,
             hosting_region=bounded_string(environment.get("OK_OBSERVER_HOSTING_REGION"), "unknown"),
+            inventory_namespaces=inventory_scope(json.loads(raw_inventory)) if raw_inventory is not None else None,
         )
 
 
@@ -265,7 +272,7 @@ class KubernetesApiClient:
             ),
         }
 
-    def _get_json(self, path: str) -> dict[str, Any]:
+    def _get_json(self, path: str, *, timeout: float | None = None) -> dict[str, Any]:
         token = self.token_file.read_text(encoding="utf-8").strip()
         if not token:
             raise RuntimeError("The mounted ServiceAccount token is empty.")
@@ -274,7 +281,7 @@ class KubernetesApiClient:
             method="GET",
             headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
         )
-        with self.opener(request, context=self.context, timeout=self.timeout_seconds) as response:
+        with self.opener(request, context=self.context, timeout=min(timeout, self.timeout_seconds) if timeout is not None else self.timeout_seconds) as response:
             if response.status != 200:
                 raise RuntimeError("The Kubernetes API rejected the read-only observed-state query.")
             body = response.read(2 * 1024 * 1024 + 1)
@@ -287,6 +294,13 @@ class KubernetesApiClient:
 
     def read_workload_deployment(self, namespace: str, name: str) -> dict[str, Any]:
         return self._get_json(f"/apis/apps/v1/namespaces/{quote(namespace, safe='')}/deployments/{quote(name, safe='')}")
+
+    def get_inventory_collection(self, path: str, limit: int) -> dict[str, Any]:
+        return self._get_json(f"{path}?limit={limit}")
+
+    def get_inventory_events(self, namespace: str, uid: str, limit: int, timeout: float) -> dict[str, Any]:
+        query = urlencode({"limit": limit, "fieldSelector": f"involvedObject.uid={uid}"})
+        return self._get_json(f"/api/v1/namespaces/{quote(namespace, safe='')}/events?{query}", timeout=timeout)
 
 
 def claim_projection(resource: dict[str, Any], observed_at: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -866,8 +880,31 @@ class ObservedStateProducer:
         self.now = now
         self.tenants = load_ownership_file(config.ownership_file)
 
-    def snapshot_v2(self) -> dict[str, Any]:
-        return ownership_projection(self.snapshot(), self.config, self.tenants)
+    def snapshot_v2(self, *, include_inventory: bool = False) -> dict[str, Any]:
+        snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
+        scopes = self.config.inventory_namespaces
+        if include_inventory and scopes:
+            inventory = {
+                "schema": WORKLOAD_INVENTORY_SCHEMA, "clusterId": f"cluster-{self.config.hosting_name}",
+                "status": "unavailable",
+            }
+            try:
+                start = self.now()
+                read_events = event_reader(self.client, parse_observation_timestamp)
+                deployments = [
+                    item
+                    for namespace, names in scopes.items()
+                    for item in namespace_inventory(
+                        read_namespace(self.client, namespace, names), namespace,
+                        deployment_readiness, ready_condition, read_events,
+                    )
+                ]
+                inventory.update(status="observed", observedAt=isoformat(start), deployments=deployments)
+            except Exception:
+                # Preserve the independently collected cluster projection without claiming an empty inventory.
+                print("observed-state-producer workload inventory unavailable")
+            snapshot["data"]["workloadInventory"] = inventory
+        return snapshot
 
     def snapshot(self) -> dict[str, Any]:
         read_started_at = isoformat(self.now())
@@ -926,7 +963,10 @@ def handler_for(
                 self.send_json(403, {"error": "workload_identity_required"})
                 return
             try:
-                payload = producer.snapshot_v2() if self.path == QUERY_V2_PATH else producer.snapshot()
+                if self.path == QUERY_V2_PATH and self.headers.get("X-OpenKubes-Workload-Inventory") == "v1":
+                    payload = producer.snapshot_v2(include_inventory=True)
+                else:
+                    payload = producer.snapshot_v2() if self.path == QUERY_V2_PATH else producer.snapshot()
                 self.send_json(200, payload)
             except OwnershipError as error:
                 print(f"observed-state-producer ownership unavailable key={error.object_key}")
