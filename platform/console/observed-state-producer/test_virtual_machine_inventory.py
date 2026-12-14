@@ -1,0 +1,124 @@
+import json
+import tempfile
+import unittest
+from unittest.mock import Mock
+from urllib.error import HTTPError
+
+from app import ObservedStateProducer, ProducerConfig
+from test_ownership import tenant_map
+from test_workload_inventory import NOW, hosting_observation
+from virtual_machine_inventory import configured_namespaces, observe_virtual_machines
+
+NS = "vm-lab"
+
+
+def for_resource(name, uid, owner=None, **fields):
+    metadata = {"name": name, "namespace": NS, "uid": uid, "resourceVersion": "1", "generation": 2}
+    if owner:
+        kind, api_version, owner_name, owner_uid = owner
+        metadata["ownerReferences"] = [
+            {"controller": True, "kind": kind, "apiVersion": api_version, "name": owner_name, "uid": owner_uid}
+        ]
+    return {"metadata": metadata, **fields}
+
+
+class VirtualMachineInventoryTests(unittest.TestCase):
+    def setUp(self):
+        domain = {"cpu": {"cores": 2}, "memory": {"guest": "2Gi"}}
+        volumes = [{"name": "rootdisk", "dataVolume": {"name": "ubuntu-demo-root"}}]
+        native_spec = {"template": {"spec": {"domain": domain, "volumes": volumes}}}
+        vm_owner = ("OpenKubesVM", "vm.openkubes.io/v1alpha1", "ubuntu-demo", "intent-uid")
+        self.vms = [
+            for_resource("ubuntu-demo", "vm-uid", vm_owner, spec=native_spec, status={"printableStatus": "Running"}),
+            for_resource("native-vm", "native-uid", status={"printableStatus": "Stopped"}),
+        ]
+        self.parents = [for_resource(
+            "ubuntu-demo", "intent-uid",
+            spec={"image": "Ubuntu2404AMD64", "ssh": {"publicKeys": ["private-test-marker"]}},
+            status={"virtualMachineUID": "vm-uid", "conditions": [
+                {"type": "Ready", "status": "True", "observedGeneration": 1, "message": "private-test-marker"},
+            ]},
+        )]
+        vmi_owner = ("VirtualMachine", "kubevirt.io/v1", "ubuntu-demo", "vm-uid")
+        self.instances = [
+            for_resource("ubuntu-demo", "vmi-uid", vmi_owner, status={"interfaces": [
+                {"ipAddress": "192.0.2.10", "ipAddresses": ["192.0.2.10", "not-an-address"]},
+            ]}),
+        ]
+        self.claims = [for_resource(
+            "ubuntu-demo-root", "pvc-uid", spec={"storageClassName": "fast-csi", "resources": {"requests": {"storage": "20Gi"}}},
+        )]
+        self.items = {
+            "virtualmachines": self.vms,
+            "virtualmachineinstances": self.instances,
+            "openkubesvms": self.parents,
+            "persistentvolumeclaims": self.claims,
+        }
+        self.client = Mock()
+        self.client.read_hosting_cluster.return_value = hosting_observation()
+        self.client.get_inventory_collection.side_effect = self.read
+
+    def read(self, path, limit, *, timeout):
+        self.assertIn(f"/namespaces/{NS}/", path)
+        self.assertEqual(limit, 100)
+        self.assertTrue(0 < timeout <= 2)
+        return {"metadata": {}, "items": self.items[path.split("/")[-1]]}
+
+    def test_uid_join_classifies_managed_and_native_vms_and_removes_raw_objects(self):
+        rows = {row["name"]: row for row in observe_virtual_machines(self.client, (NS,))}
+        self.assertEqual(rows["native-vm"]["management"], "KubeVirt")
+        managed = rows["ubuntu-demo"]
+        self.assertEqual(managed["management"], "OpenKubes")
+        self.assertEqual(managed["ipAddresses"], ["192.0.2.10"])
+        self.assertEqual(managed["operatingSystem"], "Ubuntu 24.04 LTS")
+        self.assertEqual(managed["storage"], [{"claim": "ubuntu-demo-root", "size": "20Gi", "storageClass": "fast-csi"}])
+        self.assertEqual(managed["vcpu"], 2)
+        self.assertEqual(managed["memory"], "2Gi")
+        self.assertEqual(managed["conditions"], [{"type": "Ready", "status": "Unknown"}])
+        self.assertNotIn("private-test-marker", json.dumps(rows))
+
+        self.parents[0]["status"]["virtualMachineUID"] = "previous-native-uid"
+        self.instances[0]["metadata"]["ownerReferences"][0]["uid"] = "previous-native-uid"
+        rows = {row["name"]: row for row in observe_virtual_machines(self.client, (NS,))}
+        self.assertEqual(rows["ubuntu-demo"]["management"], "Unverified")
+        self.assertEqual(rows["ubuntu-demo"]["ipAddresses"], [])
+
+    def test_absent_openkubes_api_can_still_observe_native_vms(self):
+        self.vms.pop(0)
+        def read_without_openkubes(path, limit, *, timeout):
+            if path.endswith("/openkubesvms"):
+                raise HTTPError(path, 404, "api group unavailable", {}, None)
+            return self.read(path, limit, timeout=timeout)
+        self.client.get_inventory_collection.side_effect = read_without_openkubes
+        rows = observe_virtual_machines(self.client, (NS,))
+        self.assertEqual(rows[0]["management"], "KubeVirt")
+
+    def test_negotiates_an_inventory_owned_by_the_hosting_cluster(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = ProducerConfig(source_mode="hosting-cluster", vm_inventory_namespaces=(NS,),
+                                    ownership_file=tenant_map(directory, {
+                                        "management/ok-mgmt": "platform", "hosting/ok-shared": "team-a",
+                                    }))
+            producer = ObservedStateProducer(self.client, config, now=lambda: NOW)
+            legacy = producer.snapshot_v2()["data"]
+            self.assertNotIn("virtualMachineInventory", legacy)
+            self.client.get_inventory_collection.assert_not_called()
+            observed = producer.snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]
+            self.assertEqual(observed["clusterId"], "cluster-ok-shared")
+            self.assertEqual(len(observed["virtualMachines"]), 2)
+            self.client.get_inventory_collection.return_value = None
+            self.client.get_inventory_collection.side_effect = TimeoutError()
+            unavailable = producer.snapshot_v2(include_vm_inventory=True)["data"]
+            self.assertEqual(unavailable.pop("virtualMachineInventory"), {
+                "schema": "openkubes.virtual-machine-inventory/v1", "clusterId": "cluster-ok-shared", "status": "unavailable",
+            })
+            self.assertEqual(unavailable, legacy)
+
+    def test_scope_accepts_only_explicit_same_cluster_namespaces(self):
+        self.assertEqual(configured_namespaces(None, "hosting-cluster"), ())
+        self.assertEqual(configured_namespaces('["vm-lab"]', "hosting-cluster"), ("vm-lab",))
+        for configuration in ('[]', '["vm-lab", "vm-lab"]', '["/all"]', '"vm-lab"'):
+            with self.subTest(configuration=configuration), self.assertRaises(ValueError):
+                configured_namespaces(configuration, "hosting-cluster")
+        with self.assertRaises(ValueError):
+            configured_namespaces('["vm-lab"]', "kubevirt-claims")

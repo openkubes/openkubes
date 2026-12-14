@@ -17,6 +17,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace
+from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, configured_namespaces, observe_virtual_machines
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
 QUERY_KIND = "ConsoleObservedState"
@@ -128,6 +129,7 @@ class ProducerConfig:
     cluster_observations_file: str = ""
     workload_deployments: tuple[str, ...] = ()
     inventory_namespaces: dict[str, tuple[str, ...]] | None = None
+    vm_inventory_namespaces: tuple[str, ...] = ()
 
     @classmethod
     def from_environment(cls, environment: dict[str, str] | os._Environ[str] = os.environ) -> "ProducerConfig":
@@ -174,6 +176,7 @@ class ProducerConfig:
             hosting_deployment=hosting_deployment,
             hosting_region=bounded_string(environment.get("OK_OBSERVER_HOSTING_REGION"), "unknown"),
             inventory_namespaces=inventory_scope(json.loads(raw_inventory)) if raw_inventory is not None else None,
+            vm_inventory_namespaces=configured_namespaces(environment.get("OK_OBSERVER_VM_INVENTORY_NAMESPACES"), source_mode),
         )
 
 
@@ -295,8 +298,8 @@ class KubernetesApiClient:
     def read_workload_deployment(self, namespace: str, name: str) -> dict[str, Any]:
         return self._get_json(f"/apis/apps/v1/namespaces/{quote(namespace, safe='')}/deployments/{quote(name, safe='')}")
 
-    def get_inventory_collection(self, path: str, limit: int) -> dict[str, Any]:
-        return self._get_json(f"{path}?limit={limit}")
+    def get_inventory_collection(self, path: str, limit: int, *, timeout: float | None = None) -> dict[str, Any]:
+        return self._get_json(f"{path}?limit={limit}", timeout=timeout)
 
     def get_inventory_events(self, namespace: str, uid: str, limit: int, timeout: float) -> dict[str, Any]:
         query = urlencode({"limit": limit, "fieldSelector": f"involvedObject.uid={uid}"})
@@ -880,7 +883,7 @@ class ObservedStateProducer:
         self.now = now
         self.tenants = load_ownership_file(config.ownership_file)
 
-    def snapshot_v2(self, *, include_inventory: bool = False) -> dict[str, Any]:
+    def snapshot_v2(self, *, include_inventory: bool = False, include_vm_inventory: bool = False) -> dict[str, Any]:
         snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
         scopes = self.config.inventory_namespaces
         if include_inventory and scopes:
@@ -904,6 +907,17 @@ class ObservedStateProducer:
                 # Preserve the independently collected cluster projection without claiming an empty inventory.
                 print("observed-state-producer workload inventory unavailable")
             snapshot["data"]["workloadInventory"] = inventory
+        if include_vm_inventory and self.config.vm_inventory_namespaces:
+            cluster_id = f"cluster-{self.config.hosting_name}"
+            if any(cluster["id"] == cluster_id for cluster in snapshot["data"]["clusters"]):
+                vms = {"schema": VM_INVENTORY_SCHEMA, "clusterId": cluster_id, "status": "unavailable"}
+                try:
+                    start = self.now()
+                    rows = observe_virtual_machines(self.client, self.config.vm_inventory_namespaces)
+                    vms.update(status="observed", observedAt=isoformat(start), virtualMachines=rows)
+                except Exception:
+                    print("observed-state-producer virtual machine inventory unavailable")
+                snapshot["data"]["virtualMachineInventory"] = vms
         return snapshot
 
     def snapshot(self) -> dict[str, Any]:
@@ -963,10 +977,12 @@ def handler_for(
                 self.send_json(403, {"error": "workload_identity_required"})
                 return
             try:
-                if self.path == QUERY_V2_PATH and self.headers.get("X-OpenKubes-Workload-Inventory") == "v1":
-                    payload = producer.snapshot_v2(include_inventory=True)
-                else:
-                    payload = producer.snapshot_v2() if self.path == QUERY_V2_PATH else producer.snapshot()
+                options = {}
+                if self.headers.get("X-OpenKubes-Workload-Inventory") == "v1":
+                    options["include_inventory"] = True
+                if self.headers.get(VM_INVENTORY_HEADER) == "v1":
+                    options["include_vm_inventory"] = True
+                payload = producer.snapshot_v2(**options) if self.path == QUERY_V2_PATH else producer.snapshot()
                 self.send_json(200, payload)
             except OwnershipError as error:
                 print(f"observed-state-producer ownership unavailable key={error.object_key}")
