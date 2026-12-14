@@ -234,3 +234,11 @@ Provide named Deployment GET permissions and namespace-scoped LIST permissions
 for ReplicaSets, Pods and core Events. Use namespaces governed by the hosting
 cluster's authorized tenant scope. The inventory scope is configured by the
 operator and cannot be selected by the query client.
+
+## Virtual Machine Inventory
+
+An authenticated automation client can request `X-OpenKubes-Virtual-Machine-Inventory: v1` on the v0alpha2 query. Enable it on a producer deployed on the KubeVirt infrastructure cluster in `hosting-cluster` mode. Set `OK_OBSERVER_VM_INVENTORY_NAMESPACES` to a JSON list of up to four explicit namespaces, for example `["vm-lab"]`. The inventory inherits the existing `hosting/<name>` tenant ownership. Enable only namespaces this tenant is authorized to see.
+
+Grant the producer's ServiceAccount `list` on `virtualmachines` and `virtualmachineinstances` (`kubevirt.io`), `openkubesvms` (`vm.openkubes.io`), and `persistentvolumeclaims` (core API) in those namespaces using Roles and RoleBindings. The OpenKubesVM API may be absent on infrastructure hosting only native VMs. The projected inventory excludes raw objects and credential material. An ownership claim is verified using the controller reference and the OpenKubesVM's observed native UID. Native OS reporting depends on the guest-agent observation.
+
+A complete read reports `observed` with an observation time and up to 100 VMs. Permission errors, incomplete lists and deadline failures report `unavailable`. Existing queries retain their original payload.
