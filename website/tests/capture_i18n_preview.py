@@ -31,10 +31,13 @@ def check_search(page, base, lang, route, mobile):
     search = page.locator("input.md-search__input")
     if mobile:
         page.locator("header label.md-header__button[for=__search]").click()
-    search.fill("Autonomy Is Earned" if lang == "en" else "Autonomie wird nicht versprochen")
-    result = page.locator(".md-search-result__link").filter(
-        has_text="Autonomy Is Earned" if lang == "en" else "Autonomie wird nicht versprochen"
-    ).first
+    search.click()
+    ready = "Type to start searching" if lang == "en" else "Suchbegriff eingeben"
+    expect(page.locator(".md-search-result__meta")).to_have_text(ready)
+    query = "Autonomy Is Earned" if lang == "en" else "Autonomie wird nicht versprochen"
+    search.press_sequentially(query, delay=20)
+    slug = route.rstrip("/").rsplit("/", 1)[-1]
+    result = page.locator(f'.md-search-result__link[href$="{slug}/"]')
     expect(result).to_be_visible()
     links = page.locator(".md-search-result__link").evaluate_all(
         "links => links.map(link => new URL(link.href).pathname)"
