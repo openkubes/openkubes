@@ -119,7 +119,7 @@ def check(site, baseline):
                 "en": ORIGIN + en, "de": ORIGIN + de
             }, route
             assert html.find("meta", name="description")[0]["content"], route
-            assert len(html.find("div", **{"class": "ok-language-switcher"})) == 1, route
+            assert len(html.find("details", **{"class": "ok-language-switcher"})) == 1, route
             assert html.find("span", lang=lang, **{"aria-current": "true"}), route
             target, other = (de, "de") if lang == "en" else (en, "en")
             switch_target = "/?lang=en" if target == "/" else target
