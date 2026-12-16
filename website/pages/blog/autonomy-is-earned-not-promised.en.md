@@ -1,13 +1,13 @@
 ---
 title: "Autonomy Is Earned, Not Promised."
 author: "Arash Kaffamanesh"
-date: 2026-12-16   # set the publication date before go-live
+date: 2026-12-16
 lang: en
 slug: autonomy-is-earned-not-promised
 translationKey: autonomy-earned-not-promised
 description: "Why autonomy in infrastructure operations has to be earned – and the foundations OpenKubes and Kubernautic have already built for it."
 image: ./kubernautic-autonomy-model-en.svg
-draft: true
+draft: false
 ---
 
 The next big vision in our industry is infrastructure that runs itself with the help of AI. I share that vision. But I am convinced that autonomy cannot be a promise. It has to be earned, through traceable decisions, controlled execution and verifiable results.
@@ -97,9 +97,9 @@ The foundation for this is in place: OK AI can already check statements against 
 
 OpenKubes is the open foundation: architecture contracts, lifecycle components and the mechanisms described above. Kubernautic turns them into an integrated enterprise experience for platform engineering, SRE and intelligent infrastructure operations, regardless of which Kubernetes you run.
 
-Our target architecture provides for dedicated customer installations, with separate trust and authorization domains, separate evidence storage and explicitly governed data flows. We are starting with Kubernautic Managed Dedicated; Customer-hosted will follow for customers with particular requirements for control and digital sovereignty.
+Our target architecture provides for dedicated customer installations, with separate trust and authorization domains, separate evidence storage and explicitly governed data flows. Kubernautic Managed Dedicated is the planned first deployment model. Customer-hosted will follow for customers with particular requirements for control and digital sovereignty.
 
-Through Early Access, we are making the first capabilities available. The starting point is controlled, read-only observation of real Kubernetes infrastructure. Further capabilities will be added as soon as they are qualified.
+In the Early Access Sandbox, we demonstrate controlled, read-only observation of synthetic workloads running on real Kubernetes clusters. Further capabilities will be added as soon as they are qualified.
 
 ## Autonomy with Proof
 

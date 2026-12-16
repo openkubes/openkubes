@@ -1,13 +1,13 @@
 ---
 title: "Autonomie wird nicht versprochen, sondern verdient."
 author: "Arash Kaffamanesh"
-date: 2026-12-16   # Veröffentlichungsdatum vor Go-Live setzen
+date: 2026-12-16
 lang: de
 slug: autonomie-wird-nicht-versprochen-sondern-verdient
 translationKey: autonomy-earned-not-promised
 description: "Warum Autonomie im Infrastrukturbetrieb verdient werden muss – und welche Grundlagen OpenKubes und Kubernautic dafür bereits geschaffen haben."
 image: ./kubernautic-autonomy-model-de.svg
-draft: true
+draft: false
 ---
 
 Die nächste große Vision unserer Branche ist Infrastruktur, die sich mit Hilfe von KI selbst betreibt. Ich teile diese Vision. Aber ich bin überzeugt: Autonomie darf kein Versprechen sein. Sie muss verdient werden, durch nachvollziehbare Entscheidungen, kontrollierte Ausführung und überprüfbare Ergebnisse.
@@ -97,9 +97,9 @@ Die Grundlage dafür ist da: OK AI kann heute schon Aussagen gegen Evidence prü
 
 OpenKubes ist das offene Fundament: Architekturverträge, Lifecycle-Komponenten und die Mechanismen, die wir oben beschrieben haben. Kubernautic macht daraus eine integrierte Enterprise-Erfahrung für Plattform-Engineering, SRE und intelligenten Infrastrukturbetrieb, unabhängig davon, welches Kubernetes Sie betreiben.
 
-Unsere Zielarchitektur sieht dedizierte Kundeninstallationen vor, mit getrennten Vertrauens- und Berechtigungsdomänen, getrennter Evidence-Speicherung und explizit geregelten Datenflüssen. Wir starten mit Kubernautic Managed Dedicated; perspektivisch folgt Customer-hosted für Kunden mit besonderen Anforderungen an Kontrolle und digitale Souveränität.
+Unsere Zielarchitektur sieht dedizierte Kundeninstallationen vor, mit getrennten Vertrauens- und Berechtigungsdomänen, getrennter Evidence-Speicherung und explizit geregelten Datenflüssen. Kubernautic Managed Dedicated ist als erstes Bereitstellungsmodell vorgesehen. Perspektivisch folgt Customer-hosted für Kunden mit besonderen Anforderungen an Kontrolle und digitale Souveränität.
 
-Über den Early Access machen wir erste Fähigkeiten zugänglich. Ausgangspunkt ist die kontrollierte, lesende Beobachtung realer Kubernetes-Infrastruktur. Weitere Fähigkeiten kommen hinzu, sobald sie qualifiziert sind.
+In der Early-Access-Sandbox zeigen wir die kontrollierte, lesende Beobachtung synthetischer Workloads auf realen Kubernetes-Clustern. Weitere Fähigkeiten kommen hinzu, sobald sie qualifiziert sind.
 
 ## Autonomie mit Beweis
 
