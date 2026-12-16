@@ -30,6 +30,29 @@ def check_layout(page):
     }"""), page.url
 
 
+def check_german_typewriter_line(page):
+    line = page.locator(".ok-philosophy__line")
+    cursor = line.locator("[data-ok-cursor]")
+    expect(cursor).to_be_visible()
+    assert line.evaluate("""line => {
+        const message = line.querySelector('[data-ok-typed]');
+        const cursor = line.querySelector('[data-ok-cursor]');
+        const original = message.textContent;
+        try {
+            message.textContent = 'Unter menschlicher Kontrolle.';
+            const range = document.createRange();
+            range.selectNodeContents(message);
+            const rects = range.getClientRects();
+            const caret = cursor.getBoundingClientRect();
+            return rects.length === 1
+                && Math.abs(rects[0].right - caret.left) <= 1
+                && caret.right <= line.getBoundingClientRect().right + 1;
+        } finally {
+            message.textContent = original;
+        }
+    }"""), f"German typewriter layout at {page.viewport_size['width']}px"
+
+
 def check_search(page, base, lang, route, mobile):
     assert page.goto(base + ("/blog/" if lang == "en" else "/de/blog/")).ok
     search = page.locator("input.md-search__input")
@@ -152,13 +175,15 @@ def capture(browser, base, output):
         print(f"{device}: eight views, contextual switching, German Features links, diagrams, search and navigation PASS")
         page.close()
 
-    for width in (320, 768, 1080, 1245):
-        page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+    for width in (320, 390, 481, 768, 1080, 1245):
+        page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="no-preference")
         for route in ("/", "/de/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
             assert page.goto(base + route).ok
             check_layout(page)
+            if route == "/de/":
+                check_german_typewriter_line(page)
         page.close()
-    print("Navigation and switcher fit at 320, 768, 1080 and 1245 CSS pixels")
+    print("Navigation, switcher and German typewriter fit at 320, 390, 481, 768, 1080 and 1245 CSS pixels")
 
 
 def main():
