@@ -1,4 +1,4 @@
-"""Exercise the shared homepage, navigation, diagrams and search in Chromium."""
+"""Exercise the shared homepage, language switcher, diagrams and search in Chromium."""
 
 import argparse
 from functools import partial
@@ -23,8 +23,10 @@ def check_layout(page):
         const nav = document.querySelector('.ok-global-nav');
         const viewport = document.documentElement.clientWidth;
         const bounds = nav.getBoundingClientRect();
+        const switcher = nav.querySelector('.ok-language-switcher').getBoundingClientRect();
         return document.documentElement.scrollWidth <= viewport + 1
-            && bounds.left >= 0 && bounds.right <= viewport + 1;
+            && bounds.left >= 0 && bounds.right <= viewport + 1
+            && switcher.left >= 0 && switcher.right <= viewport + 1;
     }"""), page.url
 
 
@@ -59,11 +61,12 @@ def capture(browser, base, output):
         page.on("response", lambda response: failed.append(response.url)
                 if response.url.startswith(base) and response.status >= 400 else None)
         for label, (en, de) in zip(VIEWS, PAIRS.items(), strict=True):
-            for lang, route in (("en", en), ("de", de)):
+            for lang, route, target in (("en", en, de), ("de", de, en)):
                 assert page.goto(base + route).ok
                 check_layout(page)
                 expect(page.locator("html")).to_have_attribute("lang", lang)
-                expect(page.locator(".ok-language-switcher")).to_have_count(0)
+                switcher = page.locator(".ok-language-switcher")
+                expect(switcher.locator(f'[lang="{lang}"]')).to_have_attribute("aria-current", "true")
                 if label == "home":
                     expect(page.locator(".meta-hero__framework")).to_have_text(
                         "Your Kubernetes Meta-Framework." if lang == "en" else "Ihr Kubernetes-Meta-Framework."
@@ -93,7 +96,21 @@ def capture(browser, base, output):
                     assert page.locator(".md-content img").first.evaluate(
                         "async image => { await image.decode(); return image.naturalWidth > 0 }"
                     )
+                    expect(page.locator(".md-content a").filter(has_text="(EN)")).to_have_count(0)
+                    expect(page.locator('.md-content a[href^="/de/"][hreflang="en"]')).to_have_count(0)
                 page.screenshot(path=output / f"{label}-{lang}-{device}.png")
+                switcher.locator("a").click()
+                expect(page).to_have_url(base + target)
+                expect(page.locator("html")).to_have_attribute("lang", "de" if lang == "en" else "en")
+
+        for label, destination in (("Architektur entdecken", "/de/architecture/"),
+                                   ("Erste Schritte", "/de/tutorials/")):
+            assert page.goto(base + "/de/features/").ok
+            action = page.locator(".ok-features-actions").get_by_role("link", name=label, exact=True)
+            expect(action).to_have_attribute("href", destination)
+            action.click()
+            expect(page).to_have_url(base + destination)
+            expect(page.locator("html")).to_have_attribute("lang", "de")
 
         page.goto(base + "/de/")
         page.get_by_role("navigation", name="OpenKubes Hauptnavigation").get_by_role(
@@ -132,16 +149,16 @@ def capture(browser, base, output):
                 expect(page.locator("svg .node").first).to_be_attached()
             page.screenshot(path=output / f'{path.strip("/").replace("/", "-")}-{device}.png')
         assert not failed, failed
-        print(f"{device}: all eight views, shared homepage, diagrams, localized search and navigation PASS")
+        print(f"{device}: eight views, contextual switching, German Features links, diagrams, search and navigation PASS")
         page.close()
 
-    for width in (320, 768, 1080):
+    for width in (320, 768, 1080, 1245):
         page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
         for route in ("/", "/de/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
             assert page.goto(base + route).ok
             check_layout(page)
         page.close()
-    print("Navigation and page fit at 320, 768 and 1080 CSS pixels")
+    print("Navigation and switcher fit at 320, 768, 1080 and 1245 CSS pixels")
 
 
 def main():
