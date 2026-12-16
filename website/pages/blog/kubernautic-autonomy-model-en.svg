@@ -1,45 +1,74 @@
-<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 384' width='760' height='384' role='img' aria-label='Kubernautic Autonomy Model: five levels, per failure class, action and execution context' font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size='11.5' xmlns:c2pa="http://c2pa.org/manifest">
-<title>Kubernautic Autonomy Model: five levels, per failure class, action and execution context</title>
-<rect width='760' height='384' fill='#ffffff'/>
-<text x='24' y='28' font-size='15' font-weight='600' fill='#1f1f1f'>Autonomy is qualified action by action</text>
-<g><rect x='24' y='252' width='136' height='88' rx='8' fill='none' stroke='#b4b2a9' stroke-width='1.25'/>
-<text x='24' y='244' font-weight='600' fill='#5f5e5a'>L0</text>
-<text x='36' y='276' font-size='13' font-weight='600' fill='#1f1f1f'>Observe</text>
-<text x='36' y='292' fill='#1f1f1f'>Collect evidence</text>
-<text x='36' y='308' fill='#1f1f1f'>Explain state</text>
-</g>
-<g><rect x='168' y='212' width='136' height='88' rx='8' fill='none' stroke='#b4b2a9' stroke-width='1.25'/>
-<text x='168' y='204' font-weight='600' fill='#5f5e5a'>L1</text>
-<text x='180' y='236' font-size='13' font-weight='600' fill='#1f1f1f'>Recommend</text>
-<text x='180' y='252' fill='#1f1f1f'>Evidence-backed</text>
-<text x='180' y='268' fill='#1f1f1f'>diagnosis; human</text>
-<text x='180' y='284' fill='#1f1f1f'>decides</text>
-</g>
-<g><rect x='312' y='172' width='136' height='88' rx='8' fill='none' stroke='#b4b2a9' stroke-width='1.25'/>
-<text x='312' y='164' font-weight='600' fill='#5f5e5a'>L2</text>
-<text x='324' y='196' font-size='13' font-weight='600' fill='#1f1f1f'>With approval</text>
-<text x='324' y='212' fill='#1f1f1f'>Runbook runs</text>
-<text x='324' y='228' fill='#1f1f1f'>after approval</text>
-<text x='324' y='244' fill='#1f1f1f'>per action</text>
-</g>
-<g><rect x='456' y='132' width='136' height='88' rx='8' fill='none' stroke='#b4b2a9' stroke-width='1.25'/>
-<text x='456' y='124' font-weight='600' fill='#5f5e5a'>L3</text>
-<text x='468' y='156' font-size='13' font-weight='600' fill='#1f1f1f'>Act on its own</text>
-<text x='468' y='172' fill='#1f1f1f'>Approved</text>
-<text x='468' y='188' fill='#1f1f1f'>runbooks; human</text>
-<text x='468' y='204' fill='#1f1f1f'>oversees (HOTL)</text>
-</g>
-<g><rect x='600' y='92' width='136' height='88' rx='8' fill='none' stroke='#b4b2a9' stroke-width='1.25'/>
-<text x='600' y='84' font-weight='600' fill='#5f5e5a'>L4</text>
-<text x='612' y='116' font-size='13' font-weight='600' fill='#1f1f1f'>Tune parameters</text>
-<text x='612' y='132' fill='#1f1f1f'>only within</text>
-<text x='612' y='148' fill='#1f1f1f'>approved</text>
-<text x='612' y='164' fill='#1f1f1f'>limits</text>
-</g>
-<text x='456' y='264' font-size='13' font-weight='600' fill='#1f1f1f'>Earned, not promised</text>
-<text x='456' y='286' fill='#1f1f1f'>Approval per failure class, action</text>
-<text x='456' y='302' fill='#1f1f1f'>and execution context, backed by</text>
-<text x='456' y='318' fill='#1f1f1f'>quality, tests, rollback, audit</text>
-<text x='456' y='342' fill='#5f5e5a'>On failed verification, execution</text>
-<text x='456' y='358' fill='#5f5e5a'>authority is suspended</text>
-<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYToxNDk5ODMzZi02M2RjLTRhMGItYWYzMi03NWUyMDBlNTk2YzIAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaJeVV36x2qJawHaf1P9UCwgAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpjNzU5YzcyNy1iMDBmLTRlOGEtYjQ1OS1iZDk3MDJhNTU4NGJscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoIbQftaKNaMmSLlwgL7mCKQAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgghEYVSb/alBERq4GYIuqN/uzHI9y5vVyGqBg3rbuE1hKkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaC+zIJELDZivaUDibtfKTxkAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYII/fsqnsU8HEHN6QRwzwlZtHEN8jGSS18SNSetvqqhCaZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GQyVZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjE0OTk4MzNmLTYzZGMtNGEwYi1hZjMyLTc1ZTIwMGU1OTZjMi9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmQwMjE1Y2FlLTQ3YWQtNDdlYy1iNGY3LWRhNWNiYzQ0NjllZXJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCCERhVJv9qUERGrgZgi6o3+7Mcj3Lm9XIaoGDetu4TWEqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggZ1KBvO4VCESBl4TfSUtqseO9z+g+rM5e914NRSkzVQ2iY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggpg4TcU+WHuznVHOiXlvURh82ldLt9FQ0bs4NmLR52490Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQLQNwAjBaYAf+I+eYkm3W3tTG13Wnj7rCqAJYPq8VOHBs8EIfL8KtQQTuO7GeBHLEemIy2ehsHgyABLHJPIqzMI=</c2pa:manifest></metadata></svg>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" viewBox="0 0 760 384" width="760" height="384" role="img" aria-labelledby="model-title">
+  <title id="model-title">Kubernautic Autonomy Model: five levels, per failure class, action and execution context</title>
+  <style>
+    text { font-family: Inter, system-ui, "Segoe UI", Arial, sans-serif; fill: #10244a; }
+    .heading { font-size: 23px; font-weight: 750; }
+    .card { fill: #fff; stroke: #6489b0; stroke-width: 1.25; }
+    .level-badge { fill: #e9f4ff; }
+    .level-label { fill: #18598b; font-size: 12px; font-weight: 750; text-anchor: middle; }
+    .card-title { font-size: 14px; font-weight: 750; }
+    .detail { fill: #405573; font-size: 12px; font-weight: 500; }
+    .qualification { fill: #eafaf6; stroke: #408c82; stroke-width: 1.25; }
+    .qualification-title { fill: #116e69; font-size: 15px; font-weight: 750; }
+    .verification { fill: #326d70; font-size: 11.5px; font-weight: 650; }
+  </style>
+  <rect x=".625" y=".625" width="758.75" height="382.75" rx="14" fill="#f3f8ff" stroke="#9bc4fa" stroke-width="1.25"/>
+  <text class="heading" x="24" y="37">Autonomy is qualified action by action</text>
+  <path d="M25 51h42" fill="none" stroke="#087c71" stroke-width="3" stroke-linecap="round"/>
+
+  <path d="M160 284h8m136-40h8m136-40h8m136-40h8" fill="none" stroke="#4779b8" stroke-width="2" stroke-linecap="round"/>
+  <g transform="translate(24 246)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L0</text>
+    <text class="card-title" x="12" y="47">Observe</text>
+    <text class="detail" x="12" y="64">Collect evidence</text>
+    <text class="detail" x="12" y="78">Explain state</text>
+  </g>
+  <g transform="translate(168 206)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L1</text>
+    <text class="card-title" x="12" y="47">Recommend</text>
+    <text class="detail" x="12" y="64">Evidence-backed</text>
+    <text class="detail" x="12" y="78">diagnosis; human</text>
+    <text class="detail" x="12" y="92">decides</text>
+  </g>
+  <g transform="translate(312 166)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L2</text>
+    <text class="card-title" x="12" y="47">With approval</text>
+    <text class="detail" x="12" y="64">Runbook runs</text>
+    <text class="detail" x="12" y="78">after approval</text>
+    <text class="detail" x="12" y="92">per action</text>
+  </g>
+  <g transform="translate(456 126)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L3</text>
+    <text class="card-title" x="12" y="47">Act on its own</text>
+    <text class="detail" x="12" y="64">Approved</text>
+    <text class="detail" x="12" y="78">runbooks; human</text>
+    <text class="detail" x="12" y="92">oversees (HOTL)</text>
+  </g>
+  <g transform="translate(600 86)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L4</text>
+    <text class="card-title" x="12" y="47">Tune parameters</text>
+    <text class="detail" x="12" y="64">only within</text>
+    <text class="detail" x="12" y="78">approved</text>
+    <text class="detail" x="12" y="92">limits</text>
+  </g>
+
+  <g transform="translate(456 249)">
+    <rect class="qualification" width="280" height="117" rx="10"/>
+    <text class="qualification-title" x="12" y="22">Earned, not promised</text>
+    <text class="detail" x="12" y="41">Approval per failure class, action</text>
+    <text class="detail" x="12" y="56">and execution context, backed by</text>
+    <text class="detail" x="12" y="71">quality, tests, rollback, audit</text>
+    <text class="verification" x="12" y="92">On failed verification, execution</text>
+    <text class="verification" x="12" y="107">authority is suspended</text>
+  </g>
+</svg>
