@@ -90,6 +90,17 @@
     motion.addEventListener('change', updateMotion);
     updateMotion();
   }
+  document.addEventListener('click', function (event) {
+    var switcher = document.querySelector('.ok-language-switcher[open]');
+    if (switcher && !switcher.contains(event.target)) switcher.open = false;
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    var switcher = document.querySelector('.ok-language-switcher[open]');
+    if (!switcher || !switcher.contains(event.target)) return;
+    switcher.open = false;
+    switcher.querySelector('summary').focus();
+  });
   function init() {
     initializeTypewriter(document.getElementById('ok-mkdocs-philosophy'));
   }

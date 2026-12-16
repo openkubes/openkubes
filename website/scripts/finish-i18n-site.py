@@ -98,7 +98,8 @@ def enhance(html, path, lang, fragment, wordmark, en=None, de=None):
     control = fragment.render(language_switcher=switcher(path, lang))
     marker = '<div class="ok-global-nav__socials">'
     if marker in html:
-        html = html.replace(marker, marker + control, 1)
+        socials_end = html.index("</div>", html.index(marker) + len(marker))
+        html = html[:socials_end] + control + html[socials_end:]
     elif '<nav class="ok-global-nav"' not in html:
         homepage = "/" if lang == "en" else "/de/"
         menu = ('<nav class="ok-global-nav" aria-label="OpenKubes">'
@@ -111,6 +112,8 @@ def enhance(html, path, lang, fragment, wordmark, en=None, de=None):
         head += '<link rel="stylesheet" href="/assets/openkubes-navigation.css">\n'
     if "/assets/openkubes-branding.css" not in html:
         head += '<link rel="stylesheet" href="/assets/openkubes-branding.css">\n'
+    if "/assets/openkubes-branding.js" not in html:
+        head += '<script src="/assets/openkubes-branding.js" defer></script>\n'
     if en and de:
         if 'name="description"' not in html:
             excerpt = PageText(html)

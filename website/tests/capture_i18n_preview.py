@@ -23,11 +23,52 @@ def check_layout(page):
         const nav = document.querySelector('.ok-global-nav');
         const viewport = document.documentElement.clientWidth;
         const bounds = nav.getBoundingClientRect();
-        const switcher = nav.querySelector('.ok-language-switcher').getBoundingClientRect();
+        const inner = nav.querySelector('.ok-global-nav__inner').getBoundingClientRect();
+        const control = nav.querySelector('.ok-language-switcher');
+        const switcher = control.getBoundingClientRect();
+        const bluesky = nav.querySelector('.ok-global-nav__bluesky');
+        if (bluesky && (bluesky.nextElementSibling !== control
+            || bluesky.getBoundingClientRect().right > switcher.left)) return false;
         return document.documentElement.scrollWidth <= viewport + 1
             && bounds.left >= 0 && bounds.right <= viewport + 1
-            && switcher.left >= 0 && switcher.right <= viewport + 1;
-    }"""), page.url
+            && switcher.left >= 0 && switcher.right <= viewport + 1
+            && Math.abs(inner.right - switcher.right) <= 1;
+    }"""), f"Header alignment at {page.viewport_size['width']}px on {page.url}"
+
+
+def check_language_dropdown(page, output, device, lang):
+    switcher = page.locator(".ok-language-switcher")
+    trigger = switcher.locator("summary")
+    options = switcher.locator(".ok-language-switcher__options")
+    expect(trigger).to_have_text(lang.upper())
+    expect(options).to_be_hidden()
+    if device == "mobile":
+        trigger.tap()
+    else:
+        trigger.focus()
+        trigger.press("Space")
+    expect(options).to_be_visible()
+    expect(options.locator('[aria-current="true"]')).to_have_text(
+        "Deutsch ✓" if lang == "de" else "English ✓"
+    )
+    expect(options.get_by_role("link", name="English" if lang == "de" else "Deutsch")).to_be_visible()
+    assert options.evaluate("""menu => {
+        const panel = menu.getBoundingClientRect();
+        const trigger = menu.parentElement.querySelector('summary').getBoundingClientRect();
+        return panel.left >= 0 && panel.right <= document.documentElement.clientWidth
+            && panel.top >= trigger.bottom && Math.abs(panel.right - trigger.right) <= 1;
+    }""")
+    page.screenshot(path=output / f"language-dropdown-{lang}-{device}.png")
+    if device == "desktop":
+        page.keyboard.press("Tab")
+        expect(options.get_by_role("link")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(options).to_be_hidden()
+        expect(trigger).to_be_focused()
+        trigger.press("Enter")
+        expect(options).to_be_visible()
+    page.locator(".meta-hero__framework").click()
+    expect(options).to_be_hidden()
 
 
 def check_search(page, base, lang, route, mobile):
@@ -72,9 +113,11 @@ def check_homepage_language(browser, base):
 
     page = browser.new_page(locale="de-DE")
     page.goto(base + "/de/")
+    page.locator(".ok-language-switcher summary").click()
     page.locator('.ok-language-switcher a[lang="en"]').click()
     expect(page).to_have_url(base + "/?lang=en")
     expect(page.locator("html")).to_have_attribute("lang", "en")
+    page.locator(".ok-language-switcher summary").click()
     page.locator('.ok-language-switcher a[lang="de"]').click()
     expect(page).to_have_url(base + "/de/")
     expect(page.locator("html")).to_have_attribute("lang", "de")
@@ -84,6 +127,9 @@ def check_homepage_language(browser, base):
     page.goto(base + "/")
     expect(page).to_have_url(base + "/")
     expect(page.locator("html")).to_have_attribute("lang", "en")
+    page.locator(".ok-language-switcher summary").click()
+    page.locator('.ok-language-switcher a[lang="de"]').click()
+    expect(page).to_have_url(base + "/de/")
     page.close()
     print("Homepage language redirect, explicit English selection, direct article routes and fallback PASS")
 
@@ -160,7 +206,10 @@ def capture(browser, base, output):
                     expect(page.locator(".md-content a").filter(has_text="(EN)")).to_have_count(0)
                     expect(page.locator('.md-content a[href^="/de/"][hreflang="en"]')).to_have_count(0)
                 page.screenshot(path=output / f"{label}-{lang}-{device}.png")
-                switcher.locator("a").click()
+                if label == "home":
+                    check_language_dropdown(page, output, device, lang)
+                switcher.locator("summary").click()
+                switcher.get_by_role("link").click()
                 expect(page).to_have_url(base + ("/?lang=en" if target == "/" else target))
                 expect(page.locator("html")).to_have_attribute("lang", "de" if lang == "en" else "en")
 
@@ -210,10 +259,11 @@ def capture(browser, base, output):
                 expect(page.locator("svg .node").first).to_be_attached()
             page.screenshot(path=output / f'{path.strip("/").replace("/", "-")}-{device}.png')
         assert not failed, failed
-        print(f"{device}: eight views, contextual switching, German Features links, diagrams, search and navigation PASS")
+        print(f"{device}: eight views, language dropdown and contextual switching, German Features links, diagrams, search and navigation PASS")
         page.close()
 
-    for width in (320, 390, 481, 768, 1080, 1245):
+    widths = (320, 390, 481, 720, 721, 768, 1024, 1079, 1080, 1245)
+    for width in widths:
         page = browser.new_page(locale="en-US", viewport={"width": width, "height": 900},
                                 reduced_motion="no-preference")
         for route in ("/", "/de/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
@@ -221,8 +271,10 @@ def capture(browser, base, output):
             check_layout(page)
             if route == "/de/":
                 check_german_typewriter_line(page)
+                if width == 768:
+                    check_language_dropdown(page, output, "tablet", "de")
         page.close()
-    print("Navigation, switcher and German typewriter fit at 320, 390, 481, 768, 1080 and 1245 CSS pixels")
+    print(f"Right-aligned language dropdown and single-line German typewriter PASS at {len(widths)} widths")
 
 
 def main():
