@@ -10,7 +10,9 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from capture_founder_article import PreviewHandler
-from check_i18n_preview import DE_ARTICLE, EN_ARTICLE, OLD_DE_ARTICLE, PAIRS
+from check_i18n_preview import DE_ARTICLE, EN_ARTICLE, OLD_DE_ARTICLE, routes
+
+PAIRS = {path: routes()["pairs"][path] for path in ("/", "/features/", "/blog/", EN_ARTICLE)}
 
 WIDTHS = (("desktop", (1440, 1000)), ("mobile", (390, 844)))
 VIEWS = ("home", "features", "blog", "autonomy")
@@ -92,9 +94,9 @@ def capture(browser, base, output):
         expect(page).to_have_url(base + DE_ARTICLE)
 
         assert page.goto(base + "/knowledge-graph/").ok
-        expect(page.locator(".ok-language-switcher a")).to_have_attribute("aria-label", "Deutsch · Startseite")
+        expect(page.locator(".ok-language-switcher a")).to_have_attribute("aria-label", "Deutsch")
         page.locator(".ok-language-switcher a").click()
-        expect(page).to_have_url(base + "/de/")
+        expect(page).to_have_url(base + "/de/knowledge-graph/")
         page.goto(base + OLD_DE_ARTICLE)
         expect(page).to_have_url(base + DE_ARTICLE)
 
@@ -111,13 +113,22 @@ def capture(browser, base, output):
             expect(page.locator(".md-content h1")).to_contain_text("CAPI")
             assert page.goto(base + "/docs/byoh/advanced-guide/02-architecture/").ok
             expect(page.locator(".md-content h1")).to_contain_text("Architecture")
+        for path in ("/de/getting-started/", "/de/tutorials/capd-local-dev-environment/",
+                     "/de/architecture/capi/blueprint/", "/de/docs/byoh/advanced-guide/02-architecture/",
+                     "/de/research/", "/de/knowledge-graph/viewer.html", "/de/legal/privacy/", "/de/archive/"):
+            assert page.goto(base + path).ok
+            expect(page.locator("html")).to_have_attribute("lang", "de")
+            check_layout(page)
+            if path.endswith("viewer.html"):
+                expect(page.locator("svg .node").first).to_be_attached()
+            page.screenshot(path=output / f'{path.strip("/").replace("/", "-")}-{device}.png')
         assert not failed, failed
         print(f"{device}: all eight views, contextual switching, diagrams, localized search and navigation PASS")
         page.close()
 
     for width in (320, 768, 1080):
         page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
-        for route in ("/", "/blog/", "/de/features/"):
+        for route in ("/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
             assert page.goto(base + route).ok
             check_layout(page)
         page.close()

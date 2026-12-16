@@ -4,7 +4,7 @@ This inventory is from the strict GitHub Pages candidate built at `68c701dc0ae74
 
 ## Sitemap routes · 84
 
-There are 83 routes in the English root namespace, including the two bilingual legal pages, and one pre-existing German article. The four localized WP01 pages use German routes under `/de/`. The pre-existing German route stays reachable as a compatibility redirect.
+There are 83 routes in the English root namespace, including the two English legal pages, and one pre-existing German article. The four localized WP01 pages use German routes under `/de/`. The pre-existing German route stays reachable as a compatibility redirect.
 
 ```text
 /

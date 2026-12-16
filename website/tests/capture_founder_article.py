@@ -20,6 +20,13 @@ class PreviewHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def copyfile(self, source, outputfile):
+        try:
+            super().copyfile(source, outputfile)
+        except (BrokenPipeError, ConnectionResetError):
+            # Browser navigation can cancel an in-flight media request.
+            pass
+
 
 def capture(browser, base_url, output):
     for device, viewport in (("desktop", (1440, 1000)), ("mobile", (390, 844))):

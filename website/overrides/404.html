@@ -1,0 +1,10 @@
+{% extends "main.html" %}
+{% block content %}
+  {% if config.theme.language == "de" %}
+    <h1>404 – Seite nicht gefunden</h1>
+    <p><a href="/de/">Zur OpenKubes-Startseite</a></p>
+  {% else %}
+    <h1>404 – Page not found</h1>
+    <p><a href="/">Go to the OpenKubes homepage</a></p>
+  {% endif %}
+{% endblock %}

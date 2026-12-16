@@ -16,7 +16,12 @@
         {% if deutsch %}
           <a href="/de/"{% if page and page.is_homepage %} aria-current="page"{% endif %}>Startseite</a>
           <a href="/de/features/"{% if page and page.url == "features/" %} aria-current="page"{% endif %}>Funktionen</a>
+          <a href="/de/architecture/">Architektur</a>
+          <a href="/de/knowledge-graph/"{% if page and page.url == "knowledge-graph/" %} aria-current="page"{% endif %}>Wissen</a>
+          <a href="/de/research/">Forschung</a>
           <a href="/de/blog/"{% if page and page.url == "blog/" %} aria-current="page"{% endif %}>Blog</a>
+          <a href="/de/tutorials/">Anleitungen</a>
+          <a href="/de/community/">Community</a>
         {% else %}
         <a href="/">Home</a>
         <a href="/features/">Features</a>
@@ -42,9 +47,9 @@
 {% block footer %}
   {{ super() }}
   <div class="ok-legal-footer"{% if not language_switcher and page and page.meta.template == "bilingual-article.html" %} lang="en"{% endif %} style="text-align:center;padding:0.7rem 1rem 1.2rem;font-size:.78rem;">
-    <a href="/legal/imprint/">{{ 'Impressum' if deutsch else 'Imprint' }}</a>
+    <a href="{{ '/de/legal/imprint/' if deutsch else '/legal/imprint/' }}">{{ 'Impressum' if deutsch else 'Imprint' }}</a>
     <span aria-hidden="true"> · </span>
-    <a href="/legal/privacy/">{{ 'Datenschutzhinweise' if deutsch else 'Privacy Notice' }}</a>
+    <a href="{{ '/de/legal/privacy/' if deutsch else '/legal/privacy/' }}">{{ 'Datenschutzhinweise' if deutsch else 'Privacy Notice' }}</a>
     <span aria-hidden="true"> · </span>
     <span>{{ 'Websitebetreiber: Kubernauts GmbH' if deutsch else 'Website operator: Kubernauts GmbH' }}</span>
   </div>

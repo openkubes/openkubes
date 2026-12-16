@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" role="img" aria-labelledby="title desc">
+<title id="title">OpenKubes vier KI-Agenten und Sicherheits-by-contract Authority Architektur</title>
+<desc id="desc">Vier unabhängige Agenten-Tracks – AI Assistant, AI Diagnostic, AI SRE mit vorgeschlagenem HITL und zukünftiger HOTL und KI Security – bieten scoped diagnostischen Kontext oder nicht vertrauenswürdige Kandidatenanfragen. Vertrauenswürdige Aufnahmekanonikalisierungen und Bindungen von Identität und Herkunft. Unabhängige Politikbehörde benötigt eine genaue HITL-Zulassung im derzeit vorgeschlagenen agentischen Pfad; ein separater gestrichelter zukünftiger HOTL-Ständigkeitspfad erfordert einen neuen genehmigten ADR, ohne ausführbare Umgehung. Gebundene Vertragsvollstrecker und Kubernetes-Controller agieren erst nach Genehmigung. Unabhängige Beweise überprüfen die tatsächlichen Ergebnisse. KI Security wird nie zur Policy Authority.</desc>
+<defs>
+  <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9Z" fill="#4f7eb1"/></marker>
+  <marker id="orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9Z" fill="#d97706"/></marker>
+</defs>
+<rect width="1600" height="1080" fill="#fff"/>
+<text x="55" y="64" font-size="36" font-weight="750" fill="#10244b" font-family="Inter,Arial,Helvetica,sans-serif">Vier spezialisierte KI-Agenten. Eine Trusted Platform.</text>
+<text x="55" y="97" font-size="18" font-weight="400" fill="#536580" font-family="Inter,Arial,Helvetica,sans-serif">OpenKubes OK KI Roadmap · Security-by-Contract Zielarchitektur · Forschungsmodell</text>
+<rect x="1294" y="40" width="245" height="49" rx="25" fill="#fff8ed" stroke="#ecb57b" stroke-width="2"/>
+<text x="1316" y="70" font-size="13.4" font-weight="750" fill="#9a5419" font-family="Inter,Arial,Helvetica,sans-serif">TARGET · NICHT ABGESCHLOSSEN</text>
+<rect x="38" y="127" width="1524" height="286" rx="14" fill="#f4f8ff" stroke="#bfd2e8" stroke-width="2"/>
+<text x="58" y="159" font-size="21" font-weight="750" fill="#214a77" font-family="Inter,Arial,Helvetica,sans-serif">01 SPEZIALISIERTE AGENTE · KEINE DIREKTE MUTATIONSBEHÖRDE</text>
+<rect x="58" y="181" width="352" height="172" rx="13" fill="#edfaf3" stroke="#80cba8" stroke-width="2"/>
+<text x="76" y="214" font-size="18.5" font-weight="700" fill="#122b4a" font-family="Inter,Arial,Helvetica,sans-serif">Assistent für KI</text>
+<text x="76" y="245" font-size="16" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Wissen, Tutorials, Anleitung</text>
+<text x="76" y="269" font-size="13.6" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Nur der Zugriff auf Dokumentation</text>
+<text x="76" y="293" font-size="13.3" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Privates Labor: begrenzte Kontrolle</text>
+<rect x="434" y="181" width="352" height="172" rx="13" fill="#eef5ff" stroke="#93bbed" stroke-width="2"/>
+<text x="452" y="214" font-size="22" font-weight="700" fill="#122b4a" font-family="Inter,Arial,Helvetica,sans-serif">KI-Diagnostika</text>
+<text x="452" y="245" font-size="16" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Scoped Kubernetes Beobachtungen</text>
+<text x="452" y="269" font-size="13.9" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Zugriff auf Read-only-Tools</text>
+<text x="452" y="293" font-size="16" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Vertrag definiert; Integration</text>
+<rect x="810" y="181" width="352" height="172" rx="13" fill="#f6f1ff" stroke="#bcacf0" stroke-width="2"/>
+<text x="828" y="214" font-size="22" font-weight="700" fill="#122b4a" font-family="Inter,Arial,Helvetica,sans-serif">KI SRE Agent</text>
+<text x="828" y="245" font-size="13.3" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Sanierungs- und Wiedereinziehungsvorschläge</text>
+<text x="828" y="269" font-size="16" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Genaue HITL; HOTL-Zukunftsforschung</text>
+<text x="828" y="293" font-size="16" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Keine Agenten-Mutationsnachweise</text>
+<rect x="1186" y="181" width="352" height="172" rx="13" fill="#fff7ed" stroke="#ecc390" stroke-width="2"/>
+<text x="1204" y="214" font-size="22" font-weight="700" fill="#122b4a" font-family="Inter,Arial,Helvetica,sans-serif">KI-Sicherheitsagent</text>
+<text x="1204" y="245" font-size="16" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Risiko- und Haltungsbeurteilung</text>
+<text x="1204" y="269" font-size="16" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Ergebnisse und Empfehlungen</text>
+<text x="1204" y="293" font-size="14.9" font-weight="400" fill="#425670" font-family="Inter,Arial,Helvetica,sans-serif">Nicht politische Behörde</text>
+<text x="65" y="394" font-size="15.8" font-weight="400" fill="#516782" font-family="Inter,Arial,Helvetica,sans-serif">Verschiedene Verantwortlichkeiten. Unabhängige Verträge. Keine gemeinsame privilegierte Agentenidentität.</text>
+<path d="M798 415 V446" fill="none" stroke="#4f7eb1" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="230" y="461" width="1140" height="112" rx="14" fill="#eefaf6" stroke="#7bcdbf" stroke-width="2"/>
+<text x="255" y="501" font-size="22" font-weight="750" fill="#087e71" font-family="Inter,Arial,Helvetica,sans-serif">02 TRUSTED INTAKE &amp; CANONICALIZATION</text>
+<text x="255" y="533" font-size="16.2" font-weight="400" fill="#395e60" font-family="Inter,Arial,Helvetica,sans-serif">Untrusted Candidate → vertrauenswürdige kanonische Übergang · Herkunft · Überprüfung verdauen</text>
+<path d="M798 575 V610" fill="none" stroke="#4f7eb1" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="230" y="621" width="1140" height="146" rx="14" fill="#edf6ff" stroke="#85b7ee" stroke-width="2"/>
+<text x="255" y="660" font-size="23" font-weight="750" fill="#134b88" font-family="Inter,Arial,Helvetica,sans-serif">03 UNABHÄNGIGE POLITISCHE BEHÖRDE</text>
+<text x="255" y="693" font-size="17.2" font-weight="650" fill="#21496f" font-family="Inter,Arial,Helvetica,sans-serif">LAUFENDES HITL: Geschützte menschliche Zulassung für jeden genauen Wirkstoff-Ursprungs-Übergang</text>
+<text x="255" y="722" font-size="16.9" font-weight="400" fill="#405e76" font-family="Inter,Arial,Helvetica,sans-serif">Einzelnutzung, Identitäts-/Scope-gebundener Zuschuss · unabhängig an der Ausführungsgrenze überprüft</text>
+<rect x="1000" y="730" width="338" height="29" rx="12" fill="#fff7ea" stroke="#ecb57b" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1018" y="750" font-size="12.0" font-weight="700" fill="#9a5419" font-family="Inter,Arial,Helvetica,sans-serif">KÜNFTIGE HOTL BEDÜRFNISSE NEUER ADR</text>
+<rect x="38" y="622" width="171" height="144" rx="14" fill="#fffaf2" stroke="#eaba81" stroke-width="2" stroke-dasharray="9 6"/>
+<text x="53" y="652" font-size="14.0" font-weight="750" fill="#a15c19" font-family="Inter,Arial,Helvetica,sans-serif">MENSCHEN</text>
+<text x="53" y="678" font-size="18" font-weight="700" fill="#a15c19" font-family="Inter,Arial,Helvetica,sans-serif">Aufsicht</text>
+<text x="53" y="709" font-size="12.1" font-weight="400" fill="#596a7f" font-family="Inter,Arial,Helvetica,sans-serif">HITL vorgeschlagen</text>
+<text x="53" y="732" font-size="15" font-weight="400" fill="#596a7f" font-family="Inter,Arial,Helvetica,sans-serif">HOTL-Forschung</text>
+<path d="M210 693 H221" fill="none" stroke="#d97706" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#orange)"/>
+<path d="M210 734 H215 V752 H992" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="309" y="746" font-size="12.9" font-weight="650" fill="#a15c19" font-family="Inter,Arial,Helvetica,sans-serif">Forschungs-nur Mandat Förderfähigkeit; nie eine Genehmigung oder Mutation Bypass</text>
+<path d="M798 768 V806" fill="none" stroke="#4f7eb1" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="230" y="817" width="534" height="125" rx="14" fill="#f0fbf6" stroke="#7bcdbf" stroke-width="2"/>
+<text x="252" y="856" font-size="21" font-weight="750" fill="#087a67" font-family="Inter,Arial,Helvetica,sans-serif">04 VERTRAGSAUSFUHR</text>
+<text x="252" y="887" font-size="13.6" font-weight="400" fill="#47627b" font-family="Inter,Arial,Helvetica,sans-serif">Verifizierter Zuschuss · typisierte Mutationen · Feldebenenverleugnung</text>
+<text x="252" y="912" font-size="12.5" font-weight="400" fill="#47627b" font-family="Inter,Arial,Helvetica,sans-serif">Keine direkten Agenten schreiben Anmeldeinformationen</text>
+<rect x="830" y="817" width="540" height="125" rx="14" fill="#f2f7ff" stroke="#9abbed" stroke-width="2"/>
+<text x="852" y="856" font-size="21" font-weight="750" fill="#214a77" font-family="Inter,Arial,Helvetica,sans-serif">05 KUBERNETES KONTROLLIERER</text>
+<text x="852" y="887" font-size="14.3" font-weight="400" fill="#47627b" font-family="Inter,Arial,Helvetica,sans-serif">Reconcile akzeptiert gewünschten Zustand</text>
+<text x="852" y="912" font-size="16" font-weight="400" fill="#47627b" font-family="Inter,Arial,Helvetica,sans-serif">CAPI · BYOH · GitOps · Workload Controller</text>
+<path d="M766 875 H821" fill="none" stroke="#4f7eb1" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M1098 944 V971" fill="none" stroke="#4f7eb1" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="230" y="977" width="1140" height="74" rx="14" fill="#faf6ff" stroke="#bea9ec" stroke-width="2"/>
+<text x="254" y="1008" font-size="18.7" font-weight="750" fill="#70479c" font-family="Inter,Arial,Helvetica,sans-serif">06 UNABHÄNGIGE BEVÖLKERUNG UND RÜCKFORDERUNG</text>
+<text x="254" y="1034" font-size="14.4" font-weight="400" fill="#52647f" font-family="Inter,Arial,Helvetica,sans-serif">Entscheidung · Akzeptanz · Konvergenz · Begrenzung des Rollbacks / Erholung · Überprüfung der Ergebnisse in der realen Welt</text>
+<text x="52" y="1071" font-size="14.0" font-weight="400" fill="#415976" font-family="Inter,Arial,Helvetica,sans-serif">HITL und HOTL beschreiben die menschliche Aufsicht; policy-bounded Autorität wird außerhalb jedes Agenten durchgesetzt.</text>
+</svg>

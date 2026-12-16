@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aia am Tor — Mittelfertiges Exemplar</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", sans-serif;
+      color: #242424;
+      background: #f6f6f3;
+    }
+
+    body {
+      margin: 0;
+    }
+
+    .controls {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      border-bottom: 1px solid #dfdfdc;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+    }
+
+    .controls button {
+      appearance: none;
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 18px;
+      color: white;
+      background: #1a8917;
+      font: 600 14px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+      cursor: pointer;
+    }
+
+    .controls button:hover {
+      background: #156d12;
+    }
+
+    .controls p {
+      margin: 0;
+      color: #5f5f5f;
+      font-size: 14px;
+    }
+
+    #copy-status {
+      min-width: 160px;
+      color: #156d12;
+      font-weight: 600;
+    }
+
+    .hero-reminder {
+      max-width: 760px;
+      margin: 28px auto 0;
+      padding: 14px 18px;
+      border: 1px solid #e5d8a8;
+      border-radius: 8px;
+      color: #5f5125;
+      background: #fff9df;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .medium-article {
+      box-sizing: border-box;
+      max-width: 760px;
+      margin: 24px auto 80px;
+      padding: 54px 64px 72px;
+      background: white;
+      box-shadow: 0 8px 40px rgba(0, 0, 0, 0.06);
+      font-family: Georgia, Cambria, "Times New Roman", Times, serif;
+      font-size: 20px;
+      line-height: 1.58;
+    }
+
+    .medium-article h1,
+    .medium-article h2 {
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", sans-serif;
+      letter-spacing: -0.025em;
+    }
+
+    .medium-article h1 {
+      margin: 0 0 14px;
+      font-size: 44px;
+      line-height: 1.08;
+    }
+
+    .medium-article h2 {
+      margin: 54px 0 14px;
+      font-size: 28px;
+      line-height: 1.2;
+    }
+
+    .medium-article p {
+      margin: 0 0 26px;
+    }
+
+    .medium-article blockquote {
+      margin: 34px 0;
+      padding-left: 24px;
+      border-left: 3px solid #242424;
+      font-style: italic;
+    }
+
+    .medium-article ul,
+    .medium-article ol {
+      margin: 0 0 28px;
+      padding-left: 30px;
+    }
+
+    .medium-article li {
+      margin: 8px 0;
+    }
+
+    .medium-article pre {
+      overflow-x: auto;
+      margin: 32px 0;
+      padding: 22px;
+      border-radius: 6px;
+      background: #f2f2f2;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+        "Liberation Mono", monospace;
+    }
+
+    .medium-article code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+        "Liberation Mono", monospace;
+      font-size: 0.86em;
+    }
+
+    .medium-article a {
+      color: inherit;
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+
+    .medium-article hr {
+      width: 120px;
+      margin: 52px auto;
+      border: 0;
+      border-top: 1px solid #a7a7a7;
+    }
+
+    @media (max-width: 820px) {
+      .hero-reminder {
+        margin-inline: 16px;
+      }
+
+      .medium-article {
+        margin-top: 16px;
+        padding: 36px 22px 56px;
+        box-shadow: none;
+      }
+
+      .medium-article h1 {
+        font-size: 36px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="controls" data-editorial-only>
+    <button id="copy-medium" type="button">formatierter Artikel für Medium kopieren</button>
+    <span id="copy-status" role="status" aria-live="polite"></span>
+    <p>Fügen Sie dann in einen neuen, leeren Medium Draft ein. Laden Sie das Heldenbild separat hoch.</p>
+  </div>
+
+  <aside class="hero-reminder" data-editorial-only>
+    <strong>Vor der Veröffentlichung:</strong> laden Sie die -Aia am Gate-Heldenbild über dem
+    Absatz öffnen und den Alttext aus der Markdown-Quelle verwenden. Diese Erinnerung ist nicht
+    durch den Kopier-Button enthalten.
+  </aside>
+
+  <article id="medium-article" class="medium-article">
+<h1>Aia am Tor: KI schlägt vor, Menschen halten den Schlüssel</h1>
+<p><em>Wie OpenKubes ein sicheres agentisches Cluster-Lebenszyklusmanagement entwickelt</em></p>
+<p><em>Von Arash Kaffamanesh</em></p>
+<blockquote>
+<p><strong>TL;DR:</strong> OpenKubes schlägt eine vom Menschen genehmigte Architektur vor, in der KI
+diagnostizieren und Entwurfen von Änderungen des Clusterlebenszyklus, können aber nicht genehmigen, akzeptieren, ausführen,
+oder versöhnen sie. ADR-035 ist öffentlich und bleibt <code>Proposed</code>Anwendung und
+Annahmebeweise müssen noch folgen.</p>
+</blockquote>
+<hr>
+<p>Aia kommt mit einem lila Rucksack, der viel zu voll ist.</p>
+<p>Im Inneren sind Pläne, Beobachtungen, mögliche Verbesserungen, und wahrscheinlich mehrere Ideen niemand
+sie liest schnell, vergleicht Hinweise, bemerkt, wenn ein Pfad nicht mehr passt
+das Buch der Verheißungen, und es zeichnet ein besseres.</p>
+<p>Dann erreicht sie das Tor.</p>
+<p>Dahinter kann ein Vorschlag zu einer echten Veränderung werden. Ein Cluster kann erstellt, aktualisiert oder
+gelöscht. Infrastruktur kann sich bewegen. Maschinen können verschwinden.
+Teil eines Gesprächs; sie werden Teil der Welt.</p>
+<p>Aia sucht den Schlüssel, der menschliche Baumeister hält ihn.</p>
+<p>Dies ist nicht, weil der Bauherr Aia misstraut. Es ist, weil Vertrauen funktioniert am besten, wenn jeder
+Teilnehmer hat eine klare Verantwortung. Aia hilft beim Denken. Sensoren prüfen Fakten.
+Verträge definieren die Versprechungen. Menschen tragen Verantwortung für Folgeentscheidungen.</p>
+<p>Diese Szene aus der <a href="https://oki.openkubes.org/#start">Oki Universum</a> ist die am meisten geworden
+nützliche Erklärung, wie wir wollen, dass KI an der OpenKubes-Steuerebene teilnimmt.</p>
+<p>Es ist auch die Geschichte hinter unserer neuen Architekturentscheidung,
+<a href="https://github.com/openkubes/openkubes/blob/main/architecture/decisions/ADR-Platform-035-hybrid-intent-and-control-plane-execution.md">ADR-Platform-035</a>.</p>
+<h2>Die Frage, die uns zum Tor geschickt hat</h2>
+<p>Unsere Ausgangsfrage klang einfach:</p>
+<blockquote>
+<p>Könnte ein AI-Agent den benutzerdefinierten Läufer ersetzen, der die Bereitstellung und Verwaltung von OpenKubes unterstützt
+Arbeits-Cluster?</p>
+</blockquote>
+<p>Der Läufer enthält deterministische Go- und Python-Logik.
+legt Änderungen des Lebenszyklus vor, beobachtet Cluster API und zugehörige Controller und Aufzeichnungen
+Evidenz. Ein Agent kann über einen größeren Kontext nachdenken, Fehler erklären und natürlich übersetzen
+Sprache in Konfiguration. Warum beides beibehalten?</p>
+<p>Denn das ist nicht wirklich eine Wahl zwischen zwei Komponenten.</p>
+<p>Der Läufer selbst ist austauschbar. Es ist eine Umsetzung eines tieferen architektonischen
+Rolle: die <strong>Auftragsvollstrecker</strong>. Die Sicherheit, die wir bewahren müssen, ist keine spezifische
+Container, Sprache oder API. Es ist die Grenze zwischen Argumentation über eine Änderung und
+diese Änderung maßgeblich zu akzeptieren und auszuführen.</p>
+<p>Sobald wir das Problem so gerahmt haben, wurde die Antwort klar:</p>
+<blockquote>
+<p>Der Agent kann helfen, Absicht zu schaffen. Es darf nicht die Autorität, Vollstrecker, oder
+Nur weil es Werkzeuge nennen kann, versöhnen.</p>
+</blockquote>
+<h2>Aia ist ein Autor, keine Behörde</h2>
+<p>Im Oki-Universum reihen sich die Metaphern bereits mit der Architektur zusammen.</p>
+<p>Aia und ihr Rucksack repräsentieren die nicht vertrauenswürdige Autorenschicht und ihre Kandidatenvorschläge.
+Das Book of Promises stellt versionierte OpenKubes-Kontrakte dar.
+Nur Lese-Diagnose und Beweise. Die Überprüfung des Plans zusammen stellt deterministisch
+kanonicalization und eine menschenlesbare semantische Überprüfung. Der Bauherr, der den Schlüssel hält, ist die
+authentifizierte Human Approver. Das Gate repräsentiert die Politik, Autorität und Vertrag
+Executor Grenze. Jenseits des Tors, Controller versöhnen den akzeptierten Zustand über die
+Inseln.</p>
+<p>Das daraus resultierende Prinzip ist einfach genug, um sich zu erinnern:</p>
+<blockquote>
+<p><strong>Aia hilft uns zu denken. Menschen genehmigen. Richtlinien autorisieren. Executoren einreichen.
+in Einklang zu bringen.</strong></p>
+</blockquote>
+<p>Die Umsetzung hinter diesem Satz ist bewusst weniger magisch.</p>
+<h2>Vom Kandidaten zum echten Clusterwechsel</h2>
+<p>Ein Vorschlag für einen lebenszyklusfähigen Wirkstoff folgt dem gleichen Modell der Kontrollebene wie jeder andere
+Anfrage. Es erhält keine privilegierte Abkürzung.</p>
+<pre><code class="language-text">User and Aia
+    -&gt; untrusted candidate input
+    -&gt; server-attested proposal provenance
+    -&gt; deterministic canonicalization and transition planning
+    -&gt; authenticated human review of the exact semantic change
+    -&gt; policy authorization bound to that exact transition
+    -&gt; Executor verification and single-use authorization claim
+    -&gt; atomic compare-and-swap acceptance by the Authority Profile
+    -&gt; asynchronous reconciliation by GitOps and lifecycle controllers
+    -&gt; generation-correlated Conditions and durable evidence
+</code></pre>
+<p>Jeder Pfeil ist wichtig.</p>
+<p>Die Bewerberverzeichnisse, die den Vorschlag mithilfe von Server-getesteten erstellt haben
+Workload-Identität. Ein Agent kann seine eigene Arbeit nicht einfach als Mensch-Autoren kennzeichnen.</p>
+<p>Der Canonicalizer wandelt flexible Autoreneingaben in eine deterministische Darstellung um.
+Es lehnt Duplikate Schlüssel, doppeldeutige Felder, nicht unterstützte Schema-Versionen und
+parser-abhängige Interpretationen. Semantisch identische Eingaben müssen identische
+kanonischen Bytes und dem gleichen Verdauen.</p>
+<p>Der Mensch überprüft die effektive Änderung, einschließlich der Standardwerte, anstatt eine
+Undurchsichtiger Hash. Das menschlich-sichtbare Rezensenten-Artefakt stammt aus dem genauen kanonischen
+Vorgänger und angeforderte Revision. Seine Digest, Renderer-Version, Canonicalization Profil,
+und bitte verdauen bleiben gebunden.</p>
+<p>Die politische Behörde prüft, ob die geschützte Genehmigung und eine Entscheidung über einen einzigen Verwendungszweck für
+ein exakter Übergang. Der Vertragsvollstrecker überprüft und behauptet dauerhaft, dass
+erst dann darf das ausgewählte Autoritätsprofil atomar die neue
+die gewünschte Revision.</p>
+<p>Die Akzeptanz ändert die Autorität. Sie beweist keine Konvergenz.</p>
+<p>Cluster API, Infrastrukturanbieter, Cluster Enablement, GitOps und andere Verantwortliche
+Steuerungen versöhnen sich noch asynchron. Ihre Revision- und Generation-korreliert
+Die Bedingungen bestimmen, ob der gewünschte Zustand realisiert wurde. Eine LLM-Antwort und eine
+erfolgreichen Läufer-Ausstiegscode nicht.</p>
+<h2>Menschliche Zulassung muss mehr bedeuten als das Anklicken</h2>
+<p>Die Digest-Bindung löst nur einen Teil des Problems. Eine Person kann eine
+Verdauen sie nicht verstehen.</p>
+<p>Die Sicherheits-Eigenschaft, die wir brauchen wird oft aufgerufen <strong>WYSIWYS: Was du siehst, ist, was du unterschreibst</strong>.
+Die semantische Änderung, die dem Rezensenten gezeigt wird, die kanonische Darstellung, die zur Berechnung verwendet wird
+das Ersuchen verdauen, und die später vorgelegte Revision zur Annahme muss bestehen bleiben
+Untrennbar korreliert.</p>
+<p>Ändert sich der Vorschlag nach Überprüfung, wird die Genehmigung ungültig.
+Der Vorschlag muss noch einmal überprüft werden, wenn sich das Mensch-sichtbare Artefakt ändert.
+Änderungen, seine geschützte verbindliche Änderungen auch. Ein späterer Einsatz des Renderers nicht
+die Geschichte umschreiben; das unveränderliche versionierte review artifact bleibt der Beweis für, was die
+Personen, die tatsächlich zugelassen sind.</p>
+<p>Das klingt vielleicht streng für die Erstellung eines Kubernetes Clusters. Es ist genau so streng wie wir
+wollen, dass es zum Löschen eines ist.</p>
+<h2>Warum der Agent nie den Vollvollstrecker API sieht</h2>
+<p>Ein verlockendes Design ist es, den gesamten mutierenden API durch MCP freizulegen und sich auf RBAC zu verlassen.
+gefährliche Anrufe verweigern.</p>
+<p>Wir haben diesen Entwurf abgelehnt.</p>
+<p>Ein Autorisierungsfehler, verwirrt-deputierter Pfad oder versehentlich erweiterte Rolle würde sich drehen
+ein beworbenes Werkzeug in eine echte Mutationsfähigkeit. Stattdessen, die Agent-zugewandte MCP Oberfläche
+wird aus zwei absichtlich engen Verträgen konstruiert:</p>
+<ul>
+<li>den bestehenden Vertrag über Read-Only-Plattformdiagnostik und</li>
+<li>einen gesonderten, nicht autoritären Kandidatenantragsvertrag.</li>
+</ul>
+<p>Es wird nicht durch die Einnahme eines leistungsstarken Executor API und subtrahierende Methoden hergestellt, bis es
+Mutating Executor und Autorität Operationen leben hinter separaten Identität,
+Autorisierung, und Netzwerkgrenzen. Sie erscheinen nicht in der Agent-zugewandten Werkzeug
+Oberfläche überhaupt.</p>
+<p>Prompts und Werkzeugbeschreibungen bleiben hilfreiches Interaktionsmaterial. Sie sind nie
+Validierungslogik, Politik, Provenienz, Autorisierung oder Bereitschaftsbeweise.</p>
+<h2>Prompt Injektion nicht am Tor verschwinden</h2>
+<p>Nur lesen ist nicht dasselbe wie harmlos.</p>
+<p>Vergiftete Dokumentation, Protokolle, Diagnose-Output oder Retrieval Kontext kann Einfluss auf die
+Modell&#39;Ein Agent kann einen syntaktisch gültigen, aber unerwünschten Kandidaten schaffen.
+Es kann Überprüfungskapazität verbrauchen. Es kann Informationen, die seiner gelesenen Identität zur Verfügung stehen, aussetzen.
+Und ein menschlicher Gutachter kann immer noch dazu getäuscht werden, einen manipulierten Vorschlag zu billigen.</p>
+<p>Die menschliche Anerkennung schränkt dieses Risiko ein; sie beseitigt es nicht.</p>
+<p>Deshalb erfordert das Design auch am wenigsten privilegierte Leseidentitäten, server-getestet
+Provenienz, Quoten, Steuersätze, Prüfprotokolle, deterministische Kanonikalisierung, explizit
+semantische Überprüfung und eine politische Entscheidung gebunden an den genauen Übergang. Das Tor ist ein System
+von unabhängigen Steuerungen, nicht ein zeremonieller Knopf.</p>
+<h2>Was heute existiert — und was noch ein Ziel ist</h2>
+<p>Wir wollen über die aktuelle Realität präzise sein.</p>
+<p>OpenKubes hat in der OK-14/OK-92 bereits die Read-Only-Diagnosefundament validiert
+Nachweis des Konzepts: Agenten Zugriff Plattform Zustand durch Umfang Verträge und dediziert
+Workload-Identitäten, während schreibt und Secrets verweigert werden. Diese Grenze ist in dokumentiert
+ADR-015 und ADR-021. OpenClaw bleibt ein optionaler breiter Assistent, während Kagent der
+erste Diagnoseimplementierung hinter dem OpenKubes-eigenen Vertrag.
+Candidate-to-acceptance-Lebenszykluspfad durch ADR-035 definiert bleibt Zielarchitektur und
+Es bedarf immer noch der Annahmebeweise.</p>
+<p>ADR-Platform-035 ist der nächste architektonische Schritt. Es wurde in die Öffentlichkeit zusammengeführt
+Repository mit <strong>Status: Vorgeschlagen</strong>. Zusammenführen des Dokuments bedeutet, dass das Design verfügbar ist
+für die Überprüfung und Umsetzung; es bedeutet nicht den endgültigen Kandidatenvorschlag;
+Genehmigung, Autorität und Executor Pfad existiert bereits oder hat Übereinstimmung bestanden.</p>
+<p>Bevor der ADR zu wechseln <code>Accepted</code>OpenKubes erfordert überprüfte Beweise für 14
+Kriterien. Sie umfassen Provenienz und Identitätsisolation, GitOps-Abstimmungsisolation,
+Menschen-Genehmigung Durchsetzung, Verdauung und Übergang Sperren, stale-write Ablehnung, Wiederholung
+und Crash-Recovery, MCP Angriffsoberflächenverifizierung, Zustandsgenauigkeit, WYSIWYS
+review, kanonische Form Korrelation, parser-differential Widerstand und Renderer Bindung.</p>
+<p>Diese Unterscheidung ist wichtig. Wir veröffentlichen eine Architektur und eine Beweisleiste, nicht
+Ankündigung eines autonomen Produktionsmerkmals.</p>
+<h2>Warum wir veröffentlichen, bevor wir bauen</h2>
+<p>Agentisches Infrastrukturmanagement bewegt sich schnell. Die einfachen Demonstrationen sind
+beeindruckend: geben Sie einem Modell Cluster-Admin, fragen Sie es etwas zu beheben, und beobachten Sie das Terminal.</p>
+<p>Die härteren Fragen beginnen nach der Demo:</p>
+<ul>
+<li>Wem gehört der gewünschte Zustand?</li>
+<li>Was genau hat der Mensch zugesagt?</li>
+<li>Kann das Modell die dem Gutachter gezeigten Beweise ändern?</li>
+<li>Was passiert nach einem abgestandenen Plan oder einer verlorenen Antwort?</li>
+<li>Kann ein Bewerberzweig jemals versehentlich versöhnt werden?</li>
+<li>Wie beweisen wir, dass eine MCP-Oberfläche keinen Mutationspfad enthält?</li>
+<li>Welcher Staat bleibt maßgeblich, nachdem der Vollstrecker abstürzt?</li>
+</ul>
+<p>Wir würden diese Fragen jetzt lieber aufdecken, als sie hinter einer scheinbar nahtlosen
+Chat-Schnittstelle.</p>
+<p>Die Implementierungsarbeiten werden unter OpenKubes Epic verfolgt <code>OK-149</code>Wir sind absichtlich
+beginnend mit diesem Artikel und Community-Diskussion. Feedback, das einen Vertrag ändert
+wird zurück durch den ADR-Prozess gehen. Öffentliches Feedback ist Design-Input; es tut nicht still
+werden Plattform Autorität entweder.</p>
+<h2>Wir möchten Ihr Feedback</h2>
+<p>Wenn Sie Kubernetes-Plattformen betreiben, Agenten-Frameworks erstellen, Design-Autorisierung
+Systeme oder die Arbeit an GitOps Steuerungsebenen, würden wir vor allem Ihre Perspektive schätzen:</p>
+<ol>
+<li>Wo legen Sie die Grenze für die menschliche Zulassung von Wirkstoffen mit Ursprung in der Infrastruktur ein?
+Veränderungen?</li>
+<li>Haben Sie WYSIWYS Review für deklarative Konfigurationen oder GitOps-Änderungen implementiert?</li>
+<li>Wie führt man eine atomare, transitionskorrelierte Akzeptanz mit Git als Autorität durch?</li>
+<li>Stellen Sie Ihre Agent-zugewandten APIs einen sicheren Vertrag durch die Konstruktion, oder eine gefilterte Ansicht von
+ein leistungsfähigeres API?</li>
+<li>Welcher Lebenszyklus ändert sich, wenn überhaupt, könnte sich schließlich für eine scoped Standing-Genehmigung qualifizieren?</li>
+<li>Welche Beweise würden Sie benötigen, bevor Sie diesem Design in der Produktion vertrauen?</li>
+</ol>
+<p>Wir haben absichtlich die autonome und dauerhafte Zustimmung von diesem ADR ausgeschlossen.
+Es wird eine gesonderte Entscheidung, einen begrenzten Anwendungsbereich, eine ausdrückliche
+Bedrohung Modell und seine eigene Akzeptanz Beweise.</p>
+<h2>Der Schlüssel bleibt sichtbar</h2>
+<p>Aia&#39;s Rucksack wird immer voller. Das ist ein Feature.</p>
+<p>Wir wollen Agenten, die mehr Beweise lesen können, mehr Hinweise verbinden, Fehler erklären und
+Wir wollen, dass sich die Interaktion natürlich und die zugrunde liegenden
+Plattform, um langweilig explizit über Autorität bleiben.</p>
+<p>Das Ziel ist nicht, KI fern von Infrastruktur-Engineering zu halten. Ziel ist es, KI eine
+wertvolle Rolle, ohne zuzulassen, dass der Komfort, um Verantwortung zu löschen.</p>
+<p>Am OpenKubes Tor bringt Aia den Plan. Die Sensoren bringen die Beweise.
+definieren die Versprechungen. Ein Mensch dreht den Schlüssel. Deterministische Systeme tragen die akzeptierten
+sich in die Welt verwandeln.</p>
+<p>So wollen wir das agentische Cluster-Lebenszyklusmanagement nützlich, überprüfbar machen,
+und des Vertrauens würdig.</p>
+<hr>
+<h2>Literaturverzeichnis</h2>
+<ul>
+<li><a href="https://github.com/openkubes/openkubes/blob/main/architecture/decisions/ADR-Platform-035-hybrid-intent-and-control-plane-execution.md">ADR-Platform-035: Hybride Intent- und Control-Plane Execution Architektur</a></li>
+<li><a href="https://github.com/openkubes/openkubes/pull/258">ADR-Platform-035 Pull Anfrage und Design Diskussion</a></li>
+<li><a href="https://github.com/openkubes/openkubes/blob/main/architecture/decisions/ADR-Platform-015-agentic-ai.md">ADR-Platform-015: Agentische KI</a></li>
+<li><a href="https://github.com/openkubes/openkubes/blob/main/architecture/decisions/ADR-Platform-021-read-only-platform-diagnostics-contract.md">ADR-Platform-021: Read-Only-Plattformdiagnosevertrag</a></li>
+<li><a href="https://oki.openkubes.org/#start">Oki Universe — Oki und das Geheimnis der Inseln</a></li>
+<li><a href="https://github.com/openkubes/openkubes">OpenKubes auf GitHub</a></li>
+</ul>
+<hr>
+<p><em>Verfasser&#39;s Hinweis: Dieser Artikel wurde von ADR-Platform-035 durch eine human-led entwickelt
+Überprüfung mit Codex, Claude und Gemini. Die architektonische Entscheidung, Editorial
+Die Veröffentlichungsbehörde und die endgültige Veröffentlichungsbehörde bleiben beim Autor.</em></p>
+
+  </article>
+
+  <script>
+    const button = document.getElementById("copy-medium");
+    const status = document.getElementById("copy-status");
+    const article = document.getElementById("medium-article");
+
+    button.addEventListener("click", () => {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(article);
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      const copied = document.execCommand("copy");
+      status.textContent = copied
+        ? "Copied as formatted text."
+        : "Selected — press Cmd/Ctrl+C.";
+
+      if (copied) {
+        selection.removeAllRanges();
+      }
+    });
+  </script>
+</body>
+</html>
