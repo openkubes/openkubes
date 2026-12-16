@@ -122,7 +122,8 @@ def check(site, baseline):
             assert len(html.find("div", **{"class": "ok-language-switcher"})) == 1, route
             assert html.find("span", lang=lang, **{"aria-current": "true"}), route
             target, other = (de, "de") if lang == "en" else (en, "en")
-            assert html.find("a", rel="alternate", href=target, hreflang=other), route
+            switch_target = "/?lang=en" if target == "/" else target
+            assert html.find("a", rel="alternate", href=switch_target, hreflang=other), route
             if lang == "de":
                 missing = check_local_links(site, route, html)
                 if missing:
