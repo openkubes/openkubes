@@ -1,5 +1,6 @@
 {% extends "main.html" %}
 {% set article = page.meta %}
+{% set social_image = (site_root or config.site_url) ~ article.social_image %}
 {% set locale = {"en": "en_US", "de": "de_DE"} %}
 {% set names = {"en": "English", "de": "Deutsch"} %}
 {% set image_alt = {
@@ -9,8 +10,10 @@
 
 {% block extrahead %}
   {{ super() }}
+  {% if not language_alternates %}
   <link rel="alternate" hreflang="{{ article.lang }}" href="{{ page.canonical_url | e }}">
   <link rel="alternate" hreflang="{{ article.translation.lang }}" href="{{ (config.site_url ~ article.translation.url) | e }}">
+  {% endif %}
   <meta name="author" content="{{ article.author | e }}">
   {% if article.draft %}
     <meta name="robots" content="noindex">
@@ -24,7 +27,7 @@
   <meta property="og:title" content="{{ page.title | e }}">
   <meta property="og:description" content="{{ article.description | e }}">
   <meta property="og:url" content="{{ page.canonical_url | e }}">
-  <meta property="og:image" content="{{ (config.site_url ~ article.social_image) | e }}">
+  <meta property="og:image" content="{{ social_image | e }}">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -32,7 +35,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ page.title | e }}">
   <meta name="twitter:description" content="{{ article.description | e }}">
-  <meta name="twitter:image" content="{{ (config.site_url ~ article.social_image) | e }}">
+  <meta name="twitter:image" content="{{ social_image | e }}">
   <meta name="twitter:image:alt" content="{{ image_alt[article.lang] }}">
 {% endblock %}
 
@@ -44,9 +47,10 @@
       {{ article.author | e }}
       {% if not article.draft %}
         <span aria-hidden="true">·</span>
-        <time datetime="{{ article.date }}">{{ article.date }}</time>
+        <time datetime="{{ article.date }}">{{ article.date.strftime('%d.%m.%Y') if language_switcher and article.lang == 'de' else article.date }}</time>
       {% endif %}
     </p>
+    {% if not language_switcher %}
     <nav class="ok-article-languages" aria-label="{{ 'Artikelsprache' if article.lang == 'de' else 'Article language' }}">
       {% for code, name in names.items() %}
         {% if code == article.lang %}
@@ -56,6 +60,7 @@
         {% endif %}
       {% endfor %}
     </nav>
+    {% endif %}
   </div>
   {{ page.content }}
 {% endblock %}

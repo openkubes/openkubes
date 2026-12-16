@@ -28,19 +28,23 @@
     });
     if (!diagrams.length) return;
 
+    const de = document.documentElement.lang === "de";
+    const dialogLabel = de ? "Vergrößertes SVG-Diagramm" : "Enlarged SVG diagram";
+    const diagramLabel = de ? "SVG-Architekturdiagramm" : "SVG architecture diagram";
+    const enlarge = de ? "Diagramm vergrößern: " : "Enlarge diagram: ";
     const dialog = document.createElement("dialog");
     dialog.className = "ok-research-lightbox";
-    dialog.setAttribute("aria-label", "Enlarged SVG diagram");
+    dialog.setAttribute("aria-label", dialogLabel);
     const inner = document.createElement("div");
     inner.className = "ok-research-lightbox__inner";
     const closeButton = document.createElement("button");
     closeButton.type = "button";
     closeButton.className = "ok-research-lightbox__close";
-    closeButton.textContent = "Close ×";
-    closeButton.setAttribute("aria-label", "Close enlarged diagram");
+    closeButton.textContent = de ? "Schließen ×" : "Close ×";
+    closeButton.setAttribute("aria-label", de ? "Vergrößertes Diagramm schließen" : "Close enlarged diagram");
     const image = document.createElement("img");
     image.className = "ok-research-lightbox__image";
-    image.alt = "Enlarged diagram";
+    image.alt = de ? "Vergrößertes Diagramm" : "Enlarged diagram";
     inner.append(closeButton, image);
     dialog.append(inner);
     document.body.append(dialog);
@@ -49,7 +53,7 @@
     function close() { dialog.close(); }
     function open(source, element, alt) {
       trigger = element;
-      image.alt = alt || "Enlarged SVG diagram";
+      image.alt = alt || dialogLabel;
       image.src = source;
       dialog.showModal();
       closeButton.focus();
@@ -68,9 +72,9 @@
     diagrams.forEach(function (img) {
       const anchor = img.closest("a[href]");
       const source = anchor ? anchor.href : img.src;
-      const alt = img.alt || "SVG architecture diagram";
+      const alt = img.alt || diagramLabel;
       if (anchor) {
-        anchor.setAttribute("aria-label", "Enlarge diagram: " + alt);
+        anchor.setAttribute("aria-label", enlarge + alt);
         anchor.addEventListener("click", function (event) {
           // Keep modifiers and contextual actions native: new tabs remain possible.
           if (event.defaultPrevented || event.button !== 0 ||
@@ -82,7 +86,7 @@
         // A plain Markdown image becomes a keyboard-operable control.
         img.tabIndex = 0;
         img.setAttribute("role", "button");
-        img.setAttribute("aria-label", "Enlarge diagram: " + alt);
+        img.setAttribute("aria-label", enlarge + alt);
         img.classList.add("ok-svg-lightbox-trigger");
         img.addEventListener("click", function () { open(source, img, alt); });
         img.addEventListener("keydown", function (event) {
