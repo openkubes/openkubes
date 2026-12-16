@@ -28,7 +28,7 @@ text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fi
 <path d="M367 413V454" class="arrow"/><rect x="390" y="421" width="130" height="28" rx="7" class="muted"/><text x="455" y="441" text-anchor="middle" class="small">Docker API</text>
 <rect x="105" y="465" width="525" height="92" rx="13" class="host"/><text x="367" y="505" text-anchor="middle" class="node">Lokaler Docker-Daemon</text><text x="367" y="532" text-anchor="middle" class="small">(Colima VM oder Linux Docker Host)</text>
 <path d="M367 557V582H210V610" class="arrow"/><path d="M367 582H525V610" class="arrow"/>
-<rect x="70" y="620" width="280" height="112" rx="13" class="container"/><text x="210" y="660" text-anchor="middle" class="node">Docker-Behälter</text><text x="210" y="687" text-anchor="middle" class="small">Steuerflugzeug-Maschine</text>
+<rect x="70" y="620" width="280" height="112" rx="13" class="container"/><text x="210" y="660" text-anchor="middle" class="node">Docker-Behälter</text><text x="210" y="687" text-anchor="middle" class="small">Control-Plane-Machine</text>
 <rect x="385" y="620" width="280" height="112" rx="13" class="container"/><text x="525" y="660" text-anchor="middle" class="node">Docker-Behälter</text><text x="525" y="687" text-anchor="middle" class="small">Arbeitsmaschine</text>
 <path d="M210 732V790" class="arrow"/><path d="M525 732V790" class="arrow"/>
 <rect x="83" y="744" width="254" height="31" rx="8" class="muted"/><text x="210" y="765" text-anchor="middle" class="small">kubeadm + kubelet</text>
@@ -41,13 +41,13 @@ text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fi
 <path d="M1072 413V462H915V520" class="arrow"/><path d="M1072 462H1230V520" class="arrow"/>
 <rect x="780" y="530" width="270" height="120" rx="13" class="host"/><text x="915" y="570" text-anchor="middle" class="node">Bestehender Linux-Host</text><text x="915" y="598" text-anchor="middle" class="small">BYOH-Agent · Host 1</text>
 <rect x="1095" y="530" width="270" height="120" rx="13" class="host"/><text x="1230" y="570" text-anchor="middle" class="node">Bestehender Linux-Host</text><text x="1230" y="598" text-anchor="middle" class="small">BYOH-Agent · Host 2</text>
-<rect x="786" y="438" width="258" height="56" rx="9" class="muted"/><text x="915" y="460" text-anchor="middle" class="small">registrierter Gastgeber /</text><text x="915" y="481" text-anchor="middle" class="small">Lebenszyklus der Infrastruktur</text>
-<rect x="1101" y="438" width="258" height="56" rx="9" class="muted"/><text x="1230" y="460" text-anchor="middle" class="small">registrierter Gastgeber /</text><text x="1230" y="481" text-anchor="middle" class="small">Lebenszyklus der Infrastruktur</text>
+<rect x="786" y="438" width="258" height="56" rx="9" class="muted"/><text x="915" y="460" text-anchor="middle" class="small">registrierter Host /</text><text x="915" y="481" text-anchor="middle" class="small">Lebenszyklus der Infrastruktur</text>
+<rect x="1101" y="438" width="258" height="56" rx="9" class="muted"/><text x="1230" y="460" text-anchor="middle" class="small">registrierter Host /</text><text x="1230" y="481" text-anchor="middle" class="small">Lebenszyklus der Infrastruktur</text>
 <path d="M915 650V790" class="arrow"/><path d="M1230 650V790" class="arrow"/>
 <rect x="786" y="704" width="258" height="56" rx="9" class="muted"/><text x="915" y="738" text-anchor="middle" class="small">Maschine Bootstrap / verbinden</text>
 <rect x="1101" y="704" width="258" height="56" rx="9" class="muted"/><text x="1230" y="738" text-anchor="middle" class="small">Maschine Bootstrap / verbinden</text>
 <rect x="800" y="800" width="545" height="65" rx="13" class="outR"/><text x="1072" y="841" text-anchor="middle" class="node white">BYOH Workload-Cluster</text>
 <!-- footer -->
 <text x="720" y="940" text-anchor="middle" class="foot">Der Docker Daemon ist der Infrastruktur-Host für CAPD Containermaschinen.</text>
-<text x="720" y="967" text-anchor="middle" class="foot">Es ist nicht selbst ein Kubernetes Arbeiterknoten.</text>
+<text x="720" y="967" text-anchor="middle" class="foot">Es ist nicht selbst ein Kubernetes Worker-Knoten.</text>
 </svg>

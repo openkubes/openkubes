@@ -10,7 +10,7 @@
 <title>n1</title>
 <path fill="#eae6ff" stroke="#5e4db2" d="M373.5,-402C373.5,-402 189.5,-402 189.5,-402 183.5,-402 177.5,-396 177.5,-390 177.5,-390 177.5,-376 177.5,-376 177.5,-370 183.5,-364 189.5,-364 189.5,-364 373.5,-364 373.5,-364 379.5,-364 385.5,-370 385.5,-376 385.5,-376 385.5,-390 385.5,-390 385.5,-396 379.5,-402 373.5,-402"/>
 <text text-anchor="middle" x="281.5" y="-386.2" font-family="DejaVu Sans" font-size="11.00">1 VSO → Vault: VaultConnection</text>
-<text text-anchor="middle" x="281.5" y="-374.2" font-family="DejaVu Sans" font-size="11.00">(Gastgeber LB, SNI, CA)</text>
+<text text-anchor="middle" x="281.5" y="-374.2" font-family="DejaVu Sans" font-size="11.00">(Host-LB, SNI, CA)</text>
 </g>
 <!-- n2 -->
 <g id="node2" class="node">

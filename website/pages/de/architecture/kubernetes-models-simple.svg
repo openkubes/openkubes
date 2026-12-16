@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 730" role="img" aria-labelledby="models-title models-description">
 <title id="models-title">Vier Kubernetes-Modelle — verschiedene Steuerebenen und Arbeitnehmergrenzen</title>
-<desc id="models-description">Vereinfachter visueller Vergleich: Classic CAPI/BYOH verfügt über ein spezielles Steuerflugzeug und eigene Mitarbeiter; Shared-Node vCluster nutzt ein virtuelles Steuerflugzeug mit Gastarbeitern; VNC/KubeVirt bietet eine Gästekontrollmaschine und Gastarbeiter-VMs auf einem KubeVirt-Host; Hosted Control Planes trennen das gehostete Management von Arbeitermaschinen und bleiben eine Bewertungsrichtung.</desc>
+<desc id="models-description">Vereinfachter visueller Vergleich: Classic CAPI/BYOH verfügt über ein spezielles Control Plane und eigene Mitarbeiter; Shared-Node vCluster nutzt ein virtuelles Control Plane mit Gast-Workern; VNC/KubeVirt bietet eine Gast-Control-Plane und Gast-Worker-VMs auf einem KubeVirt-Host; Hosted Control Planes trennen das gehostete Management von Arbeitermaschinen und bleiben eine Bewertungsrichtung.</desc>
 <rect width="1120" height="730" fill="#F7FAFE"/>
 <rect width="1120" height="8" fill="#1679DA"/>
 <text x="48" y="58" font-size="34" font-weight="800" fill="#102846" text-anchor="start" font-family="Arial,Helvetica,sans-serif">VIER KUBERNETES MODELLE</text>
@@ -45,7 +45,7 @@
 <rect x="38" y="392" width="511" height="281" rx="20" fill="#FFFFFF" stroke="#D3E1ED" stroke-width="2"/>
 <rect x="38" y="392" width="511" height="7" rx="3" fill="#7F5BB4" stroke="none" stroke-width="1"/>
 <text x="63" y="441" font-size="32" font-weight="800" fill="#102846" text-anchor="start" font-family="Arial,Helvetica,sans-serif">VNC / KubeVirt</text>
-<text x="63" y="472" font-size="21" font-weight="500" fill="#546A81" text-anchor="start" font-family="Arial,Helvetica,sans-serif">Gast CP · Gastarbeiter</text>
+<text x="63" y="472" font-size="21" font-weight="500" fill="#546A81" text-anchor="start" font-family="Arial,Helvetica,sans-serif">Gast CP · Gast-Worker</text>
 <rect x="176" y="495" width="224" height="48" rx="11" fill="#F0EAFE" stroke="#7F5BB4" stroke-width="2"/>
 <text x="288" y="526" font-size="14.8" font-weight="700" fill="#7F5BB4" text-anchor="middle" font-family="Arial,Helvetica,sans-serif">GESAMTBER. EG</text>
 <line x1="288" y1="543" x2="288" y2="564" stroke="#7F5BB4" stroke-width="3" stroke-linecap="round"/>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850" role="img" aria-labelledby="title desc">
 <title id="title">OpenShell trifft OpenKubes — gehostet und externe AI-Agent-Architektur</title>
-<desc id="desc">OpenKubes Console über zwei separate Agentenpfade: gehostete Agenten in einer OpenShell Candidate Sandbox und externe Agenten in unabhängig verwalteten Laufzeiten. Beide verwenden nicht-autoritative Diagnose- und Kandidatenvorschläge Schnittstellen, dann vertrauenswürdige Überprüfung, Politik, Ausführung, Versöhnung und unabhängige Beweise.</desc>
+<desc id="desc">OpenKubes Console über zwei separate Agentenpfade: gehostete Agenten in einer OpenShell Candidate Sandbox und externe Agenten in unabhängig verwalteten Laufzeiten. Beide verwenden nicht-autoritative Diagnose- und Kandidatenvorschläge Schnittstellen, dann vertrauenswürdige Überprüfung, Politik, Ausführung, Sollzustandsabgleich und unabhängige Nachweise.</desc>
 <defs>
 <style>.heading{font:700 28px system-ui,Arial,sans-serif;fill:#17283b}.sub{font:400 19px system-ui,Arial,sans-serif;fill:#526477}.mid{font:600 23px system-ui,Arial,sans-serif;fill:#17283b}.small{font:400 17px system-ui,Arial,sans-serif;fill:#526477}.line{stroke:#426885;stroke-width:3;fill:none;stroke-linejoin:round;stroke-linecap:round}.edge{fill:#426885}</style>
 <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10" fill="#426885"/></marker>
