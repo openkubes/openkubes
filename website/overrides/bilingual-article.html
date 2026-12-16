@@ -1,0 +1,61 @@
+{% extends "main.html" %}
+{% set article = page.meta %}
+{% set locale = {"en": "en_US", "de": "de_DE"} %}
+{% set names = {"en": "English", "de": "Deutsch"} %}
+{% set image_alt = {
+  "en": "The five levels of the Kubernautic Autonomy Model, from observing to tuning parameters",
+  "de": "Die fünf Stufen des Kubernautic Autonomy Model, vom Beobachten bis zum Anpassen von Parametern"
+} %}
+
+{% block extrahead %}
+  {{ super() }}
+  <link rel="alternate" hreflang="{{ article.lang }}" href="{{ page.canonical_url | e }}">
+  <link rel="alternate" hreflang="{{ article.translation.lang }}" href="{{ (config.site_url ~ article.translation.url) | e }}">
+  <meta name="author" content="{{ article.author | e }}">
+  {% if article.draft %}
+    <meta name="robots" content="noindex">
+  {% else %}
+    <meta property="article:published_time" content="{{ article.date }}">
+  {% endif %}
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="{{ config.site_name | e }}">
+  <meta property="og:locale" content="{{ locale[article.lang] }}">
+  <meta property="og:locale:alternate" content="{{ locale[article.translation.lang] }}">
+  <meta property="og:title" content="{{ page.title | e }}">
+  <meta property="og:description" content="{{ article.description | e }}">
+  <meta property="og:url" content="{{ page.canonical_url | e }}">
+  <meta property="og:image" content="{{ (config.site_url ~ article.social_image) | e }}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{ image_alt[article.lang] }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ page.title | e }}">
+  <meta name="twitter:description" content="{{ article.description | e }}">
+  <meta name="twitter:image" content="{{ (config.site_url ~ article.social_image) | e }}">
+  <meta name="twitter:image:alt" content="{{ image_alt[article.lang] }}">
+{% endblock %}
+
+{% block content %}
+  {% include "partials/actions.html" %}
+  <h1>{{ page.title | e }}</h1>
+  <div class="ok-article-byline">
+    <p class="ok-editorial-dates">
+      {{ article.author | e }}
+      {% if not article.draft %}
+        <span aria-hidden="true">·</span>
+        <time datetime="{{ article.date }}">{{ article.date }}</time>
+      {% endif %}
+    </p>
+    <nav class="ok-article-languages" aria-label="{{ 'Artikelsprache' if article.lang == 'de' else 'Article language' }}">
+      {% for code, name in names.items() %}
+        {% if code == article.lang %}
+          <span lang="{{ code }}" aria-current="true">{{ name }}</span>
+        {% else %}
+          <a lang="{{ code }}" hreflang="{{ code }}" rel="alternate" href="{{ article.translation.url | url }}">{{ name }}</a>
+        {% endif %}
+      {% endfor %}
+    </nav>
+  </div>
+  {{ page.content }}
+{% endblock %}

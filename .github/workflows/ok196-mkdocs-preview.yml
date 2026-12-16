@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   preview:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout website repository
         uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
       - run: pip install -r website/requirements-mkdocs.txt
       - run: python -m unittest discover -s website/tests -p 'test_byoh_guide.py'
       - run: python website/scripts/build-docs.py
-      - run: python website/scripts/stage-legacy.py
+      - run: python website/scripts/stage-legacy.py --preview-autonomy
       - run: node --test website/tests/test_*.cjs
       - run: mkdocs build --strict
       - run: python website/scripts/preserve-homepage.py
@@ -64,6 +64,18 @@ jobs:
           path: .mkdocs-site/
           if-no-files-found: error
           include-hidden-files: true
+      - name: Capture and check the bilingual Blog preview
+        timeout-minutes: 5
+        run: |
+          pip install playwright==1.59.0
+          python -m playwright install --with-deps chromium
+          python website/tests/capture_founder_article.py .mkdocs-site "$RUNNER_TEMP/wp01-screenshots"
+      - name: Upload desktop and mobile Blog screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp01-autonomy-blog-screenshots
+          path: ${{ runner.temp }}/wp01-screenshots/
+          if-no-files-found: error
       - name: Build GitHub Pages candidate (no publication)
         run: bash website/scripts/build-github-pages.sh
       - name: Upload GitHub Pages production candidate (not deploy)

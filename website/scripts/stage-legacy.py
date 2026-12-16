@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Stage selected public articles and media without editing source docs."""
+import argparse
 from pathlib import Path
 import shutil
 from blog_editorial_dates import stage_article
+from founder_article import stage_founder_article
 from public_knowledge_graph import stage_public_graph
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,6 +27,10 @@ ARTICLES = (
     "openkubes-ai-immortal-mind-manifesto.md",
 )
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preview-autonomy", action="store_true",
+                        help="Include the bilingual founder article in the review artifact.")
+    args = parser.parse_args()
     if not (TARGET / "index.md").exists():
         raise SystemExit("Run build-docs.py first.")
     for name in ARTICLES:
@@ -44,6 +50,7 @@ def main():
         destination = TARGET / section
         destination.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_page, destination / "index.md")
+    stage_founder_article(pages / "blog", TARGET / "blog", preview=args.preview_autonomy)
     feature_diagram = pages / "features/platform-capabilities.svg"
     if not feature_diagram.is_file() or feature_diagram.is_symlink():
         raise SystemExit("Missing native Features diagram")
