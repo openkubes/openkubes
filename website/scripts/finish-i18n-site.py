@@ -21,6 +21,13 @@ from localize_homepage import german_homepage
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 GRAPH = re.compile(r"^const data\s*=\s*(.+?);\s*^", re.M | re.S)
+HOMEPAGE_LANGUAGE_REDIRECT = """<script>
+if (location.pathname === "/" && /^de(?:-|$)/i.test(navigator.language)
+    && new URLSearchParams(location.search).get("lang") !== "en") {
+  location.replace("/de/" + location.search + location.hash);
+}
+</script>
+"""
 
 
 class PageText(HTMLParser):
@@ -167,11 +174,15 @@ def main():
         en_path = route_path(en)
         if en == "/" or en in standalone or en.endswith(".html") and en != "/404.html":
             html = en_path.read_text(encoding="utf-8")
-            en_path.write_text(enhance(html, en, "en", fragment, wordmark, en, de), encoding="utf-8")
+            en_html = enhance(html, en, "en", fragment, wordmark, en, de)
             if en == "/":
                 route_path(de).write_text(
                     enhance(german_homepage(html), de, "de", fragment, wordmark, en, de), encoding="utf-8",
                 )
+                en_html = en_html.replace(
+                    "</title>", "</title>\n" + HOMEPAGE_LANGUAGE_REDIRECT, 1,
+                )
+            en_path.write_text(en_html, encoding="utf-8")
         if en in standalone:
             relative = en.lstrip("/")
             de_path = route_path(de)

@@ -3,7 +3,7 @@
     {% if code == language_switcher.lang %}
       <span lang="{{ code }}" aria-current="true" aria-label="{{ name }}">{{ code | upper }}</span>
     {% else %}
-      <a lang="{{ code }}" hreflang="{{ code }}" href="{{ language_switcher.target }}"
+      <a lang="{{ code }}" hreflang="{{ code }}" href="{{ '/?lang=en' if language_switcher.target == '/' else language_switcher.target }}"
         {% if language_switcher.paired %} rel="alternate"{% endif %}
         aria-label="{{ language_switcher.label }}" title="{{ language_switcher.label }}">{{ code | upper }}</a>
     {% endif %}
