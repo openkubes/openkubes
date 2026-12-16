@@ -12,7 +12,7 @@ hide:
 <p class="ok-features-kicker">OPEN SOURCE · KUBERNETES · PLATFORM ENGINEERING</p>
 <h2>Ihr Kubernetes-Meta-Framework</h2>
 <p>Bauen Sie Ihre eigene Kubernetes-Distribution. Entwerfen, bauen und betreiben Sie souveräne Kubernetes-Plattformen mit wiederverwendbaren Infrastruktur-Blueprints, deklarativen Verträgen und überprüfbarer Automatisierung.</p>
-<p><strong>OpenKubes definiert das Framework. OKP weist seine Praxistauglichkeit nach.</strong> OpenKubes Platform (OKP) ist die Referenzdistribution. Verwenden Sie sie wie bereitgestellt, passen Sie sie an oder bauen Sie eine eigene Distribution, die den OpenKubes-Verträgen entspricht.</p>
+<p><strong>OpenKubes definiert das Framework. OKP zeigt, dass das Framework läuft.</strong> OpenKubes Platform (OKP) ist die Referenzdistribution. Verwenden Sie sie wie bereitgestellt, passen Sie sie an oder bauen Sie eine eigene Distribution, die den OpenKubes-Verträgen entspricht.</p>
 <div class="ok-features-actions"><a class="ok-features-primary" href="/de/features/">Funktionen entdecken</a><a href="/de/getting-started/">Erste Schritte</a></div>
 </div>
 
