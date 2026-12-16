@@ -9,9 +9,7 @@
   grid-column: -2;
 }
 
-@media (max-width: 720px) {
-  .ok-global-nav__socials:has(> .ok-language-switcher) { margin-inline-start: auto; }
-}
+.ok-global-nav__socials:has(> .ok-language-switcher) { margin-inline-start: auto; }
 
 .ok-language-switcher__trigger {
   display: flex;

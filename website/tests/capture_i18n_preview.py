@@ -23,6 +23,7 @@ def check_layout(page):
         const nav = document.querySelector('.ok-global-nav');
         const viewport = document.documentElement.clientWidth;
         const bounds = nav.getBoundingClientRect();
+        const inner = nav.querySelector('.ok-global-nav__inner').getBoundingClientRect();
         const control = nav.querySelector('.ok-language-switcher');
         const switcher = control.getBoundingClientRect();
         const bluesky = nav.querySelector('.ok-global-nav__bluesky');
@@ -30,8 +31,9 @@ def check_layout(page):
             || bluesky.getBoundingClientRect().right > switcher.left)) return false;
         return document.documentElement.scrollWidth <= viewport + 1
             && bounds.left >= 0 && bounds.right <= viewport + 1
-            && switcher.left >= 0 && switcher.right <= viewport + 1;
-    }"""), page.url
+            && switcher.left >= 0 && switcher.right <= viewport + 1
+            && Math.abs(inner.right - switcher.right) <= 1;
+    }"""), f"Header alignment at {page.viewport_size['width']}px on {page.url}"
 
 
 def check_language_dropdown(page, output, device, lang):
@@ -237,14 +239,16 @@ def capture(browser, base, output):
         print(f"{device}: eight views, language dropdown and contextual switching, German Features links, diagrams, search and navigation PASS")
         page.close()
 
-    for width in (320, 768, 1080, 1245):
+    for width in (320, 720, 721, 768, 1024, 1079, 1080, 1245):
         page = browser.new_page(locale="en-US", viewport={"width": width, "height": 900},
                                 reduced_motion="reduce")
         for route in ("/", "/de/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
             assert page.goto(base + route).ok
             check_layout(page)
+            if width == 768 and route == "/de/":
+                check_language_dropdown(page, output, "tablet", "de")
         page.close()
-    print("Navigation and switcher fit at 320, 768, 1080 and 1245 CSS pixels")
+    print("Language dropdown reaches the right edge at 320, 720, 721, 768, 1024, 1079, 1080 and 1245 CSS pixels")
 
 
 def main():
