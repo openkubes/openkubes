@@ -1,4 +1,4 @@
-"""Exercise the language switcher, navigation, diagrams and search in Chromium."""
+"""Exercise the shared homepage, navigation, diagrams and search in Chromium."""
 
 import argparse
 from functools import partial
@@ -22,9 +22,9 @@ def check_layout(page):
     assert page.evaluate("""() => {
         const nav = document.querySelector('.ok-global-nav');
         const viewport = document.documentElement.clientWidth;
-        const switcher = nav.querySelector('.ok-language-switcher').getBoundingClientRect();
+        const bounds = nav.getBoundingClientRect();
         return document.documentElement.scrollWidth <= viewport + 1
-            && switcher.left >= 0 && switcher.right <= viewport + 1;
+            && bounds.left >= 0 && bounds.right <= viewport + 1;
     }"""), page.url
 
 
@@ -59,11 +59,25 @@ def capture(browser, base, output):
         page.on("response", lambda response: failed.append(response.url)
                 if response.url.startswith(base) and response.status >= 400 else None)
         for label, (en, de) in zip(VIEWS, PAIRS.items(), strict=True):
-            for lang, route, other in (("en", en, de), ("de", de, en)):
+            for lang, route in (("en", en), ("de", de)):
                 assert page.goto(base + route).ok
                 check_layout(page)
-                switch = page.locator(".ok-language-switcher")
-                expect(switch.locator(f'[lang="{lang}"]')).to_have_attribute("aria-current", "true")
+                expect(page.locator("html")).to_have_attribute("lang", lang)
+                expect(page.locator(".ok-language-switcher")).to_have_count(0)
+                if label == "home":
+                    expect(page.locator(".meta-hero__framework")).to_have_text(
+                        "Your Kubernetes Meta-Framework." if lang == "en" else "Ihr Kubernetes-Meta-Framework."
+                    )
+                    expect(page.locator(".home-v2 > section")).to_have_count(6)
+                    video = page.locator(".platform-hero video")
+                    expect(video).to_be_visible()
+                    page.wait_for_function("""() => {
+                        const video = document.querySelector('.platform-hero video');
+                        return video.readyState >= 2 && !video.paused;
+                    }""")
+                    expect(page.locator("[data-ok-typed]")).to_contain_text(
+                        "Contracts First." if lang == "en" else "Verträge zuerst."
+                    )
                 if label == "autonomy":
                     diagram = page.locator(".md-content img").first
                     assert diagram.evaluate("async image => { await image.decode(); return image.naturalWidth > 0 }")
@@ -80,9 +94,6 @@ def capture(browser, base, output):
                         "async image => { await image.decode(); return image.naturalWidth > 0 }"
                     )
                 page.screenshot(path=output / f"{label}-{lang}-{device}.png")
-                switch.locator("a").click()
-                expect(page).to_have_url(base + other)
-                expect(page.locator("html")).to_have_attribute("lang", "de" if lang == "en" else "en")
 
         page.goto(base + "/de/")
         page.get_by_role("navigation", name="OpenKubes Hauptnavigation").get_by_role(
@@ -93,9 +104,7 @@ def capture(browser, base, output):
         page.locator(".md-content a").filter(has_text="Autonomie wird nicht versprochen").click()
         expect(page).to_have_url(base + DE_ARTICLE)
 
-        assert page.goto(base + "/knowledge-graph/").ok
-        expect(page.locator(".ok-language-switcher a")).to_have_attribute("aria-label", "Deutsch")
-        page.locator(".ok-language-switcher a").click()
+        page.get_by_role("navigation", name="OpenKubes Hauptnavigation").get_by_role("link", name="Wissen").click()
         expect(page).to_have_url(base + "/de/knowledge-graph/")
         page.goto(base + OLD_DE_ARTICLE)
         expect(page).to_have_url(base + DE_ARTICLE)
@@ -123,16 +132,16 @@ def capture(browser, base, output):
                 expect(page.locator("svg .node").first).to_be_attached()
             page.screenshot(path=output / f'{path.strip("/").replace("/", "-")}-{device}.png')
         assert not failed, failed
-        print(f"{device}: all eight views, contextual switching, diagrams, localized search and navigation PASS")
+        print(f"{device}: all eight views, shared homepage, diagrams, localized search and navigation PASS")
         page.close()
 
     for width in (320, 768, 1080):
         page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
-        for route in ("/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
+        for route in ("/", "/de/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
             assert page.goto(base + route).ok
             check_layout(page)
         page.close()
-    print("Switch and page fit at 320, 768 and 1080 CSS pixels")
+    print("Navigation and page fit at 320, 768 and 1080 CSS pixels")
 
 
 def main():

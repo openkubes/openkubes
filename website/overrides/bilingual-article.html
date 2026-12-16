@@ -47,10 +47,10 @@
       {{ article.author | e }}
       {% if not article.draft %}
         <span aria-hidden="true">·</span>
-        <time datetime="{{ article.date }}">{{ article.date.strftime('%d.%m.%Y') if language_switcher and article.lang == 'de' else article.date }}</time>
+        <time datetime="{{ article.date }}">{{ article.date.strftime('%d.%m.%Y') if site_locale and article.lang == 'de' else article.date }}</time>
       {% endif %}
     </p>
-    {% if not language_switcher %}
+    {% if not site_locale %}
     <nav class="ok-article-languages" aria-label="{{ 'Artikelsprache' if article.lang == 'de' else 'Article language' }}">
       {% for code, name in names.items() %}
         {% if code == article.lang %}

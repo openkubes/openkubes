@@ -1,0 +1,139 @@
+# German text and accessibility labels for the shared HTML homepage.
+# Keep product names and wordmark characters in the shared list.
+shared:
+  - "O"
+  - "p"
+  - "e"
+  - "n"
+  - "K"
+  - "u"
+  - "b"
+  - "s"
+  - "."
+  - "A"
+  - ". 🚀"
+  - "·"
+  - OpenKubes
+  - Slack
+  - Blog
+  - Community
+  - Open Source.
+  - Intelligent.
+  - Open source · Kubernetes · Platform Engineering
+  - Meta-Framework.
+  - BYOH
+  - vCluster
+  - VNC
+  - HCP
+  - Security First
+  - Observability
+  - Governance
+  - Repositories
+  - Kubernauts GmbH
+  - Clouds Sky GmbH
+  - contact@kubernauts.de
+  - github.com/openkubes/openkubes
+copy:
+  "OpenKubes | Kubernetes Meta-Framework — Build Your Own Distribution": "OpenKubes | Kubernetes-Meta-Framework für Ihre eigene Distribution"
+  "OpenKubes is the open-source Kubernetes meta-framework for building your own sovereign platform distribution. Contracts first, evidence driven, human controlled.": "OpenKubes ist das Open-Source-Kubernetes-Meta-Framework für Ihre eigene souveräne Distribution. Verträge und Nachweise bilden die Grundlage. Menschen behalten die Kontrolle."
+  "OpenKubes — Your Kubernetes Meta-Framework": "OpenKubes – Ihr Kubernetes-Meta-Framework"
+  "Build your own Kubernetes distribution. An open-source, contracts-first framework for sovereign Kubernetes platforms.": "Bauen Sie Ihre eigene Kubernetes-Distribution. OpenKubes ist ein vertragsbasiertes Open-Source-Framework für souveräne Kubernetes-Plattformen."
+  "OpenKubes Kubernetes platform architecture and cluster overview": "Architektur und Clusterübersicht der OpenKubes-Plattform"
+  "Build your own Kubernetes distribution with open-source blueprints, declarative contracts and evidence-driven operations.": "Bauen Sie Ihre eigene Kubernetes-Distribution mit offenen Blueprints, deklarativen Verträgen und nachweisgestütztem Betrieb."
+  "Open-source Kubernetes meta-framework for building sovereign platform distributions with reusable blueprints and declarative contracts.": "Open-Source-Kubernetes-Meta-Framework für souveräne Plattformdistributionen mit wiederverwendbaren Blueprints und deklarativen Verträgen."
+  OpenKubes primary navigation: OpenKubes Hauptnavigation
+  OpenKubes Home: OpenKubes Startseite
+  Home: Startseite
+  Features: Funktionen
+  Architecture: Architektur
+  Knowledge: Wissen
+  Research: Forschung
+  Tutorials: Anleitungen
+  OpenKubes GitHub repositories: OpenKubes-Repositories auf GitHub
+  All OpenKubes repositories: Alle OpenKubes-Repositories
+  Join OpenKubes on Slack: Zur OpenKubes-Community auf Slack
+  Join us on Slack: Auf Slack mitmachen
+  Kubernauts on X: Kubernauts auf X
+  Follow Kubernauts on X: Kubernauts auf X folgen
+  Kubernauts on Bluesky: Kubernauts auf Bluesky
+  Follow Kubernauts on Bluesky: Kubernauts auf Bluesky folgen
+  OpenKubes community support: Hilfe aus der OpenKubes-Community
+  Get support. Contribute. Join us on: Holen Sie sich Hilfe und wirken Sie mit. Treffen Sie uns auf
+  THE OPENKUBES PHILOSOPHY: DIE OPENKUBES-PHILOSOPHIE
+  Contracts First.: Verträge zuerst.
+  OpenKubes. Contracts First. Evidence Driven. Human Controlled. Sovereign by Design.: OpenKubes. Verträge zuerst. Durch Nachweise gesteuert. Unter menschlicher Kontrolle. Auf Souveränität ausgelegt.
+  Pause animation: Animation anhalten
+  The Sovereign Kubernetes Stack.: Der souveräne Kubernetes-Stack.
+  Trustworthy.: Vertrauenswürdig.
+  "Your Kubernetes ": Ihr Kubernetes-
+  Build Your Own Kubernetes Distribution.: Bauen Sie Ihre eigene Kubernetes-Distribution.
+  Design, build, and operate sovereign Kubernetes platforms with reusable infrastructure blueprints, declarative contracts, and evidence-driven automation.: Entwerfen, bauen und betreiben Sie souveräne Kubernetes-Plattformen mit wiederverwendbaren Infrastruktur-Blueprints, deklarativen Verträgen und nachweisgestützter Automatisierung.
+  OpenKubes defines the framework. OKP proves it can run.: OpenKubes definiert das Framework. OKP zeigt, dass es sich betreiben lässt.
+  OpenKubes Platform (OKP) is the reference distribution — use it as provided, adapt it, or build your own OpenKubes-conformant distribution.: OpenKubes Platform (OKP) ist die Referenzdistribution. Setzen Sie OKP direkt ein, passen Sie es an oder erstellen Sie eine eigene Distribution, die den OpenKubes-Verträgen entspricht.
+  Explore Features →: Funktionen entdecken →
+  Get Started →: Erste Schritte →
+  Animated overview of the OpenKubes Kubernetes clusters: Animierter Überblick über die OpenKubes Kubernetes-Cluster
+  "OpenKubes platform clusters: ok-infra, ok-mgmt, ok-shared and ok-ai": "OpenKubes-Plattformcluster: ok-infra, ok-mgmt, ok-shared und ok-ai"
+  Play animation: Animation abspielen
+  Explore architecture: Architektur erkunden
+  Explore Architecture: Architektur erkunden
+  Platform capabilities: Plattformfunktionen
+  One framework. Multiple capabilities.: Ein Framework mit vielen Funktionen.
+  Contracts over components. Evidence over claims.: Verträge haben Vorrang vor Komponenten. Nachweise zählen mehr als Behauptungen.
+  Cluster Lifecycle: Cluster-Lebenszyklus
+  Declarative cluster operations: Deklarativer Clusterbetrieb
+  Infrastructure Freedom: Freie Infrastrukturwahl
+  Your existing hosts: Ihre vorhandenen Hosts
+  Security & Trust: Sicherheit und Vertrauen
+  Explicit authority boundaries: Klar abgegrenzte Befugnisse
+  AI & Agents: KI und Agenten
+  Bounded agent integrations: Agenten mit begrenzten Befugnissen
+  Verifiable cluster visibility: Überprüfbare Sicht auf den Clusterzustand
+  Developer Workspace: Entwicklungsumgebung
+  Bounded AI-assisted coding: KI-gestützte Entwicklung mit definierten Grenzen
+  Explore all platform capabilities →: Alle Plattformfunktionen ansehen →
+  Infrastructure freedom: Freie Infrastrukturwahl
+  Your infrastructure. Your choice.: Ihre Infrastruktur. Ihre Wahl.
+  Your physical or virtual hosts: Ihre physischen oder virtuellen Hosts
+  Virtual Kubernetes control planes: Virtuelle Kubernetes-Control-Planes
+  Nested Kubernetes on virtual machines: Verschachteltes Kubernetes auf virtuellen Maschinen
+  Independently hosted control planes: Separat betriebene Control Planes
+  Secure by Contract · Verified by Evidence · Designed for Recovery: Vertraglich abgesichert · Durch Nachweise geprüft · Auf Wiederherstellung ausgelegt
+  Architecture models have independent implementation and validation requirements.: Jedes Architekturmodell hat eigene Anforderungen an Implementierung und Validierung.
+  Explore the architecture →: Architektur erkunden →
+  Explore the platform: Die Plattform erkunden
+  Meet the OpenKubes Console: Die OpenKubes Console kennenlernen
+  OpenKubes Console prototype — cluster inventory: Prototyp der OpenKubes Console mit Clusterinventar
+  Platform visibility, diagnostics and rehearsals of guarded operations.: Plattformzustand einsehen, Diagnosen durchführen und abgesicherte Betriebsabläufe erproben.
+  Development preview · Local fixture-based evaluation available.: Entwicklungsvorschau · Lokal mit Testdaten evaluierbar.
+  Explore Console: Console erkunden
+  Try it locally: Lokal ausprobieren
+  Explore: Entdecken
+  Explore the OpenKubes Universe: Das OpenKubes Universe entdecken
+  Two illustrated journeys through platform engineering and AI-assisted operations.: Zwei illustrierte Einstiege in Platform Engineering und KI-gestützten Betrieb.
+  Illustrated origin story: Illustrierte Entstehungsgeschichte
+  Meet Oki: Oki kennenlernen
+  Discover platform engineering through an illustrated story about clusters, contracts and trust.: Entdecken Sie Platform Engineering in einer illustrierten Geschichte über Cluster, Verträge und Vertrauen.
+  Explore Oki Universe →: Oki Universe entdecken →
+  Illustrated guide for CIOs & SREs: Illustrierter Leitfaden für CIOs und SREs
+  Meet Aia: Aia kennenlernen
+  See how AI, Crossplane, Cluster API and robotics turn intent into a verifiable platform.: Erfahren Sie, wie KI, Crossplane, Cluster API und Robotik aus Vorgaben eine überprüfbare Plattform machen.
+  Explore Aia →: Aia entdecken →
+  Learn and build: Lernen und bauen
+  Learn. Build. Contribute.: Lernen, bauen und mitwirken.
+  Technical Handbooks: Technische Handbücher
+  Start with the BYOH Advanced Guide.: Beginnen Sie mit dem vertiefenden BYOH-Leitfaden.
+  Engineering Articles: Fachbeiträge
+  Discover architecture and implementation stories.: Lesen Sie Beiträge zu Architektur und Umsetzung.
+  Join the Community: Teil der Community werden
+  Contribute, discuss and collaborate.: Bringen Sie sich ein, diskutieren Sie mit und arbeiten Sie gemeinsam am Projekt.
+  Open Source. Open Architecture. Open Collaboration.: Offener Quellcode, offene Architektur und offene Zusammenarbeit.
+  Contribute: Mitwirken
+  Sponsors & Investors: Sponsoren und Investoren
+  Community & Open Hours →: Community und Sprechstunden →
+  OpenKubes — an open-source Kubernetes platform engineering framework.: OpenKubes ist ein Open-Source-Framework für Kubernetes Platform Engineering.
+  Website operated by: Website betrieben von
+  "· Im Mediapark 4C, 50670 Cologne, Germany ·": "· Im Mediapark 4C, 50670 Köln, Deutschland ·"
+  "Project supporter:": "Unterstützt durch:"
+  Imprint: Impressum
+  Privacy Notice: Datenschutzhinweise

@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const source = readFileSync(new URL('../assets/openkubes-branding.js', `file://${__filename}`), 'utf8');
 
-function setup({ reduced = false, homepage = true } = {}) {
+function setup({ reduced = false, homepage = true, lang = 'en' } = {}) {
   const text = { textContent: 'Contracts First.' };
   const cursor = { hidden: true };
   const button = { hidden: true, attributes: { 'aria-label': 'Pause animation' }, setAttribute(name, value) { this.attributes[name] = value; }, addEventListener(_, fn) { this.click = fn; } };
@@ -16,7 +16,7 @@ function setup({ reduced = false, homepage = true } = {}) {
   const motion = { matches: reduced, addEventListener(_, fn) { this.change = fn; }, removeEventListener() {} };
   const timers = new Map();
   let nextId = 0, observe;
-  const document = { readyState: 'complete', hidden: false,
+  const document = { readyState: 'complete', hidden: false, documentElement: { lang },
     getElementById: () => homepage ? root : null,
     addEventListener: (event, fn) => listeners.set(event, fn),
     removeEventListener: event => listeners.delete(event),
@@ -86,6 +86,17 @@ test('reduced motion shows every principle without timers or controls', () => {
   assert.equal(h.timers.size, 0);
   assert.equal(h.cursor.hidden, true);
   assert.equal(h.button.hidden, true);
+});
+
+test('German homepage shows localized principles and animation controls', () => {
+  const h = setup({ lang: 'de' });
+  assert.equal(h.text.textContent, 'Verträge zuerst.');
+  h.button.click();
+  assert.equal(h.button.attributes['aria-label'], 'Animation fortsetzen');
+  h.button.click();
+  assert.equal(h.button.attributes['aria-label'], 'Animation anhalten');
+  h.motion.matches = true; h.motion.change();
+  assert.equal(h.text.textContent, 'Verträge zuerst. Durch Nachweise gesteuert. Unter menschlicher Kontrolle. Auf Souveränität ausgelegt.');
 });
 
 test('responds to live reduced-motion changes while preserving user pause', () => {
