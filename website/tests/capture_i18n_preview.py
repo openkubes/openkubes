@@ -49,10 +49,38 @@ def check_search(page, base, lang, route, mobile):
     expect(page).to_have_url(base + route)
 
 
+def check_homepage_language(browser, base):
+    suffix = "?ref=language-check#home"
+    for locale, destination, lang in (
+        ("de-DE", "/de/", "de"),
+        ("de-CH", "/de/", "de"),
+        ("en-US", "/", "en"),
+        ("fr-FR", "/", "en"),
+    ):
+        page = browser.new_page(locale=locale)
+        page.set_default_timeout(8_000)
+        page.goto(base + "/" + suffix, wait_until="commit")
+        expect(page).to_have_url(base + destination + suffix)
+        expect(page.locator("html")).to_have_attribute("lang", lang)
+        for route, expected_lang in (("/de/", "de"), (EN_ARTICLE, "en"), (DE_ARTICLE, "de")):
+            page.goto(base + route)
+            expect(page).to_have_url(base + route)
+            expect(page.locator("html")).to_have_attribute("lang", expected_lang)
+        page.close()
+
+    page = browser.new_page(locale="de-DE", java_script_enabled=False)
+    page.goto(base + "/")
+    expect(page).to_have_url(base + "/")
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+    page.close()
+    print("Homepage language redirect, URL parameters, direct article routes and fallback PASS")
+
+
 def capture(browser, base, output):
+    check_homepage_language(browser, base)
     for device, (width, height) in WIDTHS:
         mobile = device == "mobile"
-        page = browser.new_page(viewport={"width": width, "height": height},
+        page = browser.new_page(locale="en-US", viewport={"width": width, "height": height},
                                 reduced_motion="reduce", is_mobile=mobile, has_touch=mobile)
         page.set_default_timeout(8_000)
         failed = []
@@ -136,7 +164,8 @@ def capture(browser, base, output):
         page.close()
 
     for width in (320, 768, 1080):
-        page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+        page = browser.new_page(locale="en-US", viewport={"width": width, "height": 900},
+                                reduced_motion="reduce")
         for route in ("/", "/de/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
             assert page.goto(base + route).ok
             check_layout(page)
