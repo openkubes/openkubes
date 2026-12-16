@@ -42,6 +42,17 @@ def translation_peer(path, lang):
     return data["pairs"].get(path) or data["aliases"].get(path)
 
 
+def switcher(path, lang):
+    peer = translation_peer(path, lang)
+    if lang == "de":
+        target = peer or "/"
+        label = "English" if peer else "English · Home"
+    else:
+        target = peer or "/de/"
+        label = "Deutsch" if peer else "Deutsch · Startseite"
+    return {"lang": lang, "target": target, "label": label, "paired": bool(peer)}
+
+
 def localized_nav(entries, labels):
     translated = []
     for entry in entries:
@@ -124,15 +135,18 @@ def description(page):
 def on_page_context(context, *, page, config, nav):
     lang = config.theme.get("language", "en")
     path = ("/de/" if lang == "de" else "/") + page.url
-    peer = translation_peer(path, lang)
+    selection = switcher(path, lang)
+    context["language_switcher"] = selection
     context["site_locale"] = lang
     context["site_root"] = urljoin(config.site_url, "/")
-    if peer:
+    if selection["paired"]:
         other = "en" if lang == "de" else "de"
-        context["language_alternates"] = {lang: page.canonical_url, other: ORIGIN + peer}
+        context["language_alternates"] = {lang: page.canonical_url, other: ORIGIN + selection["target"]}
     page.meta.setdefault("description", EN_DESCRIPTIONS.get(path) or description(page))
 
 
 def on_template_context(context, *, template_name, config):
     if template_name == "404.html":
-        context["site_locale"] = config.theme.get("language", "en")
+        lang = config.theme.get("language", "en")
+        context["site_locale"] = lang
+        context["language_switcher"] = switcher(None, lang)

@@ -119,8 +119,11 @@ def check(site, baseline):
                 "en": ORIGIN + en, "de": ORIGIN + de
             }, route
             assert html.find("meta", name="description")[0]["content"], route
-            assert not any("ok-language-switcher" in attrs.get("class", "").split()
-                           for _, attrs in html.tags), route
+            assert len(html.find("div", **{"class": "ok-language-switcher"})) == 1, route
+            assert html.find("span", lang=lang, **{"aria-current": "true"}), route
+            target, other = (de, "de") if lang == "en" else (en, "en")
+            switch_target = "/?lang=en" if target == "/" else target
+            assert html.find("a", rel="alternate", href=switch_target, hreflang=other), route
             if lang == "de":
                 missing = check_local_links(site, route, html)
                 if missing:
