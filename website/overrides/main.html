@@ -5,7 +5,7 @@
 {% endblock %}
 {% block header %}
   {{ super() }}
-  <nav class="ok-global-nav ok-global-nav--material" aria-label="OpenKubes primary navigation">
+  <nav class="ok-global-nav ok-global-nav--material" aria-label="OpenKubes primary navigation"{% if page and page.meta.template == "bilingual-article.html" %} lang="en"{% endif %}>
     <div class="ok-global-nav__inner">
       <a class="ok-global-nav__brand ok-global-nav__brand--text" href="/" aria-label="OpenKubes Home">{% include "partials/openkubes-wordmark.html" %}</a>
       <div class="ok-global-nav__links">
@@ -30,7 +30,7 @@
 
 {% block footer %}
   {{ super() }}
-  <div class="ok-legal-footer" style="text-align:center;padding:0.7rem 1rem 1.2rem;font-size:.78rem;">
+  <div class="ok-legal-footer"{% if page and page.meta.template == "bilingual-article.html" %} lang="en"{% endif %} style="text-align:center;padding:0.7rem 1rem 1.2rem;font-size:.78rem;">
     <a href="/legal/imprint/">Imprint</a>
     <span aria-hidden="true"> · </span>
     <a href="/legal/privacy/">Privacy Notice</a>

@@ -242,3 +242,29 @@
 .md-typeset a.ok-series-card:focus-visible{outline:3px solid #0969da;outline-offset:3px}
 @media(max-width:1000px){.ok-series-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.ok-series-grid{grid-template-columns:minmax(0,1fr)}}
+
+.md-typeset .ok-article-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem 1rem;
+  margin: -.5rem 0 1.2rem;
+}
+
+.md-typeset .ok-article-byline .ok-editorial-dates {
+  margin: 0;
+}
+
+.md-typeset .ok-article-languages {
+  display: flex;
+  gap: .75rem;
+  font-size: .75rem;
+}
+
+.md-typeset .ok-article-languages a {
+  text-decoration: underline;
+}
+
+.md-typeset .ok-article-languages [aria-current] {
+  font-weight: 600;
+}

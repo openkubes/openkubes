@@ -3,6 +3,9 @@ site_url: https://openkubes.org/
 site_description: OpenKubes website and developer documentation
 docs_dir: .mkdocs-staging
 site_dir: .mkdocs-site
+not_in_nav: |
+  /blog/autonomy-is-earned-not-promised.md
+  /blog/autonomie-wird-nicht-versprochen-sondern-verdient.md
 theme:
   name: material
   # Privacy by Design: do not request Google Fonts from visitors' browsers.

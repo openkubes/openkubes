@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" viewBox="0 0 760 384" width="760" height="384" role="img" aria-labelledby="model-title">
+  <title id="model-title">Kubernautic Autonomy Model: five levels, per failure class, action and execution context</title>
+  <style>
+    text { font-family: Inter, system-ui, "Segoe UI", Arial, sans-serif; fill: #10244a; }
+    .heading { font-size: 23px; font-weight: 750; }
+    .card { fill: #fff; stroke: #6489b0; stroke-width: 1.25; }
+    .level-badge { fill: #e9f4ff; }
+    .level-label { fill: #18598b; font-size: 12px; font-weight: 750; text-anchor: middle; }
+    .card-title { font-size: 14px; font-weight: 750; }
+    .detail { fill: #405573; font-size: 12px; font-weight: 500; }
+    .qualification { fill: #eafaf6; stroke: #408c82; stroke-width: 1.25; }
+    .qualification-title { fill: #116e69; font-size: 15px; font-weight: 750; }
+    .verification { fill: #326d70; font-size: 11.5px; font-weight: 650; }
+  </style>
+  <rect x=".625" y=".625" width="758.75" height="382.75" rx="14" fill="#f3f8ff" stroke="#9bc4fa" stroke-width="1.25"/>
+  <text class="heading" x="24" y="37">Autonomy is qualified action by action</text>
+  <path d="M25 51h42" fill="none" stroke="#087c71" stroke-width="3" stroke-linecap="round"/>
+
+  <path d="M160 284h8m136-40h8m136-40h8m136-40h8" fill="none" stroke="#4779b8" stroke-width="2" stroke-linecap="round"/>
+  <g transform="translate(24 246)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L0</text>
+    <text class="card-title" x="12" y="47">Observe</text>
+    <text class="detail" x="12" y="64">Collect evidence</text>
+    <text class="detail" x="12" y="78">Explain state</text>
+  </g>
+  <g transform="translate(168 206)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L1</text>
+    <text class="card-title" x="12" y="47">Recommend</text>
+    <text class="detail" x="12" y="64">Evidence-backed</text>
+    <text class="detail" x="12" y="78">diagnosis; human</text>
+    <text class="detail" x="12" y="92">decides</text>
+  </g>
+  <g transform="translate(312 166)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L2</text>
+    <text class="card-title" x="12" y="47">With approval</text>
+    <text class="detail" x="12" y="64">Runbook runs</text>
+    <text class="detail" x="12" y="78">after approval</text>
+    <text class="detail" x="12" y="92">per action</text>
+  </g>
+  <g transform="translate(456 126)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L3</text>
+    <text class="card-title" x="12" y="47">Act on its own</text>
+    <text class="detail" x="12" y="64">Approved</text>
+    <text class="detail" x="12" y="78">runbooks; human</text>
+    <text class="detail" x="12" y="92">oversees (HOTL)</text>
+  </g>
+  <g transform="translate(600 86)">
+    <rect class="card" width="136" height="112" rx="10"/>
+    <rect class="level-badge" x="12" y="9" width="32" height="20" rx="10"/>
+    <text class="level-label" x="28" y="23">L4</text>
+    <text class="card-title" x="12" y="47">Tune parameters</text>
+    <text class="detail" x="12" y="64">only within</text>
+    <text class="detail" x="12" y="78">approved</text>
+    <text class="detail" x="12" y="92">limits</text>
+  </g>
+
+  <g transform="translate(456 249)">
+    <rect class="qualification" width="280" height="117" rx="10"/>
+    <text class="qualification-title" x="12" y="22">Earned, not promised</text>
+    <text class="detail" x="12" y="41">Approval per failure class, action</text>
+    <text class="detail" x="12" y="56">and execution context, backed by</text>
+    <text class="detail" x="12" y="71">quality, tests, rollback, audit</text>
+    <text class="verification" x="12" y="92">On failed verification, execution</text>
+    <text class="verification" x="12" y="107">authority is suspended</text>
+  </g>
+</svg>
