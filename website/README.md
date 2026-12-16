@@ -1,6 +1,6 @@
 # OpenKubes website builds
 
-GitHub Actions produces downloadable preview artifacts. Reviewed production builds are published through GitHub Pages. See [the publishing workflow](PUBLISH-FLOW.md).
+GitHub Actions produces downloadable preview artifacts. Reviewed production builds are published through GitHub Pages. See [the publishing workflow](PUBLISH-FLOW.md) and [the bilingual authoring and release guide](I18N.md).
 
 ## Local validation
 

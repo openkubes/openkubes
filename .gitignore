@@ -23,6 +23,7 @@ __pycache__/
 
 # OK-196 preview-only generated artifacts
 .mkdocs-staging/
+.mkdocs-staging-de/
 .mkdocs-site/
 .ok196-sources/
 

@@ -31,8 +31,10 @@ def render(source):
         '<link rel="icon" type="image/svg+xml" href="/openkubes-cube-v2.svg">'
         '<style>body{margin:0;color:#222;font:16px/1.6 system-ui,sans-serif}'
         'main{max-width:940px;margin:2rem auto;padding:0 1.25rem}'
-        'pre{overflow:auto;padding:1rem;background:#f2f4f8}'
-        'img{max-width:100%}article a{overflow-wrap:anywhere}</style>'
+        'article{min-width:0;overflow-wrap:anywhere}'
+        'pre{overflow:auto;overflow-wrap:normal;box-sizing:border-box;max-width:100%;padding:1rem;background:#f2f4f8}'
+        'img{max-width:100%}article a{overflow-wrap:anywhere}'
+        'article table{display:block;max-width:100%;overflow-x:auto}</style>'
         "</head><body>"
         '<nav class="ok-global-nav" aria-label="OpenKubes primary navigation">'
         '<div class="ok-global-nav__inner">'

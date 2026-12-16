@@ -1,0 +1,4 @@
+INHERIT: mkdocs.yml
+hooks:
+  - website/scripts/founder_article.py
+  - website/scripts/i18n_preview.py

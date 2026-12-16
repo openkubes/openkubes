@@ -1,0 +1,16 @@
+INHERIT: mkdocs.i18n-en.yml
+site_url: https://openkubes.org/de/
+site_description: OpenKubes, das Open-Source-Meta-Framework für souveräne Kubernetes-Plattformen
+docs_dir: .mkdocs-staging-de
+site_dir: .mkdocs-site/de
+not_in_nav: |
+  /archive/*.md
+  **/archive/**/*.md
+exclude_docs: |
+  /.locale-routes.json
+theme:
+  language: de
+  favicon: /openkubes-cube-v2.svg
+plugins:
+  - search:
+      lang: de

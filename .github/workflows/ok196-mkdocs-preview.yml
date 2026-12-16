@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'mkdocs.yml'
+      - 'mkdocs.i18n-*.yml'
       - 'docs/index.html'
       - 'docs/**/*.md'
       - 'docs/**/*.svg'
@@ -76,8 +77,35 @@ jobs:
           name: wp01-autonomy-blog-screenshots
           path: ${{ runner.temp }}/wp01-screenshots/
           if-no-files-found: error
+      - name: Build and verify the bilingual website
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cp -a .mkdocs-site "$RUNNER_TEMP/wp01-i18n-baseline"
+          evidence="$RUNNER_TEMP/wp01-i18n-evidence"
+          mkdir -p "$evidence"
+          bash website/scripts/build-i18n-preview.sh --preview-autonomy |& tee "$evidence/build.log"
+          python website/tests/check_i18n_preview.py "$RUNNER_TEMP/wp01-i18n-baseline" | tee "$evidence/static-checks.log"
+          cp .mkdocs-staging-de/.locale-routes.json "$evidence/locale-routes.json"
+          python website/tests/capture_i18n_preview.py .mkdocs-site "$evidence/screenshots" | tee "$evidence/browser-checks.log"
+      - name: Upload bilingual website preview HTML
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp01-website-i18n-preview
+          path: .mkdocs-site/
+          if-no-files-found: error
+          include-hidden-files: true
+      - name: Upload bilingual website screenshots and build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp01-website-i18n-evidence
+          path: ${{ runner.temp }}/wp01-i18n-evidence/
+          if-no-files-found: error
+
       - name: Build GitHub Pages candidate (no publication)
-        run: bash website/scripts/build-github-pages.sh
+        run: |
+          bash website/scripts/build-github-pages.sh
+          python website/tests/check_i18n_preview.py "$RUNNER_TEMP/wp01-i18n-baseline"
       - name: Upload GitHub Pages production candidate (not deploy)
         uses: actions/upload-artifact@v4
         with:
