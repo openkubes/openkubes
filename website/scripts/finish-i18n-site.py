@@ -10,9 +10,11 @@ import yaml
 from shutil import copy2
 from xml.etree import ElementTree as ET
 
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
 from i18n_preview import (
     DE_ARTICLE, DE_SOURCE, LOCALE_CSS, OLD_DE_ARTICLE, ORIGIN, ROOT, SITE,
-    localize_links, route_path, routes,
+    localize_links, route_path, routes, switcher,
 )
 from i18n_sources import RAW_PAGES
 from localize_homepage import german_homepage
@@ -85,13 +87,17 @@ def redirect(source, target, link):
     )
 
 
-def enhance(html, path, lang, wordmark, en=None, de=None):
-    if '<nav class="ok-global-nav"' not in html:
+def enhance(html, path, lang, fragment, wordmark, en=None, de=None):
+    control = fragment.render(language_switcher=switcher(path, lang))
+    marker = '<div class="ok-global-nav__socials">'
+    if marker in html:
+        html = html.replace(marker, marker + control, 1)
+    elif '<nav class="ok-global-nav"' not in html:
         homepage = "/" if lang == "en" else "/de/"
         menu = ('<nav class="ok-global-nav" aria-label="OpenKubes">'
                 '<div class="ok-global-nav__inner">'
                 f'<a class="ok-global-nav__brand" href="{homepage}" aria-label="OpenKubes">{wordmark}</a>'
-                '</div></nav>')
+                f'{control}</div></nav>')
         html = re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + menu, html, count=1)
     head = f'<link rel="stylesheet" href="/{LOCALE_CSS}">\n'
     if "/assets/openkubes-navigation.css" not in html:
@@ -151,6 +157,9 @@ def publish_raw(relative, en_path):
 def main():
     data = routes()
     pairs = data["pairs"]
+    env = Environment(loader=FileSystemLoader(ROOT / "website/overrides"),
+                      autoescape=select_autoescape(("html",)))
+    fragment = env.get_template("partials/openkubes-language-switcher.html")
     wordmark = (ROOT / "website/overrides/partials/openkubes-wordmark.html").read_text(encoding="utf-8")
     standalone = {"/" + name for name in RAW_PAGES}
 
@@ -158,17 +167,17 @@ def main():
         en_path = route_path(en)
         if en == "/" or en in standalone or en.endswith(".html") and en != "/404.html":
             html = en_path.read_text(encoding="utf-8")
-            en_path.write_text(enhance(html, en, "en", wordmark, en, de), encoding="utf-8")
+            en_path.write_text(enhance(html, en, "en", fragment, wordmark, en, de), encoding="utf-8")
             if en == "/":
                 route_path(de).write_text(
-                    enhance(german_homepage(html), de, "de", wordmark, en, de), encoding="utf-8",
+                    enhance(german_homepage(html), de, "de", fragment, wordmark, en, de), encoding="utf-8",
                 )
         if en in standalone:
             relative = en.lstrip("/")
             de_path = route_path(de)
             de_path.parent.mkdir(parents=True, exist_ok=True)
             html = publish_raw(relative, en_path)
-            de_path.write_text(enhance(html, de, "de", wordmark, en, de), encoding="utf-8")
+            de_path.write_text(enhance(html, de, "de", fragment, wordmark, en, de), encoding="utf-8")
 
     graph_vendor = SITE / "de/knowledge-graph/vendor"
     graph_vendor.mkdir(parents=True, exist_ok=True)
@@ -179,7 +188,7 @@ def main():
         en_path = route_path(en)
         if en_path.is_file():
             html = en_path.read_text(encoding="utf-8")
-            en_path.write_text(enhance(html, en, "en", wordmark), encoding="utf-8")
+            en_path.write_text(enhance(html, en, "en", fragment, wordmark), encoding="utf-8")
         redirect("/de" + en, de, "Zum Artikel")
     redirect("/de/docs/", "/de/architecture/", "Zur Architekturdokumentation")
     if data["article"]:
