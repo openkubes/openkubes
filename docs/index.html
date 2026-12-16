@@ -524,7 +524,7 @@
         // Native controls provide a fallback when scripted playback is denied.
         video.controls = true;
         playButton.disabled = false;
-        playButton.textContent = 'Retry animation';
+        playButton.textContent = document.documentElement.lang === 'de' ? 'Animation erneut starten' : 'Retry animation';
       });
     });
   })();

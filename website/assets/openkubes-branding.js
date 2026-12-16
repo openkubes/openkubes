@@ -8,7 +8,12 @@
     var cursor = root.querySelector('[data-ok-cursor]');
     var button = root.querySelector('[data-ok-pause]');
     if (!text || !cursor || !button) return;
-    var phrases = ['Contracts First.', 'Evidence Driven.', 'Human Controlled.', 'Sovereign by Design.'];
+    var german = document.documentElement.lang === 'de';
+    var phrases = german
+      ? ['Verträge zuerst.', 'Durch Nachweise gesteuert.', 'Unter menschlicher Kontrolle.', 'Auf Souveränität ausgelegt.']
+      : ['Contracts First.', 'Evidence Driven.', 'Human Controlled.', 'Sovereign by Design.'];
+    var pauseLabel = german ? 'Animation anhalten' : 'Pause animation';
+    var resumeLabel = german ? 'Animation fortsetzen' : 'Resume animation';
     var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     var index = 0, position = phrases[0].length, deleting = false, timer = null;
     var inView = true, paused = false, nextDelay = 1900;
@@ -58,7 +63,7 @@
     }
     button.addEventListener('click', function () {
       paused = !paused;
-      var label = paused ? 'Resume animation' : 'Pause animation';
+      var label = paused ? resumeLabel : pauseLabel;
       button.setAttribute('aria-label', label);
       button.setAttribute('title', label);
       button.setAttribute('data-paused', String(paused));

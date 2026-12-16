@@ -90,6 +90,11 @@ def check_index(site, url, lang):
     return linked
 
 
+def home_layout(home):
+    return [(tag, attrs.get("class")) for tag, attrs in home.tags
+            if tag in {"nav", "header", "main", "section", "footer", "video"}]
+
+
 def check(site, baseline):
     if baseline:
         check_baseline(site, baseline)
@@ -114,12 +119,19 @@ def check(site, baseline):
                 "en": ORIGIN + en, "de": ORIGIN + de
             }, route
             assert html.find("meta", name="description")[0]["content"], route
-            assert html.find("a", rel="alternate", href=de if lang == "en" else en), route
+            assert not any("ok-language-switcher" in attrs.get("class", "").split()
+                           for _, attrs in html.tags), route
             if lang == "de":
                 missing = check_local_links(site, route, html)
                 if missing:
                     link_errors[route] = sorted(missing)
     assert not link_errors, json.dumps(link_errors, ensure_ascii=False, indent=2)
+
+    homes = [Page(route_file(site, path)) for path in ("/", "/de/")]
+    assert home_layout(homes[0]) == home_layout(homes[1])
+    assert homes[1].find("meta", property="og:locale", content="de_DE")
+    assert homes[1].find("meta", property="og:url", content=ORIGIN + "/de/")
+    assert homes[1].find("video", poster="/media/openkubes-hero-light-poster.webp")
 
     en_index = check_index(site, "", "en")
     de_index = check_index(site, "de", "de")

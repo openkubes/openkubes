@@ -572,8 +572,8 @@
     "source_sha256": "8022ec886dd90fb9690e6e1f811985ba79d885df7c6e2b7b64bbcc92c0236ef9"
   },
   "staged/index.md": {
-    "german": "index.md",
-    "source_sha256": "8878c6501d7ca4e60bb3d12c529dfb9c478798a945837b07317c91a46a9bbf2a"
+    "german": "home.de.yml",
+    "source_sha256": "2cd8371dcff2afa8bba4ea9a67014b20057fedb91f718cd1e94c1e4caec3dc14"
   },
   "staged/infrastructure/lifecycle-engine/index.md": {
     "german": "infrastructure/lifecycle-engine/index.md",

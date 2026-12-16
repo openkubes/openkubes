@@ -15,7 +15,8 @@ DE_STAGE = ROOT / ".mkdocs-staging-de"
 DE_SOURCE = ROOT / "website/pages/de"
 REGISTRY = ROOT / "website/i18n/sources.json"
 RUNTIME = DE_STAGE / ".locale-routes.json"
-SWITCHER_CSS = "assets/openkubes-language-switcher.css"
+LOCALE_CSS = "assets/openkubes-language-switcher.css"
+HOME_TRANSLATION = "home.de.yml"
 EN_ARTICLE_SRC = "blog/autonomy-is-earned-not-promised.md"
 DE_ARTICLE_SRC = "blog/autonomie-wird-nicht-versprochen-sondern-verdient.md"
 LEGACY_ARTICLE = "/blog/autonomie-wird-nicht-versprochen-sondern-verdient/"
@@ -68,8 +69,9 @@ def source_pairs():
             "index.md": ROOT / "docs/index.html",
             "blog/index.md": ROOT / "website/pages/blog/index.md",
         }.get(relative, path)
-        de_source = DE_ARTICLE_SRC if relative == EN_ARTICLE_SRC else relative
-        records[identity] = (source, de_source, page_route(relative), "/de" + page_route(de_source))
+        de_relative = DE_ARTICLE_SRC if relative == EN_ARTICLE_SRC else relative
+        de_source = HOME_TRANSLATION if relative == "index.md" else de_relative
+        records[identity] = (source, de_source, page_route(relative), "/de" + page_route(de_relative))
     for path in sorted((ROOT / "docs").rglob("*.md")):
         relative = path.relative_to(ROOT / "docs")
         html_route = "/" + relative.with_suffix(".html").as_posix()
@@ -193,7 +195,10 @@ def stage():
         target = DE_STAGE / relative.relative_to(DE_SOURCE)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(relative, target)
-    shutil.copy2(ROOT / "website" / SWITCHER_CSS, EN_STAGE / SWITCHER_CSS)
+    shutil.copy2(ROOT / "website" / LOCALE_CSS, EN_STAGE / LOCALE_CSS)
+    # MkDocs needs an index for navigation. The Pages build replaces its HTML
+    # and search entry with the localized shared homepage.
+    (DE_STAGE / "index.md").write_text("# Startseite\n", encoding="utf-8")
     for key, (source, relative, _, _) in records.items():
         if relative == DE_ARTICLE_SRC or relative.endswith((".html", ".yml")):
             continue
