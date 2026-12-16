@@ -11,6 +11,16 @@ ARTICLES = (
 )
 
 
+def on_files(files, *, config):
+    """Omit both Blog links when the build excludes the draft translation pair."""
+    paths = {f"blog/{filename.rsplit('.', 2)[0]}.md" for filename in ARTICLES}
+    if any(files.get_file_from_path(path) is not None for path in paths):
+        return
+
+    blog = next(section["Blog"] for section in config.nav if isinstance(section, dict) and "Blog" in section)
+    blog[:] = [entry for entry in blog if not isinstance(entry, str) or entry not in paths]
+
+
 def stage_founder_article(source, target, *, preview):
     translations = []
     for filename in ARTICLES:

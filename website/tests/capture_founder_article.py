@@ -34,6 +34,16 @@ def capture(browser, base_url, output):
             page.locator(f'.md-content a[href="{route.split("/")[2]}/"]').click()
             expect(page).to_have_url(base_url + route)
             expect(page.locator("html")).to_have_attribute("lang", lang)
+
+            sidebar = page.locator(".md-sidebar--primary")
+            kubeception_link = sidebar.locator('a[href$="/kubeception-v2/"]')
+            blog_paths = kubeception_link.evaluate("""link =>
+                Array.from(link.closest("ul").querySelectorAll(":scope > li > a"),
+                           item => new URL(item.href).pathname)
+            """)
+            kubeception = blog_paths.index("/kubeception-v2/")
+            assert blog_paths[kubeception - 2:kubeception] == list(ROUTES.values()), blog_paths
+            expect(sidebar.locator("a.md-nav__link--active")).to_have_js_property("href", base_url + route)
             heading = page.locator(".md-content h1")
             expect(heading).to_have_count(1)
             expect(page.locator(".ok-article-byline")).to_contain_text("Arash Kaffamanesh")
