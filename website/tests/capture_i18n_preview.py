@@ -134,6 +134,29 @@ def check_homepage_language(browser, base):
     print("Homepage language redirect, explicit English selection, direct article routes and fallback PASS")
 
 
+def check_german_typewriter_line(page):
+    line = page.locator(".ok-philosophy__line")
+    cursor = line.locator("[data-ok-cursor]")
+    expect(cursor).to_be_visible()
+    assert line.evaluate("""line => {
+        const message = line.querySelector('[data-ok-typed]');
+        const cursor = line.querySelector('[data-ok-cursor]');
+        const original = message.textContent;
+        try {
+            message.textContent = 'Unter menschlicher Kontrolle.';
+            const range = document.createRange();
+            range.selectNodeContents(message);
+            const rects = range.getClientRects();
+            const caret = cursor.getBoundingClientRect();
+            return rects.length === 1
+                && Math.abs(rects[0].right - caret.left) <= 1
+                && caret.right <= line.getBoundingClientRect().right + 1;
+        } finally {
+            message.textContent = original;
+        }
+    }"""), f"German typewriter layout at {page.viewport_size['width']}px"
+
+
 def capture(browser, base, output):
     check_homepage_language(browser, base)
     for device, (width, height) in WIDTHS:
@@ -239,16 +262,19 @@ def capture(browser, base, output):
         print(f"{device}: eight views, language dropdown and contextual switching, German Features links, diagrams, search and navigation PASS")
         page.close()
 
-    for width in (320, 720, 721, 768, 1024, 1079, 1080, 1245):
+    widths = (320, 390, 481, 720, 721, 768, 1024, 1079, 1080, 1245)
+    for width in widths:
         page = browser.new_page(locale="en-US", viewport={"width": width, "height": 900},
-                                reduced_motion="reduce")
+                                reduced_motion="no-preference")
         for route in ("/", "/de/", "/blog/", "/de/features/", "/ok81-keycloak-deployment.html", "/vendor/README.html"):
             assert page.goto(base + route).ok
             check_layout(page)
-            if width == 768 and route == "/de/":
-                check_language_dropdown(page, output, "tablet", "de")
+            if route == "/de/":
+                check_german_typewriter_line(page)
+                if width == 768:
+                    check_language_dropdown(page, output, "tablet", "de")
         page.close()
-    print("Language dropdown reaches the right edge at 320, 720, 721, 768, 1024, 1079, 1080 and 1245 CSS pixels")
+    print(f"Right-aligned language dropdown and single-line German typewriter PASS at {len(widths)} widths")
 
 
 def main():
