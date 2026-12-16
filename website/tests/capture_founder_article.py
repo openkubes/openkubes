@@ -41,9 +41,11 @@ def capture(browser, base_url, output):
                 Array.from(link.closest("ul").querySelectorAll(":scope > li > a"),
                            item => new URL(item.href).pathname)
             """)
-            kubeception = blog_paths.index("/kubeception-v2/")
-            assert blog_paths[kubeception - 2:kubeception] == list(ROUTES.values()), blog_paths
-            expect(sidebar.locator("a.md-nav__link--active")).to_have_js_property("href", base_url + route)
+            english = blog_paths.index(ROUTES["en"])
+            assert blog_paths[english + 1] == "/kubeception-v2/", blog_paths
+            assert ROUTES["de"] not in blog_paths, blog_paths
+            if lang == "en":
+                expect(sidebar.locator("a.md-nav__link--active")).to_have_js_property("href", base_url + route)
             heading = page.locator(".md-content h1")
             expect(heading).to_have_count(1)
             expect(page.locator(".ok-article-byline")).to_contain_text("Arash Kaffamanesh")

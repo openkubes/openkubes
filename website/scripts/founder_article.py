@@ -12,7 +12,7 @@ ARTICLES = (
 
 
 def on_files(files, *, config):
-    """Omit both Blog links when the build excludes the draft translation pair."""
+    """Omit the Blog sidebar entry when the build excludes the draft translation pair."""
     paths = {f"blog/{filename.rsplit('.', 2)[0]}.md" for filename in ARTICLES}
     if any(files.get_file_from_path(path) is not None for path in paths):
         return

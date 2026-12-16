@@ -3,6 +3,8 @@ site_url: https://openkubes.org/
 site_description: OpenKubes website and developer documentation
 docs_dir: .mkdocs-staging
 site_dir: .mkdocs-site
+not_in_nav: |
+  /blog/autonomie-wird-nicht-versprochen-sondern-verdient.md
 hooks:
   - website/scripts/founder_article.py
 theme:
@@ -112,7 +114,6 @@ nav:
   - Blog:
       - Overview: blog/index.md
       - blog/autonomy-is-earned-not-promised.md
-      - blog/autonomie-wird-nicht-versprochen-sondern-verdient.md
       - "Kubeception V2: Kubernetes Inside Kubernetes": kubeception-v2.md
       - "Bring Your Own Host. Keep Your Own Host.": bring-your-own-host-keep-your-own-host.md
       - "Why We Built the OpenKubes BYOH Controller": openkubes-byoh-controller.md
