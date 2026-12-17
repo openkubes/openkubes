@@ -24,6 +24,9 @@ QUERY_KIND = "ConsoleObservedState"
 QUERY_PATH = "/api/console-observed-state/v0alpha1"
 QUERY_V2_VERSION = "observed.openkubes.io/v0alpha2"
 QUERY_V2_PATH = "/api/console-observed-state/v0alpha2"
+CLUSTER_IDENTITY_HEADER = "X-OpenKubes-Cluster-Identity"
+CLUSTER_IDENTITY_SCHEMA = "openkubes.cluster-identity/v1"
+KUBERNETES_UID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MAX_OWNERSHIP_FILE_BYTES = 64 * 1024
 CLAIM_API_VERSION = "platform.openkubes.ai/v1alpha1"
 CLAIM_KIND = "KubeVirtClusterClaim"
@@ -125,6 +128,8 @@ class ProducerConfig:
     hosting_namespace: str = "openkubes-console"
     hosting_deployment: str = "ok-console"
     hosting_region: str = "unknown"
+    hosting_profile: str = "Console hosting cluster"
+    cluster_identity_enabled: bool = False
     ownership_file: str = ""
     cluster_observations_file: str = ""
     workload_deployments: tuple[str, ...] = ()
@@ -155,6 +160,9 @@ class ProducerConfig:
                 raise ValueError(f"{name} must be a DNS label.")
         if hosting_name == management_name:
             raise ValueError("The hosting cluster must be distinct from the management plane.")
+        identity_enabled = environment.get("OK_OBSERVER_CLUSTER_IDENTITY_ENABLED", "false")
+        if identity_enabled not in {"true", "false"} or (identity_enabled == "true" and source_mode != "hosting-cluster"):
+            raise ValueError("Cluster identity requires hosting-cluster mode.")
         raw_inventory = environment.get("OK_OBSERVER_WORKLOAD_INVENTORY")
         if raw_inventory is not None and (source_mode != "hosting-cluster" or len(raw_inventory) > 2048):
             raise ValueError("Workload inventory requires a bounded hosting-cluster scope.")
@@ -294,6 +302,16 @@ class KubernetesApiClient:
         if not isinstance(payload, dict):
             raise RuntimeError("The Kubernetes API returned an incompatible response.")
         return payload
+
+    def read_cluster_uid(self) -> str:
+        payload = self._get_json("/api/v1/namespaces/kube-system")
+        metadata = payload.get("metadata")
+        if not isinstance(metadata, dict) or metadata.get("name") != "kube-system":
+            raise ValueError("The Kubernetes API returned the wrong identity namespace.")
+        uid = metadata.get("uid")
+        if not isinstance(uid, str) or not KUBERNETES_UID.fullmatch(uid):
+            raise ValueError("The Kubernetes API returned an invalid cluster UID.")
+        return uid
 
     def read_workload_deployment(self, namespace: str, name: str) -> dict[str, Any]:
         return self._get_json(f"/apis/apps/v1/namespaces/{quote(namespace, safe='')}/deployments/{quote(name, safe='')}")
@@ -616,7 +634,7 @@ def build_hosting_cluster_state(
         "name": config.hosting_name,
         "role": "Workload cluster",
         "provider": "Kubernetes",
-        "profile": "Console hosting cluster",
+        "profile": config.hosting_profile,
         "kubernetesVersion": kubernetes_version,
         "region": config.hosting_region,
         "readiness": hosting_state,
@@ -883,8 +901,14 @@ class ObservedStateProducer:
         self.now = now
         self.tenants = load_ownership_file(config.ownership_file)
 
-    def snapshot_v2(self, *, include_inventory: bool = False, include_vm_inventory: bool = False) -> dict[str, Any]:
+    def snapshot_v2(
+        self, *, include_inventory: bool = False, include_vm_inventory: bool = False, include_cluster_identity: bool = False,
+    ) -> dict[str, Any]:
         snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
+        if include_cluster_identity:
+            snapshot["data"]["clusterIdentity"] = {
+                "schema": CLUSTER_IDENTITY_SCHEMA, "kubeSystemUid": self.client.read_cluster_uid(),
+            }
         scopes = self.config.inventory_namespaces
         if include_inventory and scopes:
             inventory = {
@@ -976,8 +1000,12 @@ def handler_for(
             if require_client_identity and expected_client_identity not in peer_identities:
                 self.send_json(403, {"error": "workload_identity_required"})
                 return
+            cluster_identity = self.headers.get_all(CLUSTER_IDENTITY_HEADER, [])
+            if cluster_identity and (cluster_identity != ["v1"] or self.path != QUERY_V2_PATH or not producer.config.cluster_identity_enabled):
+                self.send_json(400, {"error": "cluster_identity_unavailable"})
+                return
             try:
-                options = {}
+                options = {"include_cluster_identity": True} if cluster_identity else {}
                 if self.headers.get("X-OpenKubes-Workload-Inventory") == "v1":
                     options["include_inventory"] = True
                 if self.headers.get(VM_INVENTORY_HEADER) == "v1":

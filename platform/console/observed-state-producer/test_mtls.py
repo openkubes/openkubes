@@ -39,7 +39,7 @@ def issue_certificate(root: Path, name: str, ca_name: str, extended_usage: str, 
         "-subj", f"/CN={name}", "-out", str(root / f"{name}.csr"),
     )
     extension = root / f"{name}.ext"
-    lines = [f"extendedKeyUsage={extended_usage}"]
+    lines = [f"extendedKeyUsage={extended_usage}", "authorityKeyIdentifier=keyid,issuer", "subjectKeyIdentifier=hash"]
     if san:
         lines.append(f"subjectAltName={san}")
     extension.write_text("\n".join(lines) + "\n", encoding="utf-8")

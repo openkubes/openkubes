@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "clusterName", "environmentId", "tenantId", "tls", "ingress", "workloadInventory", "resources"],
+  "definitions": {
+    "label": {"type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"},
+    "scopeId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
+    "peer": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "namespaceSelector": {"type": "object", "minProperties": 1},
+        "podSelector": {"type": "object", "minProperties": 1},
+        "ipBlock": {"type": "object", "required": ["cidr"], "additionalProperties": false,
+          "properties": {"cidr": {"type": "string", "not": {"enum": ["0.0.0.0/0", "::/0"]}}, "except": {"type":"array","items":{"type":"string"}}}}
+      }
+    }
+  },
+  "properties": {
+    "image": {"type": "string", "pattern": "^[^ @]+@sha256:[0-9a-f]{64}$"},
+    "clusterName": {"allOf": [{"$ref": "#/definitions/label"}, {"not": {"const": "unobserved-management"}}]},
+    "environmentId": {"$ref": "#/definitions/scopeId"},
+    "tenantId": {"$ref": "#/definitions/scopeId"},
+    "tls": {
+      "type": "object", "additionalProperties": false, "required": ["existingSecret", "clientIdentity"],
+      "properties": {"existingSecret": {"$ref": "#/definitions/label"}, "clientIdentity": {"type":"string","pattern":"^spiffe://[A-Za-z0-9._/-]+$","maxLength":256}}
+    },
+    "ingress": {
+      "type": "object", "additionalProperties": false, "required": ["from"],
+      "properties": {"from": {"type": "array", "maxItems": 8, "items": {"$ref": "#/definitions/peer"}}}
+    },
+    "workloadInventory": {
+      "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},
+      "additionalProperties": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/label"}}
+    },
+    "resources": {"type": "object"}
+  }
+}

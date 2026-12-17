@@ -1,0 +1,7 @@
+# OpenKubes observed-state producer chart
+
+The chart installs the existing observer in hosting-cluster mode. Use the reviewed image from the OpenKubes publication workflow and pin its digest. Supply the registration metadata and the name of an existing TLS Secret with `tls.crt`, `tls.key`, and `client-ca.crt`. The client identity must be the exact allowed SPIFFE URI SAN. Credential material is provisioned outside the chart and never belongs in the values or Helm release record.
+
+The Service is a ClusterIP. Provide a private route and select only its source in `ingress.from`. An empty list denies network ingress in implementations that enforce Kubernetes NetworkPolicy. The authenticated consumer can negotiate the cluster UID on v0alpha2 using the existing mTLS boundary. The observer reads only `/version`, Nodes, the `kube-system` Namespace UID, its own Deployment and the optional named Workload Inventory scopes. The local observation uses cluster identity with no lifecycle ownership transfer.
+
+Set `workloadInventory` to an optional map of up to three namespaces to at most eight named Deployments in each namespace. Kubernetes list permissions for ReplicaSets, Pods and Events are limited to those namespaces. The producer fences returned data by controller ownership and Event object UID. The underlying RBAC is not intended to grant access to Secret data, application logs, pod execution or writes. The namespace and the TLS Secret lifecycle belong to the installer.
