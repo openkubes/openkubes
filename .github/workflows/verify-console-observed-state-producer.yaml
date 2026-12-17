@@ -4,11 +4,13 @@ name: verify-console-observed-state-producer
   pull_request:
     paths:
       - "platform/console/observed-state-producer/**"
+      - "contracts/cluster-connection/**"
       - ".github/workflows/verify-console-observed-state-producer.yaml"
   push:
     branches: [main]
     paths:
       - "platform/console/observed-state-producer/**"
+      - "contracts/cluster-connection/**"
       - ".github/workflows/verify-console-observed-state-producer.yaml"
 
 permissions:
@@ -25,6 +27,8 @@ jobs:
           persist-credentials: false
       - name: Verify producer, contract projection and manifests
         run: make -C platform/console/observed-state-producer verify
+      - name: Verify the Helm chart
+        run: ruby platform/console/observed-state-producer/chart_test.rb
       - name: Build the non-root producer container
         run: >-
           docker build
