@@ -1,6 +1,8 @@
 {{- $name := .Release.Name -}}
 {{- $namespace := .Release.Namespace -}}
 {{- $globalName := printf "%s-%s-observer" $namespace $name -}}
+{{- $hosting := .Values.hosting | default dict -}}
+{{- $hostingDeployments := concat (list (default $name $hosting.deployment)) (default (list) $hosting.placementDeployments) | uniq -}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -31,7 +33,7 @@ metadata:
 rules:
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [{{ $name | quote }}]
+    resourceNames: {{ $hostingDeployments | toJson }}
     verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

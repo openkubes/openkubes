@@ -8,6 +8,7 @@ tls:
 ingress:
   from: []
 workloadInventory: {}
+hosting: null
 resources:
   requests:
     cpu: 20m

@@ -35,6 +35,19 @@
       "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},
       "additionalProperties": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/label"}}
     },
+    "hosting": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["deployment", "managementName", "ownershipConfigMap"],
+      "properties": {
+        "deployment": {"$ref": "#/definitions/label"},
+        "managementName": {"$ref": "#/definitions/label"},
+        "ownershipConfigMap": {"$ref": "#/definitions/label"},
+        "observationsConfigMap": {"$ref": "#/definitions/label"},
+        "environmentName": {"type": "string", "minLength": 1, "maxLength": 120},
+        "region": {"type": "string", "minLength": 1, "maxLength": 120},
+        "placementDeployments": {"type": "array", "uniqueItems": true, "maxItems": 20, "items": {"$ref": "#/definitions/label"}}
+      }
+    },
     "resources": {"type": "object"}
   }
 }
