@@ -183,6 +183,8 @@ class ProducerConfig:
             hosting_namespace=hosting_namespace,
             hosting_deployment=hosting_deployment,
             hosting_region=bounded_string(environment.get("OK_OBSERVER_HOSTING_REGION"), "unknown"),
+            hosting_profile=bounded_string(environment.get("OK_OBSERVER_HOSTING_PROFILE"), "Console hosting cluster"),
+            cluster_identity_enabled=identity_enabled == "true",
             inventory_namespaces=inventory_scope(json.loads(raw_inventory)) if raw_inventory is not None else None,
             vm_inventory_namespaces=configured_namespaces(environment.get("OK_OBSERVER_VM_INVENTORY_NAMESPACES"), source_mode),
         )
