@@ -24,4 +24,23 @@ policy = resources.find { |resource| resource['kind'] == 'NetworkPolicy' }
 abort 'Ingress must default closed' unless policy['spec']['ingress'].empty?
 _, _, status = helm('template', chart, values + ['image=example.invalid/producer:mutable'])
 abort 'A mutable image must fail validation' if status.success?
+hosting = %w[hosting.deployment=platform-console hosting.managementName=control hosting.ownershipConfigMap=existing-ownership
+             hosting.observationsConfigMap=existing-catalog hosting.placementDeployments[0]=platform-console
+             hosting.placementDeployments[1]=observed-workload]
+output, errors, status = helm('template', chart, values + hosting + ["image=#{digest}"])
+abort errors unless status.success?
+resources = YAML.load_stream(output)
+container = resources.find { |resource| resource['kind'] == 'Deployment' }.dig('spec', 'template', 'spec')
+environment = container['containers'][0]['env'].to_h { |entry| entry.values_at('name', 'value') }
+abort 'Hosting mode must preserve the named deployment and management reference' unless
+  environment.values_at('OK_OBSERVER_HOSTING_DEPLOYMENT', 'OK_OBSERVER_MANAGEMENT_NAME') == %w[platform-console control]
+abort 'Missing external provider catalogue mounts' unless
+  container['volumes'].map { |volume| volume.dig('configMap', 'name') }.compact.sort == %w[existing-catalog existing-ownership]
+abort 'Helm must not take over ownership of the supplied ConfigMaps' if resources.any? { |resource| resource['kind'] == 'ConfigMap' }
+role = resources.find { |resource| resource['kind'] == 'Role' }
+abort 'Hosting group must be able to read only its named deployment and placements' unless role['rules'] == [
+  { 'apiGroups' => ['apps'], 'resources' => ['deployments'], 'resourceNames' => %w[platform-console observed-workload], 'verbs' => ['get'] }
+]
+_, _, status = helm('template', chart, values + hosting + ["image=#{digest}", 'hosting.managementName=example'])
+abort 'Management and hosting cluster names must differ' if status.success?
 puts 'Producer Helm contract and safe defaults verified'

@@ -1,8 +1,13 @@
+{{- $hosting := .Values.hosting | default dict -}}
+{{- if eq (default "unobserved-management" $hosting.managementName) .Values.clusterName -}}
+{{- fail "hosting.managementName must be distinct from clusterName" -}}
+{{- end -}}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ .Release.Name }}
 automountServiceAccountToken: false
+{{- if not $hosting.ownershipConfigMap }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -10,6 +15,7 @@ metadata:
   name: {{ .Release.Name }}-ownership
 data:
   ownership.json: {{ dict "tenants" (dict (printf "hosting/%s" .Values.clusterName) .Values.tenantId "management/unobserved-management" .Values.tenantId) | toJson | quote }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -41,14 +47,23 @@ spec:
             - {name: OK_OBSERVER_PORT, value: "8443"}
             - {name: OK_OBSERVER_SOURCE_MODE, value: hosting-cluster}
             - {name: OK_OBSERVER_CLUSTER_IDENTITY_ENABLED, value: "true"}
-            - {name: OK_OBSERVER_MANAGEMENT_NAME, value: unobserved-management}
+            - {name: OK_OBSERVER_MANAGEMENT_NAME, value: {{ default "unobserved-management" $hosting.managementName | quote }}}
             - {name: OK_OBSERVER_HOSTING_PROFILE, value: Kubernetes observation}
             - {name: OK_OBSERVER_HOSTING_NAME, value: {{ .Values.clusterName | quote }}}
             - {name: OK_OBSERVER_HOSTING_NAMESPACE, value: {{ .Release.Namespace | quote }}}
-            - {name: OK_OBSERVER_HOSTING_DEPLOYMENT, value: {{ .Release.Name | quote }}}
+            - {name: OK_OBSERVER_HOSTING_DEPLOYMENT, value: {{ default .Release.Name $hosting.deployment | quote }}}
             - {name: OK_OBSERVER_ENVIRONMENT_ID, value: {{ .Values.environmentId | quote }}}
-            - {name: OK_OBSERVER_ENVIRONMENT_NAME, value: {{ .Values.environmentId | quote }}}
+            - {name: OK_OBSERVER_ENVIRONMENT_NAME, value: {{ default .Values.environmentId $hosting.environmentName | quote }}}
             - {name: OK_OBSERVER_OWNERSHIP_FILE, value: /var/run/producer-ownership/ownership.json}
+            {{- with $hosting.region }}
+            - {name: OK_OBSERVER_HOSTING_REGION, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $hosting.placementDeployments }}
+            - {name: OK_OBSERVER_WORKLOAD_DEPLOYMENTS, value: {{ join "," . | quote }}}
+            {{- end }}
+            {{- if $hosting.observationsConfigMap }}
+            - {name: OK_OBSERVER_CLUSTER_OBSERVATIONS_FILE, value: /var/run/producer-catalog/observations.json}
+            {{- end }}
             - {name: OK_OBSERVER_TLS_CERT_FILE, value: /var/run/producer-tls/tls.crt}
             - {name: OK_OBSERVER_TLS_KEY_FILE, value: /var/run/producer-tls/tls.key}
             - {name: OK_OBSERVER_TLS_CLIENT_CA_FILE, value: /var/run/producer-tls/client-ca.crt}
@@ -59,6 +74,9 @@ spec:
           volumeMounts:
             - {name: tls, mountPath: /var/run/producer-tls, readOnly: true}
             - {name: ownership, mountPath: /var/run/producer-ownership, readOnly: true}
+            {{- if $hosting.observationsConfigMap }}
+            - {name: catalog, mountPath: /var/run/producer-catalog, readOnly: true}
+            {{- end }}
           readinessProbe:
             httpGet: {path: /healthz, port: https, scheme: HTTPS}
           livenessProbe:
@@ -72,7 +90,11 @@ spec:
         - name: tls
           secret: {secretName: {{ .Values.tls.existingSecret | quote }}, defaultMode: 0440}
         - name: ownership
-          configMap: {name: {{ .Release.Name }}-ownership}
+          configMap: {name: {{ default (printf "%s-ownership" .Release.Name) $hosting.ownershipConfigMap | quote }}}
+        {{- with $hosting.observationsConfigMap }}
+        - name: catalog
+          configMap: {name: {{ . | quote }}}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
