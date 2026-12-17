@@ -12,9 +12,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
+from time import sleep
 from typing import Any, Callable
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener, urlopen
 
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace
 from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, configured_namespaces, observe_virtual_machines
@@ -972,6 +974,7 @@ def handler_for(
     producer: ObservedStateProducer,
     require_client_identity: bool = True,
     expected_client_identity: str | None = None,
+    health_only: bool = False,
 ) -> type[BaseHTTPRequestHandler]:
     if require_client_identity and not expected_client_identity:
         raise ValueError("An expected client workload identity is required.")
@@ -992,7 +995,7 @@ def handler_for(
             if self.path == "/healthz":
                 self.send_json(200, {"status": "ok"})
                 return
-            if self.path not in {QUERY_PATH, QUERY_V2_PATH}:
+            if health_only or self.path not in {QUERY_PATH, QUERY_V2_PATH}:
                 self.send_json(404, {"error": "not_found"})
                 return
             peer_certificate = getattr(self.connection, "getpeercert", lambda: None)() or {}
@@ -1033,15 +1036,61 @@ def handler_for(
     return Handler
 
 
+def outbound_publisher(url: str, producer: ObservedStateProducer) -> Callable[[], None]:
+    target = urlsplit(url)
+    if target.scheme != "https" or not target.hostname or target.username is not None or not target.path or target.query or target.fragment:
+        raise ValueError("An exact HTTPS observation receiver is required.")
+    if not producer.config.cluster_identity_enabled:
+        raise ValueError("Outbound observation requires cluster identity.")
+    context = ssl.create_default_context(cafile=os.environ["OK_OBSERVER_RECEIVER_CA_FILE"])
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.load_cert_chain(os.environ["OK_OBSERVER_TLS_CERT_FILE"], os.environ["OK_OBSERVER_TLS_KEY_FILE"])
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+    opener = build_opener(HTTPSHandler(context=context), NoRedirect())
+
+    def publish() -> None:
+        delay = 15
+        while True:
+            sleep(delay)
+            try:
+                snapshot = producer.snapshot_v2(include_inventory=True, include_cluster_identity=True)
+                body = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
+                if len(body) > 1024 * 1024:
+                    raise ValueError("Observation exceeds the transport limit.")
+                request = Request(url, data=body, headers={"Content-Type": f'application/json; profile="{QUERY_V2_VERSION}"'}, method="POST")
+                with opener.open(request, timeout=6) as response:
+                    if response.status != 204:
+                        raise ValueError("Observation was not accepted.")
+                delay = 15
+            except Exception as error:
+                print(f"observed-state-producer outbound observation unavailable error={type(error).__name__}")
+                delay = min(delay * 2, 60)
+
+    return publish
+
+
 def main() -> None:
     config = ProducerConfig.from_environment()
-    tls = TlsConfig.from_environment()
     client = KubernetesApiClient.from_environment()
+    producer = ObservedStateProducer(client, config)
     host = os.environ.get("OK_OBSERVER_HOST", "0.0.0.0")
     port = int(os.environ.get("OK_OBSERVER_PORT", "8443"))
+    outbound_url = os.environ.get("OK_OBSERVER_OUTBOUND_URL")
+    if outbound_url is not None:
+        publish = outbound_publisher(outbound_url, producer)
+        with ThreadingHTTPServer((host, port), handler_for(producer, require_client_identity=False, health_only=True)) as server:
+            Thread(target=publish, daemon=True).start()
+            server.serve_forever()
+        return
+
+    tls = TlsConfig.from_environment()
     server = ThreadingHTTPServer(
         (host, port),
-        handler_for(ObservedStateProducer(client, config), expected_client_identity=tls.expected_client_identity),
+        handler_for(producer, expected_client_identity=tls.expected_client_identity),
     )
     server.socket = server_tls_context(tls).wrap_socket(server.socket, server_side=True)
     print(f"OpenKubes observed-state producer listening with authenticated TLS on {host}:{port}{QUERY_PATH}")

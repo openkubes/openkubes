@@ -3,6 +3,9 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["image", "clusterName", "environmentId", "tenantId", "tls", "ingress", "workloadInventory", "resources"],
+  "if": {"required": ["outbound"], "properties": {"outbound": {"type": "object"}}},
+  "then": {"properties": {"ingress": {"properties": {"from": {"maxItems": 0}}}}},
+  "else": {"properties": {"tls": {"required": ["clientIdentity"]}}},
   "definitions": {
     "label": {"type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"},
     "scopeId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
@@ -24,12 +27,16 @@
     "environmentId": {"$ref": "#/definitions/scopeId"},
     "tenantId": {"$ref": "#/definitions/scopeId"},
     "tls": {
-      "type": "object", "additionalProperties": false, "required": ["existingSecret", "clientIdentity"],
+      "type": "object", "additionalProperties": false, "required": ["existingSecret"],
       "properties": {"existingSecret": {"$ref": "#/definitions/label"}, "clientIdentity": {"type":"string","pattern":"^spiffe://[A-Za-z0-9._/-]+$","maxLength":256}}
     },
     "ingress": {
       "type": "object", "additionalProperties": false, "required": ["from"],
       "properties": {"from": {"type": "array", "maxItems": 8, "items": {"$ref": "#/definitions/peer"}}}
+    },
+    "outbound": {
+      "type": ["object", "null"], "additionalProperties": false, "required": ["url"],
+      "properties": {"url": {"type": "string", "pattern": "^https://[^/@?#]+/[^?#]+$", "maxLength": 512}}
     },
     "workloadInventory": {
       "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},
