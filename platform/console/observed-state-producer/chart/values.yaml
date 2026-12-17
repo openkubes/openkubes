@@ -4,9 +4,9 @@ environmentId: ""
 tenantId: ""
 tls:
   existingSecret: ""
-  clientIdentity: ""
 ingress:
   from: []
+outbound: null
 workloadInventory: {}
 hosting: null
 resources:

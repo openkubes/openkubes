@@ -6,6 +6,12 @@ The Service is a ClusterIP. Provide a private route and select only its source i
 
 Set `workloadInventory` to an optional map of up to three namespaces to at most eight named Deployments in each namespace. Kubernetes list permissions for ReplicaSets, Pods and Events are limited to those namespaces. The producer fences returned data by controller ownership and Event object UID. The underlying RBAC is not intended to grant access to Secret data, application logs, pod execution or writes. The namespace and the TLS Secret lifecycle belong to the installer.
 
+## Outbound connections
+
+Set `outbound.url` to the exact HTTPS observation receiver supplied by enrollment. Put a TLS client certificate and key in `tls.crt` and `tls.key` of the referenced Secret. Put the receiver CA bundle in `client-ca.crt`. The chart creates a Pod health endpoint in this mode. Observation traffic only leaves the cluster over mTLS, and the chart creates no Service. The existing v0alpha2 payload carries the Kubernetes cluster UID and the configured Workload Inventory. The cluster needs egress to the receiver and its Kubernetes API.
+
+For private pull, omit `outbound.url`, set `tls.clientIdentity` and use the existing server certificate and client CA. The chart rejects inbound peers when outbound is enabled.
+
 ## Replacing the hosting producer
 
 The optional `hosting` values use the same producer and chart as regular enrollment. Set `deployment` to the existing host application Deployment in the release namespace, `managementName` to the existing management-cluster reference and `ownershipConfigMap` to an existing ConfigMap containing `ownership.json`. To preserve externally managed catalogue entries during cutover, set `observationsConfigMap` to a ConfigMap containing `observations.json`. Helm reads the referenced ConfigMaps through Pod volumes and leaves their ownership with the installation. Use `environmentName`, `region` and `placementDeployments` to carry existing presentation metadata and bounded placement observations forward. The deployment and placement RBAC grants exact named GETs in the release namespace.

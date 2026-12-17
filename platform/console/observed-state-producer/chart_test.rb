@@ -43,4 +43,14 @@ abort 'Hosting group must be able to read only its named deployment and placemen
 ]
 _, _, status = helm('template', chart, values + hosting + ["image=#{digest}", 'hosting.managementName=example'])
 abort 'Management and hosting cluster names must differ' if status.success?
+outbound = values.reject { |value| value.start_with?('tls.clientIdentity=') } + ["image=#{digest}",
+  'outbound.url=https://receiver.example.org:8443/api/cluster-connection/v0alpha1/observations']
+output, errors, status = helm('template', chart, outbound)
+abort errors unless status.success?
+resources = YAML.load_stream(output)
+abort 'Outbound mode must not expose a query Service' if resources.any? { |resource| resource['kind'] == 'Service' }
+container = resources.find { |resource| resource['kind'] == 'Deployment' }.dig('spec', 'template', 'spec', 'containers', 0)
+abort 'Outbound health probe must use the health-only HTTP listener' unless container.dig('readinessProbe', 'httpGet', 'scheme') == 'HTTP'
+_, _, status = helm('template', chart, outbound + ['ingress.from[0].ipBlock.cidr=10.10.10.0/24'])
+abort 'Outbound mode must not also allow inbound observations' if status.success?
 puts 'Producer Helm contract and safe defaults verified'

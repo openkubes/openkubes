@@ -66,8 +66,13 @@ spec:
             {{- end }}
             - {name: OK_OBSERVER_TLS_CERT_FILE, value: /var/run/producer-tls/tls.crt}
             - {name: OK_OBSERVER_TLS_KEY_FILE, value: /var/run/producer-tls/tls.key}
+            {{- if .Values.outbound }}
+            - {name: OK_OBSERVER_OUTBOUND_URL, value: {{ .Values.outbound.url | quote }}}
+            - {name: OK_OBSERVER_RECEIVER_CA_FILE, value: /var/run/producer-tls/client-ca.crt}
+            {{- else }}
             - {name: OK_OBSERVER_TLS_CLIENT_CA_FILE, value: /var/run/producer-tls/client-ca.crt}
             - {name: OK_OBSERVER_TLS_CLIENT_IDENTITY, value: {{ .Values.tls.clientIdentity | quote }}}
+            {{- end }}
             {{- with .Values.workloadInventory }}
             - {name: OK_OBSERVER_WORKLOAD_INVENTORY, value: {{ . | toJson | quote }}}
             {{- end }}
@@ -78,9 +83,9 @@ spec:
             - {name: catalog, mountPath: /var/run/producer-catalog, readOnly: true}
             {{- end }}
           readinessProbe:
-            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            httpGet: {path: /healthz, port: https, scheme: {{ ternary "HTTP" "HTTPS" (not (empty .Values.outbound)) }}}
           livenessProbe:
-            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            httpGet: {path: /healthz, port: https, scheme: {{ ternary "HTTP" "HTTPS" (not (empty .Values.outbound)) }}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -95,6 +100,7 @@ spec:
         - name: catalog
           configMap: {name: {{ . | quote }}}
         {{- end }}
+{{- if not .Values.outbound }}
 ---
 apiVersion: v1
 kind: Service
@@ -104,6 +110,7 @@ spec:
   type: ClusterIP
   selector: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
   ports: [{name: https, port: 8443, targetPort: https}]
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
