@@ -13,6 +13,17 @@ from test_ownership import tenant_map
 class EnrolledClusterIdentityTests(TestCase):
     uid = "55b782e6-c043-44a7-a957-4ba9403cbc90"
 
+    def test_chart_environment_enables_identity_and_the_product_neutral_profile(self):
+        config = ProducerConfig.from_environment({
+            "OK_OBSERVER_SOURCE_MODE": "hosting-cluster",
+            "OK_OBSERVER_CLUSTER_IDENTITY_ENABLED": "true",
+            "OK_OBSERVER_HOSTING_PROFILE": "Kubernetes observation",
+        })
+        self.assertTrue(config.cluster_identity_enabled)
+        self.assertEqual(config.hosting_profile, "Kubernetes observation")
+        self.assertFalse(ProducerConfig.from_environment({}).cluster_identity_enabled)
+        self.assertEqual(ProducerConfig.from_environment({}).hosting_profile, "Console hosting cluster")
+
     def test_uid_is_read_from_exact_namespace(self):
         client = Mock(spec=KubernetesApiClient)
         client._get_json.return_value = {"metadata": {"name": "kube-system", "uid": self.uid, "annotations": {"private": "ignored"}}}
