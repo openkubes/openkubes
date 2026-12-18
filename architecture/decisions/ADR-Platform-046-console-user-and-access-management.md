@@ -107,7 +107,7 @@ delegation or multi-cluster partial-failure semantics; this ADR does.
 
 | Mode | Console login | Kubernetes API authentication of the subject | MVP data path |
 |---|---|---|---|
-| `Local` | Local account (password + MFA) | None; no cluster trusts a local issuer | Access inspection only (§7.1) |
+| `Local` | Local account (password + MFA) | None; no cluster trusts a local issuer | Access inspection only (§7.1). See the [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md). |
 | `Federated` | OIDC (one or more allowed issuers) | API server trusts the same issuer (§3.1 trust map) | Own credentials against the API server |
 | `Hybrid` | OIDC for people, local for a small named admin set | OIDC subjects as above; local subjects as in `Local` | As per subject source |
 
@@ -129,8 +129,12 @@ provider-neutral (ADR-019, ADR-037).
   subject)`. A request that supplies a name is rejected if it differs (`SUBJECT_NAME_MISMATCH`).
 - **Unique, prefix-free aliases.** Each issuer has exactly one alias and each alias one
   issuer. The alias set must be prefix-free over the `:` separator. `oidc` is reserved for the
-  default issuer (keeps ADR-019 bindings valid); `ok-local`, `system` and `serviceaccount` are
-  rejected. Duplicate or overlapping aliases fail CI.
+  default issuer (keeps ADR-019 bindings valid); `ok-local`, `system` and `serviceaccount`
+  are rejected. The [OK-258 amendment](ADR-Platform-046-amendment-ok258-local-gateway.md)
+  also reserves `ok-access`. Duplicate or overlapping aliases fail CI.
+- The [Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md) uses
+  `ok-access:<sha256>`, derived from the installation, environment, tenant, cluster UID,
+  operator issuer and immutable subject.
 - **Issuer → cluster trust map.** Git declares, per cluster, which issuers its API server
   trusts and with which prefix. The renderer refuses a target whose cluster does not trust the
   subject's issuer (`ISSUER_NOT_TRUSTED`). At onboarding and on each observation cycle a probe
@@ -336,6 +340,8 @@ when proposing, and P1 verifies it at the target.
 The producer builds an inventory per target with read-only rights (`get/list/watch` on
 RoleBindings, ClusterRoleBindings, Roles and ClusterRoles, plus `create
 subjectaccessreviews`); no Secrets, no impersonation, no kubeconfig in the BFF.
+The [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md)
+allows a Console-issued gateway kubeconfig and exact-user impersonation; the Producer remains read-only.
 
 - **Inventory.** Every RoleBinding in the target namespace and every ClusterRoleBinding whose
   subjects match the user, its captured groups, `system:authenticated` or a wildcard group,
@@ -353,6 +359,8 @@ subjectaccessreviews`); no Secrets, no impersonation, no kubeconfig in the BFF.
 **Local subjects** get access inspection only (assignments, inventory, probes): a SAR answer
 is an authorization decision, not data access. Mediated workload reads need their own contract
 (bounded producer credentials, per-subject filtering) and are outside this MVP.
+See the [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md)
+for bounded pod reads through a separate listener.
 
 ## 8. Multi-cluster status, partial failure and revocation
 
@@ -390,7 +398,7 @@ Any state -> Unknown when the observation is stale
 | T1 | Tampered intent or render | All | Approval gate, CI validator, digest pinning, P1–P3 | Compromised approver pair |
 | T2 | Out-of-band binding or preset edit | All | P1–P3; reconciler self-heal; `PresetDrifted`; alternate-grant inventory | Cluster admins can still bind other roles: shown, not removed |
 | R1 | Grant without attribution | All | Requester, approvers, commit, sync revision in `AccessEvidence` | — |
-| I1 | Credential or token leak to browser/logs | All | Server-side custody (INV-037-3), redaction rules, no kubeconfig in BFF | — |
+| I1 | Credential or token leak to browser/logs | All | Server-side custody (INV-037-3), redaction rules, no kubeconfig in BFF. The [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md) permits a gateway-only token, not delivery of the target credential. | — |
 | I2 | Effective-access view leaks other tenants | All | Tenant + project scope on every read | — |
 | E1 | Unauthorized grant | All | `access-approval-gate` from base-branch eligibility; commit-bound approvals | — |
 | E2 | Self-escalation (self-approval, ProjectAdmin → ProjectAdmin, cluster-scope) | All | §5.1 exclusions and matrix; no RBAC writes; P2 forbids ClusterRoleBindings | — |
@@ -538,7 +546,7 @@ Reason codes (draft; parameters go in `params`, never in the code): `SELF_APPROV
 3. **Bundled IdP (Keycloak/Dex) as mandatory for standalone.** Rejected: couples the Console to a provider and adds an operated service to the smallest installs. Kept as an optional profile.
 4. **Built-in `view`/`edit`/`admin` ClusterRoles.** Rejected: aggregation lets CRDs widen them, and `admin` grants RBAC writes.
 5. **Rancher-style cluster-local Project.** Rejected, as in ADR-045: cannot span clusters.
-6. **Kubernetes impersonation for local users.** Deferred: RBAC cannot limit impersonation by prefix, so the impersonating identity becomes highly privileged.
+6. **Kubernetes impersonation for local users.** Deferred: RBAC cannot limit impersonation by prefix, so the impersonating identity becomes highly privileged. The [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md) permits impersonation of one exact username.
 
 ## 14. MVP plan (timeboxed increments)
 
@@ -597,8 +605,8 @@ evidenced, then approved separately, before the capability it gates is enabled.
 | 3 | GitOps PR + approval as the only write path; read-only inspection where no Git profile exists | M3, M6, I2 | I2 exit criteria |
 | 4 | `Editor` and `ProjectAdmin` as namespace-wide trust grants, with Pod Security and ServiceAccount preconditions and no cluster-scope grants (§4) | M2; any `Editor`/`ProjectAdmin` assignment | Every P1–P3 negative case denied on two disposable clusters (I1 exit) |
 | 5 | No preset, including `ProjectAdmin`, gets in-cluster RBAC writes | M2 | RBAC-write and ClusterRoleBinding attempts denied in the negative tests |
-| 6 | Inspection-only access for local subjects in the MVP (no `kubectl`, no mediated reads) | M5 for local subjects | I1 exit criteria |
-| 7 | Issuer and subject mapping: derived names with `oidc:`, `<alias>:` and `ok-local:` prefixes and a Git-declared issuer→cluster trust map (§3.1) | M7, M4 | Trust probe passes; mismatched issuer and prefix cases rejected |
+| 6 | Inspection-only access for local subjects in the MVP (no `kubectl`, no mediated reads). See the [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md). | M5 for local subjects | I1 exit criteria |
+| 7 | Issuer and subject mapping: derived names with `oidc:`, `<alias>:` and `ok-local:` prefixes and a Git-declared issuer→cluster trust map (§3.1). The [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md) adds `ok-access:`. | M7, M4 | Trust probe passes; mismatched issuer and prefix cases rejected |
 | 8 | `contracts/access/v0alpha1/` as the contract path | M1 | Schema with valid and invalid fixtures reviewed |
 | 9 | GitOps approval eligibility (§5.1): a merge-queue PR merge passing `access-approval-gate` as the interim authority until an ADR-034 Authority Profile is accepted | M9, I2 | Self, stale-commit, out-of-scope and revoked approvers rejected (I2 exit) |
 | 10 | Reconciler identity: a dedicated ServiceAccount per target, reached only through Argo CD sync impersonation by the ADR-013 cluster credential | M2; any write | Impersonation shown on two disposable clusters; STOP (§14) if impossible |
@@ -619,3 +627,5 @@ admission policies, inventory and approval gate to build and test; Kubernetes 1.
 A custom IdP or directory; replacing Kubernetes RBAC; Developer Workspace lifecycle; tenant
 billing or hardened multi-tenancy; cluster-admin self-service; a generic Kubernetes API proxy;
 mediated reads for local subjects; a full multi-cluster access controller; implementation here.
+The [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md)
+permits bounded reads without introducing a generic proxy.
