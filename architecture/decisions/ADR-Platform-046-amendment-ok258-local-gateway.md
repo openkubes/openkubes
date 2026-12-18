@@ -35,3 +35,32 @@ The in-cluster profile selects its authentication assurance with `OK_CONSOLE_LOC
 This mode delivers the simplest secure Local Get Kubeconfig for a **trusted single-operator DEV installation on a private endpoint**, served from a dedicated read-only Local-access Console kept separate from the canonical Console that owns OIDC, exceptional sign-in and the Outbound receiver. Everything after sign-in is unchanged from the default mode: the at-most-15-minute revocable grant that never outlives its session, exact-user impersonation, native target RBAC, the worker-held target credential, durable insert-only audit, and generation-based revocation.
 
 Assurance is lowered only at the authentication step and only for this scope. A possession factor — browser client certificate, WebAuthn, or cluster OIDC via the federated kubelogin path — remains **required** before more than one operator, production use, or any publicly reachable endpoint. The single-operator DEV activation and the owner's personal acceptance of this mode were completed on 2026-12-18 (OK-258 D-i), after which the temporary deployment was removed, the issued credentials revoked and the canonical environment verified healthy. Generalizing to multiple Local users and multiple clusters is tracked separately and is not authorized by this amendment.
+
+### Canonical private DEV Console
+
+The owner approves a default-off canonical variant for one ordinary Local operator, one
+explicitly approved workload cluster and one namespace on private ok-shared DEV. The
+existing Console URL, OIDC, break-glass, enrollment lifecycle and Outbound receiver stay
+in use. The Local login form is an explicit choice and uses the existing ordinary Local
+endpoint. Its database login sees one ordinary operator, only that operator's Local
+sessions and grants, and read-only enrollment. It cannot access OIDC transactions. The
+canonical database login keeps its existing grants.
+
+The canonical HTTPS route /ok258-kubernetes forwards to the separate gateway listener.
+The gateway validates the exact prefix, rejects browser cookies and Origin headers, and
+accepts only scoped gateway bearer tokens. Requests never enter the Console session
+handler. The private ingress uses the existing trusted TLS identity. The dedicated
+worker retains mutual TLS to the Console and exclusive custody of the short-lived
+target credential. Scope and authorization checks, native RBAC and durable audit remain
+mandatory. The existing distinct-origin isolated mode is unchanged.
+
+This first enabled DEV window uses one gateway-active canonical replica because lease
+generation belongs to an in-process gateway activation. Restore the original replica
+count when disabling the extension. Outbound and ordinary Console servicing use
+independent listeners and do not depend on worker availability. A successfully revoked
+session is cleared in the browser even if the secondary authentication audit insert
+fails. The response retains a distinct failure code and the committed session
+revocation remains available for audit reconciliation.
+
+No expansion to public endpoints, production, additional Local operators, clusters or
+namespaces is authorized by this amendment.
