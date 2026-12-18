@@ -36,7 +36,10 @@
     },
     "outbound": {
       "type": ["object", "null"], "additionalProperties": false, "required": ["url"],
-      "properties": {"url": {"type": "string", "pattern": "^https://[^/@?#]+/[^?#]+$", "maxLength": 512}}
+      "properties": {
+        "url": {"type": "string", "pattern": "^https://[^/@?#]+/[^?#]+$", "maxLength": 512},
+        "receiverAddress": {"type": "string", "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"}
+      }
     },
     "workloadInventory": {
       "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},

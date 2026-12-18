@@ -31,6 +31,15 @@ spec:
       annotations:
         openkubes.io/settings: {{ .Values | toJson | sha256sum | quote }}
     spec:
+      {{- if and .Values.outbound .Values.outbound.receiverAddress }}
+      {{- $receiverHost := regexReplaceAll ":[0-9]+$" ((urlParse .Values.outbound.url).host) "" }}
+      {{- if not (regexMatch "^([a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9])(?:\\.([a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9]))*\\.[a-z][a-z0-9-]*[a-z0-9]$" $receiverHost) }}
+      {{- fail "outbound.receiverAddress requires a DNS receiver name in outbound.url" }}
+      {{- end }}
+      hostAliases:
+        - ip: {{ .Values.outbound.receiverAddress | quote }}
+          hostnames: [{{ $receiverHost | quote }}]
+      {{- end }}
       serviceAccountName: {{ .Release.Name }}
       automountServiceAccountToken: true
       securityContext:

@@ -53,4 +53,15 @@ container = resources.find { |resource| resource['kind'] == 'Deployment' }.dig('
 abort 'Outbound health probe must use the health-only HTTP listener' unless container.dig('readinessProbe', 'httpGet', 'scheme') == 'HTTP'
 _, _, status = helm('template', chart, outbound + ['ingress.from[0].ipBlock.cidr=10.10.10.0/24'])
 abort 'Outbound mode must not also allow inbound observations' if status.success?
+output, errors, status = helm('template', chart, outbound + ['outbound.receiverAddress=192.0.2.10'])
+abort errors unless status.success?
+deployment = YAML.load_stream(output).find { |resource| resource['kind'] == 'Deployment' }
+abort 'A private receiver address must resolve only the TLS hostname within the observer Pod' unless
+  deployment.dig('spec', 'template', 'spec', 'hostAliases') == [{ 'ip' => '192.0.2.10', 'hostnames' => ['receiver.example.org'] }]
+container = deployment.dig('spec', 'template', 'spec', 'containers', 0)
+abort 'The outbound URL must retain the TLS hostname and port' unless container['env'].any? do |item|
+  item['name'] == 'OK_OBSERVER_OUTBOUND_URL' && item['value'] == outbound.last.split('=', 2).last
+end
+_, _, status = helm('template', chart, outbound + ['outbound.receiverAddress=300.0.2.10'])
+abort 'An invalid address must fail validation' if status.success?
 puts 'Producer Helm contract and safe defaults verified'
