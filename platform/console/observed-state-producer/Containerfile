@@ -7,6 +7,11 @@ LABEL org.opencontainers.image.source="https://github.com/openkubes/openkubes" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.title="OpenKubes observed-state producer"
 
+# Install the fixed Alpine 3.25 packages from the base image's signed repositories.
+# The explicit version floor makes the build fail if the fix is unavailable.
+RUN apk add --no-cache --upgrade \
+    'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12'
+
 # The producer has no SQLite persistence. Retain the Python runtime dependencies
 # other than SQLite and remove its standard-library extension before dropping the APK.
 RUN set -eu; \
