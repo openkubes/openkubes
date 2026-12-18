@@ -64,4 +64,30 @@ abort 'The outbound URL must retain the TLS hostname and port' unless container[
 end
 _, _, status = helm('template', chart, outbound + ['outbound.receiverAddress=300.0.2.10'])
 abort 'An invalid address must fail validation' if status.success?
+uid = '12cfc127-de7a-4a40-a3a6-d4a96aaea7bd'
+output, errors, status = helm('template', chart, values + ["image=#{digest}", "clusterApiLifecycle.ops.example=#{uid}"])
+abort errors unless status.success?
+resources = YAML.load_stream(output)
+role = resources.find { |resource| resource['kind'] == 'Role' && resource.dig('metadata', 'namespace') == 'ops' }
+abort 'Cluster API permissions must be exact namespace, resource name and GET' unless role['rules'] == [
+  { 'apiGroups' => ['cluster.x-k8s.io'], 'resources' => ['clusters'], 'resourceNames' => ['example'], 'verbs' => ['get'] }
+]
+abort 'Pull installs may not change outbound egress' if resources.any? { |resource| resource['kind'] == 'CiliumNetworkPolicy' }
+on_443 = outbound.map { |value| value.sub(':8443/', '/') }
+output, errors, status = Open3.capture3('helm', 'template', 'observer', chart,
+                                       *on_443.flat_map { |value| ['--set-string', value] },
+                                       '--set-string', 'outbound.receiverAddress=192.168.10.2',
+                                       '--set', 'outbound.ciliumReceiverEgress=true')
+abort errors unless status.success?
+policy = YAML.load_stream(output).find { |resource| resource['kind'] == 'CiliumNetworkPolicy' }
+abort 'Cilium policy must bind the release Pod and its ServiceAccount to just the private receiver' unless policy['spec'] == {
+  'endpointSelector' => { 'matchLabels' => { 'app.kubernetes.io/instance' => 'observer', 'io.cilium.k8s.policy.serviceaccount' => 'observer' } },
+  'egress' => [{ 'toCIDR' => ['192.168.10.2/32'], 'toPorts' => [{ 'ports' => [{ 'port' => '443', 'protocol' => 'TCP' }] }] }]
+}
+_, _, status = Open3.capture3('helm', 'template', 'observer', chart, *outbound.flat_map { |value| ['--set-string', value] },
+                              '--set-string', 'outbound.receiverAddress=192.168.10.2', '--set', 'outbound.ciliumReceiverEgress=true')
+abort 'Cilium receiver egress must reject a different port' if status.success?
+_, _, status = Open3.capture3('helm', 'template', 'observer', chart, *on_443.flat_map { |value| ['--set-string', value] },
+                              '--set-string', 'outbound.receiverAddress=203.0.113.1', '--set', 'outbound.ciliumReceiverEgress=true')
+abort 'Cilium receiver egress requires private IPv4' if status.success?
 puts 'Producer Helm contract and safe defaults verified'

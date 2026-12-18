@@ -82,6 +82,9 @@ spec:
             - {name: OK_OBSERVER_TLS_CLIENT_CA_FILE, value: /var/run/producer-tls/client-ca.crt}
             - {name: OK_OBSERVER_TLS_CLIENT_IDENTITY, value: {{ .Values.tls.clientIdentity | quote }}}
             {{- end }}
+            {{- with .Values.clusterApiLifecycle }}
+            - {name: OK_OBSERVER_CLUSTER_API, value: {{ . | toJson | quote }}}
+            {{- end }}
             {{- with .Values.workloadInventory }}
             - {name: OK_OBSERVER_WORKLOAD_INVENTORY, value: {{ . | toJson | quote }}}
             {{- end }}
@@ -136,3 +139,24 @@ spec:
   {{- else }}
   ingress: []
   {{- end }}
+{{- if and .Values.outbound .Values.outbound.ciliumReceiverEgress }}
+{{- $receiver := required "outbound.ciliumReceiverEgress requires outbound.receiverAddress" .Values.outbound.receiverAddress }}
+{{- $receiverURL := urlParse .Values.outbound.url }}
+{{- if or (not (regexMatch "^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)" $receiver)) (and (contains ":" $receiverURL.host) (not (hasSuffix ":443" $receiverURL.host))) }}
+{{- fail "outbound.ciliumReceiverEgress requires a private IPv4 address and HTTPS port 443" }}
+{{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-outbound-receiver
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+      io.cilium.k8s.policy.serviceaccount: {{ .Release.Name | quote }}
+  egress:
+    - toCIDR: [{{ printf "%s/32" $receiver | quote }}]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+{{- end }}

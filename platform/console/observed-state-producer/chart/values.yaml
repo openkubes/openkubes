@@ -8,6 +8,7 @@ ingress:
   from: []
 outbound: null
 workloadInventory: {}
+clusterApiLifecycle: {}
 hosting: null
 resources:
   requests:

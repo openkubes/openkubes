@@ -19,3 +19,21 @@ For private pull, omit `outbound.url`, set `tls.clientIdentity` and use the exis
 The optional `hosting` values use the same producer and chart as regular enrollment. Set `deployment` to the existing host application Deployment in the release namespace, `managementName` to the existing management-cluster reference and `ownershipConfigMap` to an existing ConfigMap containing `ownership.json`. To preserve externally managed catalogue entries during cutover, set `observationsConfigMap` to a ConfigMap containing `observations.json`. Helm reads the referenced ConfigMaps through Pod volumes and leaves their ownership with the installation. Use `environmentName`, `region` and `placementDeployments` to carry existing presentation metadata and bounded placement observations forward. The deployment and placement RBAC grants exact named GETs in the release namespace.
 
 Install the chart alongside the old producer, validate the Kubernetes UID-bound observation and inventory, and then promote the chart's private endpoint to the consumer's primary source. Retain the original endpoint until the new primary has passed acceptance so the consumer can be pointed back to the original source. Leave existing lifecycle and ownership authorities in place.
+
+## Optional authoritative lifecycle observation
+
+Set `clusterApiLifecycle.<namespace>.<name>` to the actual UID of a local Cluster API
+`cluster.x-k8s.io/v1beta2` Cluster. The chart grants only `get` on those named
+resources. The Producer reports the Cluster's availability independently of the
+Kubernetes health of its own cluster. The consumer must authorize the binding
+between the Producer's cluster UID, the Cluster API resource UID and the target
+cluster UID.
+
+## Optional Cilium receiver egress
+
+On Cilium clusters that already provide the Producer's Kubernetes API egress,
+`outbound.ciliumReceiverEgress: true` permits only TCP 443 to the configured
+private IPv4 `outbound.receiverAddress`. The policy selects both this release's
+Pods and its ServiceAccount. The existing API policy must be preserved. Confirm
+that it selects the installed Pod before enabling the receiver policy. The
+default emits no egress policy and works with other network plugins.

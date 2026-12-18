@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from time import sleep
+from time import monotonic, sleep
 from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener, urlopen
@@ -30,6 +30,7 @@ CLUSTER_IDENTITY_HEADER = "X-OpenKubes-Cluster-Identity"
 CLUSTER_IDENTITY_SCHEMA = "openkubes.cluster-identity/v1"
 KUBERNETES_UID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MAX_OWNERSHIP_FILE_BYTES = 64 * 1024
+CLUSTER_API_VERSION = "cluster.x-k8s.io/v1beta2"
 CLAIM_API_VERSION = "platform.openkubes.ai/v1alpha1"
 CLAIM_KIND = "KubeVirtClusterClaim"
 AGENT_CONTRACT_VERSION = "agents.openkubes.io/v1alpha1"
@@ -115,6 +116,25 @@ def ready_condition(resource: dict[str, Any]) -> tuple[str, str | None]:
     return "Unknown", None
 
 
+def configured_cluster_api(raw: str, source_mode: str) -> tuple[tuple[str, str, str], ...]:
+    if len(raw) > 1024 or source_mode != "hosting-cluster":
+        raise ValueError("Cluster API observations require a bounded hosting-cluster scope.")
+    scope = json.loads(raw)
+    if not isinstance(scope, dict):
+        raise ValueError("Cluster API scopes must be keyed by namespace.")
+    targets = []
+    for namespace, resources in scope.items():
+        if len(namespace) > 63 or not DNS_LABEL.fullmatch(namespace) or not isinstance(resources, dict) or not resources:
+            raise ValueError("Invalid Cluster API namespace scope.")
+        for name, uid in resources.items():
+            if len(name) > 63 or not DNS_LABEL.fullmatch(name) or not isinstance(uid, str) or not KUBERNETES_UID.fullmatch(uid):
+                raise ValueError("Cluster API observation requires a named Cluster and its UID.")
+            targets.append((namespace, name, uid))
+    if len(targets) > 3 or len({uid for _, _, uid in targets}) != len(targets):
+        raise ValueError("Cluster API observations require at most three distinct resources.")
+    return tuple(targets)
+
+
 @dataclass(frozen=True)
 class ProducerConfig:
     source_mode: str = "kubevirt-claims"
@@ -137,6 +157,7 @@ class ProducerConfig:
     workload_deployments: tuple[str, ...] = ()
     inventory_namespaces: dict[str, tuple[str, ...]] | None = None
     vm_inventory_namespaces: tuple[str, ...] = ()
+    cluster_api_targets: tuple[tuple[str, str, str], ...] = ()
 
     @classmethod
     def from_environment(cls, environment: dict[str, str] | os._Environ[str] = os.environ) -> "ProducerConfig":
@@ -168,8 +189,10 @@ class ProducerConfig:
         raw_inventory = environment.get("OK_OBSERVER_WORKLOAD_INVENTORY")
         if raw_inventory is not None and (source_mode != "hosting-cluster" or len(raw_inventory) > 2048):
             raise ValueError("Workload inventory requires a bounded hosting-cluster scope.")
+        cluster_api = environment.get("OK_OBSERVER_CLUSTER_API")
         return cls(
             source_mode=source_mode,
+            cluster_api_targets=configured_cluster_api(cluster_api, source_mode) if cluster_api else (),
             workload_deployments=workload_deployments,
             ownership_file=environment.get("OK_OBSERVER_OWNERSHIP_FILE", ""),
             cluster_observations_file=environment.get("OK_OBSERVER_CLUSTER_OBSERVATIONS_FILE", ""),
@@ -316,6 +339,12 @@ class KubernetesApiClient:
         if not isinstance(uid, str) or not KUBERNETES_UID.fullmatch(uid):
             raise ValueError("The Kubernetes API returned an invalid cluster UID.")
         return uid
+
+    def read_cluster_api(self, namespace: str, name: str, timeout: float) -> dict[str, Any]:
+        return self._get_json(
+            f"/apis/{CLUSTER_API_VERSION}/namespaces/{quote(namespace, safe='')}/clusters/{quote(name, safe='')}",
+            timeout=timeout,
+        )
 
     def read_workload_deployment(self, namespace: str, name: str) -> dict[str, Any]:
         return self._get_json(f"/apis/apps/v1/namespaces/{quote(namespace, safe='')}/deployments/{quote(name, safe='')}")
@@ -898,6 +927,36 @@ def ownership_projection(
     return result
 
 
+def cluster_api_observation(
+    resource: dict[str, Any], namespace: str, name: str, uid: str, observed_at: str,
+) -> dict[str, Any]:
+    metadata = resource["metadata"]
+    generation = metadata["generation"]
+    revision = metadata["resourceVersion"]
+    if (
+        resource.get("kind") != "Cluster" or resource.get("apiVersion") != CLUSTER_API_VERSION
+        or (metadata.get("namespace"), metadata.get("name"), metadata.get("uid")) != (namespace, name, uid)
+        or type(generation) is not int or not 1 <= generation <= 2**53 - 1
+        or not isinstance(revision, str) or not re.fullmatch(r"[0-9]{1,24}", revision)
+    ):
+        raise ValueError("Cluster API response does not match the authorized Cluster.")
+    conditions = [
+        item for item in resource.get("status", {}).get("conditions", [])
+        if isinstance(item, dict) and item.get("type") == "Available"
+    ]
+    available = "Unknown"
+    if (
+        len(conditions) == 1 and conditions[0].get("observedGeneration") == generation
+        and not metadata.get("deletionTimestamp") and resource.get("spec", {}).get("paused") is not True
+        and conditions[0].get("status") in ("True", "False")
+    ):
+        available = conditions[0]["status"]
+    return {
+        "namespace": namespace, "name": name, "uid": uid, "generation": generation,
+        "resourceVersion": revision, "observedAt": observed_at, "available": available,
+    }
+
+
 class ObservedStateProducer:
     def __init__(self, client: KubernetesApiClient, config: ProducerConfig, now: Callable[[], datetime] = utc_now) -> None:
         self.client = client
@@ -913,6 +972,21 @@ class ObservedStateProducer:
             snapshot["data"]["clusterIdentity"] = {
                 "schema": CLUSTER_IDENTITY_SCHEMA, "kubeSystemUid": self.client.read_cluster_uid(),
             }
+        if self.config.cluster_api_targets and include_cluster_identity:
+            observations = []
+            deadline = monotonic() + 0.6
+            for namespace, name, uid in self.config.cluster_api_targets:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    started_at = isoformat(self.now())
+                    resource = self.client.read_cluster_api(namespace, name, remaining)
+                    observations.append(cluster_api_observation(resource, namespace, name, uid, started_at))
+                except Exception:
+                    # An optional authority read must not interrupt the cluster's own observation.
+                    print("observed-state-producer Cluster API observation unavailable")
+            snapshot["data"]["clusterApiLifecycle"] = observations
         scopes = self.config.inventory_namespaces
         if include_inventory and scopes:
             inventory = {
