@@ -10,6 +10,8 @@ Set `workloadInventory` to an optional map of up to three namespaces to at most 
 
 Set `outbound.url` to the exact HTTPS observation receiver supplied by enrollment. Put a TLS client certificate and key in `tls.crt` and `tls.key` of the referenced Secret. Put the receiver CA bundle in `client-ca.crt`. The chart creates a Pod health endpoint in this mode. Observation traffic only leaves the cluster over mTLS, and the chart creates no Service. The existing v0alpha2 payload carries the Kubernetes cluster UID and the configured Workload Inventory. The cluster needs egress to the receiver and its Kubernetes API.
 
+If the installation uses a private gateway without shared DNS, enrollment can provide `outbound.receiverAddress` for the IPv4 gateway. The chart maps only the hostname in `outbound.url` inside the observer Pod. The HTTPS URL, certificate validation and TLS server name still use the hostname.
+
 For private pull, omit `outbound.url`, set `tls.clientIdentity` and use the existing server certificate and client CA. The chart rejects inbound peers when outbound is enabled.
 
 ## Replacing the hosting producer
