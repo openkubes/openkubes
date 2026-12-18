@@ -1,36 +1,17 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=${TARGETPLATFORM} python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56
+FROM --platform=${TARGETPLATFORM} gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
 
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.source="https://github.com/openkubes/openkubes" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.title="OpenKubes observed-state producer"
 
-# Install the fixed Alpine 3.25 packages from the base image's signed repositories.
-# The explicit version floor makes the build fail if the fix is unavailable.
-RUN apk add --no-cache --upgrade \
-    'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12'
-
-# The producer has no SQLite persistence. Retain the Python runtime dependencies
-# other than SQLite and remove its standard-library extension before dropping the APK.
-RUN set -eu; \
-    apk --no-network info --depends .python-rundeps > /tmp/python-rundeps; \
-    awk '/^so:/ && $0 != "so:libsqlite3.so.0"' /tmp/python-rundeps \
-      | xargs apk --no-network add --virtual .observer-python-rundeps; \
-    rm -rf /tmp/python-rundeps /usr/local/lib/python3.13/sqlite3 \
-      /usr/local/lib/python3.13/dbm/sqlite3.py /usr/local/lib/python3.13/lib-dynload/_sqlite3.*.so; \
-    apk --no-network del .python-rundeps; \
-    ! apk --no-network info --installed sqlite-libs; \
-    python3 -c "import ssl, urllib.request"
-
-RUN addgroup -S openkubes \
-    && adduser -S -G openkubes -u 65532 openkubes \
-    && rm -rf /usr/local/lib/python3.13/site-packages/* /usr/local/bin/pip*
 WORKDIR /app
 COPY app.py /app/app.py
 COPY workload_inventory.py virtual_machine_inventory.py /app/
 USER 65532:65532
+RUN ["/usr/bin/python3", "-c", "import importlib.util, os, ssl, urllib.request; assert os.getuid() == os.getgid() == 65532; assert importlib.util.find_spec('pip') is None; assert not os.path.exists('/bin/sh'); assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0"]
 EXPOSE 8443
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["python3", "/app/app.py"]
+ENTRYPOINT ["/usr/bin/python3", "/app/app.py"]

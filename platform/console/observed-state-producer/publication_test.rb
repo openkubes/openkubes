@@ -1,11 +1,11 @@
 containerfile = File.read(File.join(__dir__, "Containerfile"))
 workflow = File.read(File.join(__dir__, "../../../.github/workflows/publish-console-observed-state-producer.yaml"))
 
-abort("producer base image must be pinned by digest") unless containerfile.match?(%r{^FROM --platform=\$\{TARGETPLATFORM\} python:3\.13-alpine@sha256:[a-f0-9]{64}$})
+abort("producer must use a digest-pinned non-root Python distroless image") unless containerfile.match?(%r{^FROM --platform=\$\{TARGETPLATFORM\} gcr\.io/distroless/python3-debian13:nonroot@sha256:[a-f0-9]{64}$})
 abort("producer source label is required") unless containerfile.include?('org.opencontainers.image.source="https://github.com/openkubes/openkubes"')
 abort("producer revision label is required") unless containerfile.include?('org.opencontainers.image.revision="${VCS_REF}"')
 abort("producer must remain non-root") unless containerfile.include?("USER 65532:65532")
-abort("runtime Python packaging tools must be removed") unless containerfile.include?("rm -rf /usr/local/lib/python3.13/site-packages/* /usr/local/bin/pip*")
+abort("the build must reject a runtime with pip or a shell") unless containerfile.include?("assert importlib.util.find_spec('pip') is None; assert not os.path.exists('/bin/sh')")
 
 abort("publication must use only the bounded tag trigger") unless workflow.include?("tags:\n      - 'console-observer-dev-v*'")
 abort("publication must not run for pull requests") if workflow.match?(/^\s*pull_request:/)
