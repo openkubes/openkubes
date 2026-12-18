@@ -1,7 +1,7 @@
 # ADR-Platform-046 amendment · Local Kubernetes access
 
 **Date:** 2026-12-18
-**Status:** Accepted
+**Status:** Accepted for implementation and disposable qualification ([#593](https://github.com/openkubes/openkubes/pull/593), 2026-12-18); live DEV and production need separate decisions.
 
 **Tracking** · [OK-258](https://kubernauts.atlassian.net/browse/OK-258)
 
@@ -9,7 +9,7 @@
 
 ## Scope of the amendment
 
-ADR-Platform-046 defers Kubernetes impersonation for Local users and excludes a generic Kubernetes API proxy. Allow a dedicated, opt-in Kubernetes access listener for a narrower case. The first release permits discovery and pod get/list in one owner-authorized namespace. The target's exact-user RoleBinding and Kubernetes RBAC decide effective access. The gateway credential can impersonate one exact username. It has no group, extra, UID or broad user impersonation grants. Kubernetes adds `system:authenticated` to the impersonated user; bindings to that group also affect effective access. The read-only Producer remains an observer, and lifecycle and connection registration confer no credential issuance authority.
+ADR-Platform-046 defers Kubernetes impersonation for Local users and excludes a generic Kubernetes API proxy. Allow a dedicated, opt-in Kubernetes access listener for a narrower case. The first release permits discovery and pod get/list in one owner-authorized namespace. A request must pass both the gateway's path allowlist and effective Kubernetes RBAC for the impersonated user, including the target's exact-user RoleBinding. The gateway credential can impersonate one exact username. It has no group, extra, UID or broad user impersonation grants. Kubernetes adds `system:authenticated` to the impersonated user; bindings to that group also affect effective access. The read-only Producer remains an observer, and lifecycle and connection registration confer no credential issuance authority.
 
 ## Per-installation trust
 
@@ -23,4 +23,4 @@ The one implementation ships with OpenKubes Console. Console remains the operati
 
 ## Lifecycle and failure
 
-Local tokens expire after at most 15 minutes and never outlive their issuing session. Re-downloading for the same session rotates the gateway token. Session revocation, account disablement, enrollment revocation and stale identity evidence deny further requests. The BFF and worker load the profile once at startup; edits take effect only after restart. Roll out the restart or drain the old gateway before relying on a profile change to deny existing grants. Every allowed operation has a durable pre-forward audit event. Results are returned only after the outcome is recorded and the grant is rechecked. The target API audits both its gateway identity and the impersonated user. Unavailable trust, authorization, audit or transport denies access. The initial workload and transport bounds exclude watch streams and request upgrades. Production qualification must validate publicly supported Local authentication, tenant and credential isolation, operational controls and rollback.
+Local tokens expire after at most 15 minutes and never outlive their issuing session. Re-downloading for the same session rotates the gateway token. Session revocation, account disablement, enrollment revocation and stale identity evidence deny further requests. The BFF caches its first successful profile load. Each activation forks a new worker that re-reads the profile file and must match the cached revision. A changed revision therefore makes reactivation fail closed until the BFF restarts and loads it. An active worker does not pick up file edits: restart the BFF or drain the old gateway before relying on the change to deny existing grants. Every successful activation gets a new generation, so grants from previous activations are rejected even when the profile revision is unchanged. Every allowed operation has a durable pre-forward audit event. Results are returned only after the outcome is recorded and the grant is rechecked. The target API audits both its gateway identity and the impersonated user. Unavailable trust, authorization, audit or transport denies access. The initial workload and transport bounds exclude watch streams and request upgrades. Production qualification must validate publicly supported Local authentication, tenant and credential isolation, operational controls and rollback.

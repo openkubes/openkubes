@@ -129,8 +129,9 @@ provider-neutral (ADR-019, ADR-037).
   subject)`. A request that supplies a name is rejected if it differs (`SUBJECT_NAME_MISMATCH`).
 - **Unique, prefix-free aliases.** Each issuer has exactly one alias and each alias one
   issuer. The alias set must be prefix-free over the `:` separator. `oidc` is reserved for the
-  default issuer (keeps ADR-019 bindings valid); `ok-local`, `ok-access`, `system` and
-  `serviceaccount` are rejected. Duplicate or overlapping aliases fail CI.
+  default issuer (keeps ADR-019 bindings valid); `ok-local`, `system` and `serviceaccount`
+  are rejected. The [OK-258 amendment](ADR-Platform-046-amendment-ok258-local-gateway.md)
+  also reserves `ok-access`. Duplicate or overlapping aliases fail CI.
 - The [Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md) uses
   `ok-access:<sha256>`, derived from the installation, environment, tenant, cluster UID,
   operator issuer and immutable subject.
@@ -545,7 +546,7 @@ Reason codes (draft; parameters go in `params`, never in the code): `SELF_APPROV
 3. **Bundled IdP (Keycloak/Dex) as mandatory for standalone.** Rejected: couples the Console to a provider and adds an operated service to the smallest installs. Kept as an optional profile.
 4. **Built-in `view`/`edit`/`admin` ClusterRoles.** Rejected: aggregation lets CRDs widen them, and `admin` grants RBAC writes.
 5. **Rancher-style cluster-local Project.** Rejected, as in ADR-045: cannot span clusters.
-6. **Kubernetes impersonation for local users.** Deferred: RBAC cannot limit impersonation by prefix, so the impersonating identity becomes highly privileged.
+6. **Kubernetes impersonation for local users.** Deferred: RBAC cannot limit impersonation by prefix, so the impersonating identity becomes highly privileged. The [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md) permits impersonation of one exact username.
 
 ## 14. MVP plan (timeboxed increments)
 
@@ -605,7 +606,7 @@ evidenced, then approved separately, before the capability it gates is enabled.
 | 4 | `Editor` and `ProjectAdmin` as namespace-wide trust grants, with Pod Security and ServiceAccount preconditions and no cluster-scope grants (§4) | M2; any `Editor`/`ProjectAdmin` assignment | Every P1–P3 negative case denied on two disposable clusters (I1 exit) |
 | 5 | No preset, including `ProjectAdmin`, gets in-cluster RBAC writes | M2 | RBAC-write and ClusterRoleBinding attempts denied in the negative tests |
 | 6 | Inspection-only access for local subjects in the MVP (no `kubectl`, no mediated reads). See the [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md). | M5 for local subjects | I1 exit criteria |
-| 7 | Issuer and subject mapping: derived names with `oidc:`, `<alias>:` and `ok-local:` prefixes and a Git-declared issuer→cluster trust map (§3.1) | M7, M4 | Trust probe passes; mismatched issuer and prefix cases rejected |
+| 7 | Issuer and subject mapping: derived names with `oidc:`, `<alias>:` and `ok-local:` prefixes and a Git-declared issuer→cluster trust map (§3.1). The [scoped Local gateway exception](ADR-Platform-046-amendment-ok258-local-gateway.md) adds `ok-access:`. | M7, M4 | Trust probe passes; mismatched issuer and prefix cases rejected |
 | 8 | `contracts/access/v0alpha1/` as the contract path | M1 | Schema with valid and invalid fixtures reviewed |
 | 9 | GitOps approval eligibility (§5.1): a merge-queue PR merge passing `access-approval-gate` as the interim authority until an ADR-034 Authority Profile is accepted | M9, I2 | Self, stale-commit, out-of-scope and revoked approvers rejected (I2 exit) |
 | 10 | Reconciler identity: a dedicated ServiceAccount per target, reached only through Argo CD sync impersonation by the ADR-013 cluster credential | M2; any write | Impersonation shown on two disposable clusters; STOP (§14) if impossible |
