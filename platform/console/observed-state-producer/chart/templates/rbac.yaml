@@ -70,3 +70,34 @@ metadata:
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-inventory}
 {{- end }}
+{{- $clusterApiUIDs := dict }}
+{{- range $scope, $clusters := .Values.clusterApiLifecycle }}
+{{- range $cluster, $uid := $clusters }}
+{{- if hasKey $clusterApiUIDs $uid }}
+{{- fail "clusterApiLifecycle requires unique Cluster UIDs" }}
+{{- end }}
+{{- $_ := set $clusterApiUIDs $uid true }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $globalName }}-cluster-api
+  namespace: {{ $scope }}
+rules:
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters]
+    resourceNames: {{ keys $clusters | sortAlpha | toJson }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $globalName }}-cluster-api
+  namespace: {{ $scope }}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-cluster-api}
+{{- end }}
+{{- if gt (len $clusterApiUIDs) 3 }}
+{{- fail "clusterApiLifecycle supports at most three Cluster resources" }}
+{{- end }}
