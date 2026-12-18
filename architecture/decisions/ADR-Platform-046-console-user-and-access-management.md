@@ -6,6 +6,7 @@
 **Extends:** ADR-Platform-037 (Console Authentication and Identity Federation)
 **Related:** ADR-Platform-011 (GitOps), ADR-Platform-013 (Workload Cluster Registration), ADR-Platform-019 (Robotics Fleet, OIDC group delegation), ADR-Platform-034 (Authorized Desired-State Transitions), ADR-Platform-035 (Hybrid Intent), ADR-Platform-036 (Console), ADR-Platform-038 (Session Store), ADR-Platform-039 (Developer Workspace), ADR-Platform-043 (Console Client Identity), ADR-Platform-044 (CMCP), ADR-Platform-045 (Enterprise Workspaces)
 **Decision owner:** OpenKubes Architecture
+**Scoped amendment:** [OK-258 Local Kubernetes access gateway](ADR-Platform-046-amendment-ok258-local-gateway.md).
 **Scope:** Accepted architecture and draft contracts. Acceptance is not authorization for production deployment, contract publication or privileged writes; each capability is enabled only after its §16 implementation gate is resolved, evidenced and separately approved.
 
 ---
