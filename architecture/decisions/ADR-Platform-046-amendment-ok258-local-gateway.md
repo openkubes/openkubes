@@ -1,7 +1,7 @@
 # ADR-Platform-046 amendment · Local Kubernetes access
 
 **Date:** 2026-12-18
-**Status:** Accepted for implementation and disposable qualification ([#593](https://github.com/openkubes/openkubes/pull/593), 2026-12-18); live DEV and production need separate decisions.
+**Status:** Accepted for implementation and disposable qualification ([#593](https://github.com/openkubes/openkubes/pull/593), 2026-12-18); live DEV and production need separate decisions. Amended 2026-12-18 to add the default-off `password-single-operator` assurance mode (see *Authentication assurance modes*); its single-operator live DEV activation and personal acceptance were completed and then torn down. Multi-operator and production use still need separate decisions.
 
 **Tracking** · [OK-258](https://kubernauts.atlassian.net/browse/OK-258)
 
@@ -24,3 +24,14 @@ The one implementation ships with OpenKubes Console. Console remains the operati
 ## Lifecycle and failure
 
 Local tokens expire after at most 15 minutes and never outlive their issuing session. Re-downloading for the same session rotates the gateway token. Session revocation, account disablement, enrollment revocation and stale identity evidence deny further requests. The BFF caches its first successful profile load. Each activation forks a new worker that re-reads the profile file and must match the cached revision. A changed revision therefore makes reactivation fail closed until the BFF restarts and loads it. An active worker does not pick up file edits: restart the BFF or drain the old gateway before relying on the change to deny existing grants. Every successful activation gets a new generation, so grants from previous activations are rejected even when the profile revision is unchanged. Every allowed operation has a durable pre-forward audit event. Results are returned only after the outcome is recorded and the grant is rechecked. The target API audits both its gateway identity and the impersonated user. Unavailable trust, authorization, audit or transport denies access. The initial workload and transport bounds exclude watch streams and request upgrades. Production qualification must validate publicly supported Local authentication, tenant and credential isolation, operational controls and rollback.
+
+## Authentication assurance modes
+
+The in-cluster profile selects its authentication assurance with `OK_CONSOLE_LOCAL_IDENTITY_ASSURANCE`:
+
+- **`client-cert` (default).** The ordinary Local password plus a pinned browser client certificate, verified by Console at TLS — the original possession-factor profile.
+- **`password-single-operator` (default-off, opt-in).** The ordinary Local password together with the server-side PostgreSQL session, CSRF and same-origin check authenticates the one pinned operator; no browser client certificate is required. It additionally requires an explicit single-operator assertion (`OK_CONSOLE_LOCAL_SINGLE_OPERATOR=true`) and forbids the client-certificate settings, so the two modes cannot be confused.
+
+This mode delivers the simplest secure Local Get Kubeconfig for a **trusted single-operator DEV installation on a private endpoint**, served from a dedicated read-only Local-access Console kept separate from the canonical Console that owns OIDC, exceptional sign-in and the Outbound receiver. Everything after sign-in is unchanged from the default mode: the at-most-15-minute revocable grant that never outlives its session, exact-user impersonation, native target RBAC, the worker-held target credential, durable insert-only audit, and generation-based revocation.
+
+Assurance is lowered only at the authentication step and only for this scope. A possession factor — browser client certificate, WebAuthn, or cluster OIDC via the federated kubelogin path — remains **required** before more than one operator, production use, or any publicly reachable endpoint. The single-operator DEV activation and the owner's personal acceptance of this mode were completed on 2026-12-18 (OK-258 D-i), after which the temporary deployment was removed, the issued credentials revoked and the canonical environment verified healthy. Generalizing to multiple Local users and multiple clusters is tracked separately and is not authorized by this amendment.
