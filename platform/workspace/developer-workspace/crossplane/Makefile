@@ -1,11 +1,12 @@
 # DeveloperWorkspace Crossplane capability (OK-175, ADR-Platform-039).
 SHELL := /bin/bash
 DOCKER ?= docker
+KIND ?= kind
 GOTEMPLATING_IMAGE := xpkg.upbound.io/crossplane-contrib/function-go-templating:v0.9.2
 AUTOREADY_IMAGE := xpkg.upbound.io/crossplane-contrib/function-auto-ready:v0.4.1
 SPIKE_IMAGES := ../../../../architecture/spikes/ADR-Platform-039/live/evidence/published-images.env
 
-.PHONY: help live-selftest xrd xrd-check cel-check admission-cel-check functions-up functions-down render-check live-install live-run live-up live-down live-uninstall audit-doc-check
+.PHONY: help live-selftest xrd xrd-check cel-check admission-cel-check functions-up functions-down render-check live-install live-run live-up live-down live-uninstall kind-up kind-down kind-quickstart audit-doc-check
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
@@ -64,3 +65,12 @@ live-down: ## Delete the hands-on workspace and fixture; wait for Namespace/PV r
 live-uninstall: ## Remove this capability and Crossplane (after every DeveloperWorkspace is deleted)
 	@test -n "$${KUBECONFIG:-}" && test -n "$${TARGET_CONTEXT:-}" || { echo 'set KUBECONFIG and TARGET_CONTEXT' >&2; exit 2; }
 	@python3 tests/live/reconcile_proof.py uninstall
+
+kind-up: ## Start a local kind cluster and leave the OpenCode workspace running
+	@KIND="$(KIND)" DOCKER="$(DOCKER)" python3 tests/live/kind_quickstart.py --keep-running
+
+kind-down: ## Remove the local workspace and kind cluster started by kind-up
+	@KIND="$(KIND)" python3 tests/live/kind_quickstart.py --down
+
+kind-quickstart: ## Verify the OpenCode fixture lifecycle on a fresh kind cluster and export a patch
+	@KIND="$(KIND)" DOCKER="$(DOCKER)" python3 tests/live/kind_quickstart.py
