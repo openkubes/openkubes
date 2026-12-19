@@ -1,10 +1,11 @@
+import io
 import json
 import ssl
 import subprocess
 import tempfile
 import threading
 import unittest
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, redirect_stdout
 from datetime import datetime, timezone
 from http.client import HTTPSConnection
 from pathlib import Path
@@ -300,14 +301,37 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             self.project_tls(projected, "renewal", leaf="renewed-server")
             stop = Mock(spec=threading.Event)
             stop.wait.side_effect = [False, False, True]
-            with patch("app.server_tls_context", side_effect=[TypeError("unexpected"), real_context(server.tls)]), \
-                    self.assertLogs("app", level="INFO") as logs:
+            stdout = io.StringIO()
+            with patch("app.server_tls_context", side_effect=[TypeError("unexpected"), real_context(server.tls)]) as build, \
+                    self.assertLogs("app", level="WARNING") as logs, redirect_stdout(stdout):
                 server.watch_tls(stop)
             self.assertEqual(stop.wait.call_count, 3)
+            self.assertEqual(build.call_count, 2)
             self.assertTrue(any("TypeError" in line for line in logs.output))
             self.assertNotIn("unexpected", " ".join(logs.output))
-            self.assertTrue(any("reloaded" in line for line in logs.output))
+            self.assertIn("Producer TLS material reloaded.", stdout.getvalue())
             self.assert_serves_leaf(server, "renewed-server")
+
+    def test_main_starts_the_tls_reload_watcher_for_the_serving_mode(self):
+        import app as producer
+
+        server = Mock()
+        server.__enter__ = Mock(return_value=server)
+        server.__exit__ = Mock(return_value=False)
+        tls = Mock(expected_client_identity=EXPECTED_IDENTITY)
+        with patch.dict("os.environ", {}, clear=False) as environment, \
+                patch("app.ProducerConfig.from_environment"), patch("app.KubernetesApiClient.from_environment"), \
+                patch("app.ObservedStateProducer"), patch("app.handler_for"), \
+                patch("app.TlsConfig.from_environment", return_value=tls), \
+                patch("app.ReloadingTlsServer", return_value=server), patch("app.Thread") as thread, \
+                redirect_stdout(io.StringIO()):
+            environment.pop("OK_OBSERVER_OUTBOUND_URL", None)
+            producer.main()
+        self.assertEqual(thread.call_args.kwargs["target"], server.watch_tls)
+        thread.return_value.start.assert_called_once_with()
+        server.serve_forever.assert_called_once_with()
+        stop = thread.call_args.kwargs["args"][0]
+        self.assertTrue(stop.is_set())
 
     def test_reload_keeps_old_leaf_when_client_ca_cannot_load(self):
         with self.reloadable_server() as (server, projected):
