@@ -1044,6 +1044,26 @@ class ObservedStateProducer:
         return build_observed_state(claims, self.config, self.now, read_started_at=read_started_at)
 
 
+def client_identity_matches(peer_certificate: dict[str, Any], expected: str | None) -> bool:
+    entries = peer_certificate.get("subjectAltName")
+    if not isinstance(entries, tuple):
+        return False
+
+    uri_identities = []
+    for entry in entries:
+        if not isinstance(entry, tuple) or len(entry) != 2:
+            return False
+        kind, value = entry
+        if not isinstance(kind, str):
+            return False
+        if kind != "URI":
+            continue
+        if not isinstance(value, str):
+            return False
+        uri_identities.append(value)
+    return uri_identities == [expected]
+
+
 def handler_for(
     producer: ObservedStateProducer,
     require_client_identity: bool = True,
@@ -1073,10 +1093,7 @@ def handler_for(
                 self.send_json(404, {"error": "not_found"})
                 return
             peer_certificate = getattr(self.connection, "getpeercert", lambda: None)() or {}
-            peer_identities = {
-                value for kind, value in peer_certificate.get("subjectAltName", ()) if kind == "URI"
-            }
-            if require_client_identity and expected_client_identity not in peer_identities:
+            if require_client_identity and not client_identity_matches(peer_certificate, expected_client_identity):
                 self.send_json(403, {"error": "workload_identity_required"})
                 return
             cluster_identity = self.headers.get_all(CLUSTER_IDENTITY_HEADER, [])

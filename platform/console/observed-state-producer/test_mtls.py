@@ -11,9 +11,11 @@ from pathlib import Path
 
 from app import (
     QUERY_PATH,
+    QUERY_V2_PATH,
     ObservedStateProducer,
     ProducerConfig,
     TlsConfig,
+    client_identity_matches,
     handler_for,
     server_tls_context,
 )
@@ -21,6 +23,24 @@ from test_app import claim, claim_list
 
 
 NOW = datetime(2026, 8, 22, 9, 0, tzinfo=timezone.utc)
+EXPECTED_IDENTITY = "spiffe://openkubes.io/ns/openkubes-console/sa/ok-console"
+EXPECTED_URI = ("URI", EXPECTED_IDENTITY)
+EXTRA_URI = ("URI", "spiffe://openkubes.io/ns/openkubes-console/sa/other-client")
+DNS_SAN = ("DNS", "console.example.test")
+MULTI_URI_SANS = {
+    "extra-uri-first": (EXTRA_URI, EXPECTED_URI),
+    "extra-uri-last": (EXPECTED_URI, EXTRA_URI),
+    "duplicate-uri": (EXPECTED_URI, EXPECTED_URI),
+}
+NONMATCHING_SANS = {
+    "no-san": (),
+    "dns-only": (DNS_SAN,),
+    "foreign-domain": (("URI", EXPECTED_IDENTITY.replace("openkubes.io", "example.org")),),
+    "wrong-path": (("URI", EXPECTED_IDENTITY + "/extra"),),
+    "case-variant": (("URI", EXPECTED_IDENTITY.replace("openkubes.io", "OpenKubes.io")),),
+    "trailing-slash": (("URI", EXPECTED_IDENTITY + "/"),),
+    "percent-encoded": (("URI", EXPECTED_IDENTITY.replace("ok-console", "%6Fk-console")),),
+}
 
 
 def openssl(*arguments: str) -> None:
@@ -32,7 +52,9 @@ def openssl(*arguments: str) -> None:
     )
 
 
-def issue_certificate(root: Path, name: str, ca_name: str, extended_usage: str, san: str = "") -> None:
+def issue_certificate(
+    root: Path, name: str, ca_name: str, extended_usage: str, san: str = "", *, san_config: str = "",
+) -> None:
     openssl("genrsa", "-out", str(root / f"{name}.key"), "2048")
     openssl(
         "req", "-new", "-key", str(root / f"{name}.key"),
@@ -42,7 +64,7 @@ def issue_certificate(root: Path, name: str, ca_name: str, extended_usage: str, 
     lines = [f"extendedKeyUsage={extended_usage}", "authorityKeyIdentifier=keyid,issuer", "subjectKeyIdentifier=hash"]
     if san:
         lines.append(f"subjectAltName={san}")
-    extension.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    extension.write_text("\n".join(lines) + "\n" + san_config, encoding="utf-8")
     openssl(
         "x509", "-req", "-in", str(root / f"{name}.csr"),
         "-CA", str(root / f"{ca_name}.crt"), "-CAkey", str(root / f"{ca_name}.key"),
@@ -62,11 +84,60 @@ def create_test_pki(root: Path) -> None:
             "-out", str(root / f"{ca_name}.crt"),
         )
     issue_certificate(root, "localhost", "trusted-ca", "serverAuth", "DNS:localhost,IP:127.0.0.1")
-    issue_certificate(root, "console-bff", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/ok-console")
+    for name, entries in {
+        "console-bff": (EXPECTED_URI,),
+        "console-bff-with-dns": (EXPECTED_URI, DNS_SAN),
+        **MULTI_URI_SANS,
+        **NONMATCHING_SANS,
+    }.items():
+        san = ",".join(f"{kind}:{value}" for kind, value in entries)
+        issue_certificate(root, name, "trusted-ca", "clientAuth", san)
+    issue_certificate(
+        root, "console-bff-with-dirname", "trusted-ca", "clientAuth",
+        f"URI:{EXPECTED_IDENTITY},dirName:observer_dn", san_config="[observer_dn]\nCN=fixture\n",
+    )
     issue_certificate(root, "old-console", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/ok-console-bff")
     issue_certificate(root, "other-client", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/other-client")
     issue_certificate(root, "wrong-purpose", "trusted-ca", "serverAuth")
     issue_certificate(root, "rogue-client", "rogue-ca", "clientAuth")
+
+
+class ClientIdentityTests(unittest.TestCase):
+    def test_one_exact_uri_is_accepted_with_or_without_other_san_types(self):
+        for entries in (
+            (EXPECTED_URI,),
+            (DNS_SAN, EXPECTED_URI, ("IP Address", "127.0.0.1"), ("email", "console@example.test")),
+        ):
+            with self.subTest(entries=entries):
+                self.assertTrue(client_identity_matches({"subjectAltName": entries}, EXPECTED_IDENTITY))
+
+    def test_expected_uri_is_accepted_with_directory_name_san(self):
+        directory_name = ("DirName", ((("commonName", "fixture"),),))
+        certificate = {"subjectAltName": (EXPECTED_URI, directory_name)}
+        self.assertTrue(client_identity_matches(certificate, EXPECTED_IDENTITY))
+
+    def test_multiple_absent_or_nonmatching_uris_are_denied(self):
+        for name, entries in (MULTI_URI_SANS | NONMATCHING_SANS).items():
+            with self.subTest(name=name):
+                self.assertFalse(client_identity_matches({"subjectAltName": entries}, EXPECTED_IDENTITY))
+
+    def test_missing_or_malformed_san_data_is_denied(self):
+        for certificate in ({}, {"subjectAltName": None}, {"subjectAltName": 42}, {"subjectAltName": ()}):
+            with self.subTest(certificate=certificate):
+                self.assertFalse(client_identity_matches(certificate, EXPECTED_IDENTITY))
+
+        for entry in (
+            list(DNS_SAN),
+            None,
+            ("URI",),
+            ("URI", EXPECTED_IDENTITY, "extra"),
+            ("URI", None),
+            ("URI", 42),
+            (None, "value"),
+        ):
+            with self.subTest(entry=entry):
+                certificate = {"subjectAltName": (EXPECTED_URI, entry)}
+                self.assertFalse(client_identity_matches(certificate, EXPECTED_IDENTITY))
 
 
 class MutualTlsBoundaryTests(unittest.TestCase):
@@ -80,17 +151,24 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             def list_cluster_claims(self, _namespace):
                 return claim_list(claim())
 
-        producer = ObservedStateProducer(Client(), ProducerConfig(), now=lambda: NOW)
-        expected_identity = "spiffe://openkubes.io/ns/openkubes-console/sa/ok-console"
+        # The v2 projection requires tenant allocations before it can return 200.
+        ownership_file = cls.root / "ownership.json"
+        ownership_file.write_text(json.dumps({"tenants": {
+            "management/ok-mgmt": "console-test",
+            "claim/openkubes-system/ok-ai": "console-test",
+        }}), encoding="utf-8")
+        producer = ObservedStateProducer(
+            Client(), ProducerConfig(ownership_file=str(ownership_file)), now=lambda: NOW,
+        )
         cls.server = ThreadingHTTPServer(
             ("127.0.0.1", 0),
-            handler_for(producer, expected_client_identity=expected_identity),
+            handler_for(producer, expected_client_identity=EXPECTED_IDENTITY),
         )
         tls = TlsConfig(
             certificate_file=cls.root / "localhost.crt",
             private_key_file=cls.root / "localhost.key",
             client_ca_file=cls.root / "trusted-ca.crt",
-            expected_client_identity=expected_identity,
+            expected_client_identity=EXPECTED_IDENTITY,
         )
         cls.server.socket = server_tls_context(tls).wrap_socket(cls.server.socket, server_side=True)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -121,10 +199,40 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             connection.close()
 
     def test_valid_console_identity_reaches_the_read_only_query(self):
-        response, body = self.request(QUERY_PATH, "console-bff")
+        for path in (QUERY_PATH, QUERY_V2_PATH):
+            with self.subTest(path=path):
+                response, body = self.request(path, "console-bff")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(body["kind"], "ConsoleObservedState")
+
+    def test_expected_uri_with_dns_reaches_the_query(self):
+        response, body = self.request(QUERY_PATH, "console-bff-with-dns")
 
         self.assertEqual(response.status, 200)
         self.assertEqual(body["kind"], "ConsoleObservedState")
+
+    def test_expected_uri_with_directory_name_reaches_the_query(self):
+        for path in (QUERY_PATH, QUERY_V2_PATH):
+            with self.subTest(path=path):
+                response, body = self.request(path, "console-bff-with-dirname")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(body["kind"], "ConsoleObservedState")
+
+    def test_multiple_uri_entries_are_denied_on_both_query_paths(self):
+        for path in (QUERY_PATH, QUERY_V2_PATH):
+            for identity in MULTI_URI_SANS:
+                with self.subTest(path=path, identity=identity):
+                    response, body = self.request(path, identity)
+                    self.assertEqual(response.status, 403)
+                    self.assertEqual(body, {"error": "workload_identity_required"})
+
+    def test_absent_or_nonmatching_uri_is_denied(self):
+        for path in (QUERY_PATH, QUERY_V2_PATH):
+            for identity in NONMATCHING_SANS:
+                with self.subTest(path=path, identity=identity):
+                    response, body = self.request(path, identity)
+                    self.assertEqual(response.status, 403)
+                    self.assertEqual(body, {"error": "workload_identity_required"})
 
     def test_health_is_https_but_does_not_expose_or_require_identity(self):
         response, body = self.request("/healthz")
