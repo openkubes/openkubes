@@ -5,14 +5,16 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import re
 import ssl
+from stat import S_ISREG
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
@@ -38,6 +40,7 @@ AGENT_DEPLOYMENT_KIND = "AgentDeployment"
 AGENT_DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 MAX_TLS_FILE_BYTES = 64 * 1024
+DEFAULT_TLS_RELOAD_INTERVAL_SECONDS = 60
 MAX_CLUSTER_OBSERVATIONS_BYTES = 128 * 1024
 
 
@@ -221,6 +224,7 @@ class TlsConfig:
     private_key_file: Path
     client_ca_file: Path
     expected_client_identity: str
+    reload_interval_seconds: int = DEFAULT_TLS_RELOAD_INTERVAL_SECONDS
 
     @classmethod
     def from_environment(cls, environment: dict[str, str] | os._Environ[str] = os.environ) -> "TlsConfig":
@@ -243,11 +247,18 @@ class TlsConfig:
             size = path.stat().st_size
             if size < 1 or size > MAX_TLS_FILE_BYTES:
                 raise ValueError(f"{name} must contain between 1 and {MAX_TLS_FILE_BYTES} bytes.")
+        try:
+            reload_interval = int(environment.get("OK_OBSERVER_TLS_RELOAD_INTERVAL_SECONDS", str(DEFAULT_TLS_RELOAD_INTERVAL_SECONDS)))
+        except ValueError:
+            reload_interval = 0
+        if not 1 <= reload_interval <= 3600:
+            raise ValueError("OK_OBSERVER_TLS_RELOAD_INTERVAL_SECONDS must be an integer from 1 to 3600.")
         return cls(
             certificate_file=paths["OK_OBSERVER_TLS_CERT_FILE"],
             private_key_file=paths["OK_OBSERVER_TLS_KEY_FILE"],
             client_ca_file=paths["OK_OBSERVER_TLS_CLIENT_CA_FILE"],
             expected_client_identity=identity,
+            reload_interval_seconds=reload_interval,
         )
 
 
@@ -260,6 +271,57 @@ def server_tls_context(config: TlsConfig) -> ssl.SSLContext:
     # handler; any client certificate that is presented must chain to this CA.
     context.verify_mode = ssl.CERT_OPTIONAL
     return context
+
+
+def tls_file_state(config: TlsConfig) -> tuple[tuple[int, int, int, int, int], ...]:
+    files = []
+    for path in (config.certificate_file, config.private_key_file, config.client_ca_file):
+        info = path.stat()  # Follow projected-volume symlinks to detect an atomic ..data swap.
+        if not S_ISREG(info.st_mode) or not 1 <= info.st_size <= MAX_TLS_FILE_BYTES:
+            raise ValueError("TLS material must be a bounded regular file.")
+        files.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(files)
+
+
+class ReloadingTlsServer(ThreadingHTTPServer):
+    """Build TLS contexts off the accept path and publish only complete, validated snapshots."""
+
+    def __init__(self, address, handler, tls: TlsConfig) -> None:
+        self.tls = tls
+        self._tls_state = self._load_tls(tls_file_state(tls))
+        super().__init__(address, handler)
+
+    def _load_tls(self, files):
+        context = server_tls_context(self.tls)
+        if tls_file_state(self.tls) != files:
+            raise ValueError("TLS files changed during load.")
+        return files, context
+
+    def reload_tls(self) -> None:
+        # Only the reload worker writes this snapshot. Accepted sockets retain their chosen context.
+        try:
+            files = tls_file_state(self.tls)
+            if files != self._tls_state[0]:
+                self._tls_state = self._load_tls(files)
+                # Not logging.info: the entrypoint configures no handler, so INFO would never be shown.
+                print("Producer TLS material reloaded.", flush=True)
+        except Exception as error:  # noqa: BLE001 - one failed reload must never stop the watcher.
+            # Exception details can include sensitive file information; log only the error class.
+            logging.getLogger(__name__).warning(
+                "Producer TLS reload failed; keeping the last good context (%s).", type(error).__name__,
+            )
+
+    def watch_tls(self, stop: Event) -> None:
+        while not stop.wait(self.tls.reload_interval_seconds):
+            self.reload_tls()
+
+    def get_request(self):
+        request, address = super().get_request()
+        try:
+            return self._tls_state[1].wrap_socket(request, server_side=True), address
+        except BaseException:
+            request.close()
+            raise
 
 
 class KubernetesApiClient:
@@ -1179,13 +1241,18 @@ def main() -> None:
         return
 
     tls = TlsConfig.from_environment()
-    server = ThreadingHTTPServer(
-        (host, port),
-        handler_for(producer, expected_client_identity=tls.expected_client_identity),
-    )
-    server.socket = server_tls_context(tls).wrap_socket(server.socket, server_side=True)
-    print(f"OpenKubes observed-state producer listening with authenticated TLS on {host}:{port}{QUERY_PATH}")
-    server.serve_forever()
+    with ReloadingTlsServer(
+        (host, port), handler_for(producer, expected_client_identity=tls.expected_client_identity), tls,
+    ) as server:
+        stop = Event()
+        watcher = Thread(target=server.watch_tls, args=(stop,), name="producer-tls-reload", daemon=True)
+        watcher.start()
+        try:
+            print(f"OpenKubes observed-state producer listening with authenticated TLS on {host}:{port}{QUERY_PATH}", flush=True)
+            server.serve_forever()
+        finally:
+            stop.set()
+            watcher.join()
 
 
 if __name__ == "__main__":
