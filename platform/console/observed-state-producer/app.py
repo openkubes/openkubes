@@ -1248,7 +1248,7 @@ def main() -> None:
         watcher = Thread(target=server.watch_tls, args=(stop,), name="producer-tls-reload", daemon=True)
         watcher.start()
         try:
-            print(f"OpenKubes observed-state producer listening with authenticated TLS on {host}:{port}{QUERY_PATH}")
+            print(f"OpenKubes observed-state producer listening with authenticated TLS on {host}:{port}{QUERY_PATH}", flush=True)
             server.serve_forever()
         finally:
             stop.set()

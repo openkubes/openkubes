@@ -329,6 +329,7 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             producer.main()
         self.assertEqual(thread.call_args.kwargs["target"], server.watch_tls)
         thread.return_value.start.assert_called_once_with()
+        thread.return_value.join.assert_called_once_with()
         server.serve_forever.assert_called_once_with()
         stop = thread.call_args.kwargs["args"][0]
         self.assertTrue(stop.is_set())
