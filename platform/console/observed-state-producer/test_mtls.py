@@ -292,6 +292,23 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             server.reload_tls()
             self.assert_serves_leaf(server, "renewed-server")
 
+    def test_reload_watcher_survives_an_unexpected_error_and_reloads_later(self):
+        import app as producer
+
+        real_context = producer.server_tls_context
+        with self.reloadable_server() as (server, projected):
+            self.project_tls(projected, "renewal", leaf="renewed-server")
+            stop = Mock(spec=threading.Event)
+            stop.wait.side_effect = [False, False, True]
+            with patch("app.server_tls_context", side_effect=[TypeError("unexpected"), real_context(server.tls)]), \
+                    self.assertLogs("app", level="INFO") as logs:
+                server.watch_tls(stop)
+            self.assertEqual(stop.wait.call_count, 3)
+            self.assertTrue(any("TypeError" in line for line in logs.output))
+            self.assertNotIn("unexpected", " ".join(logs.output))
+            self.assertTrue(any("reloaded" in line for line in logs.output))
+            self.assert_serves_leaf(server, "renewed-server")
+
     def test_reload_keeps_old_leaf_when_client_ca_cannot_load(self):
         with self.reloadable_server() as (server, projected):
             self.project_tls(projected, "broken-ca", leaf="renewed-server")

@@ -303,7 +303,8 @@ class ReloadingTlsServer(ThreadingHTTPServer):
             files = tls_file_state(self.tls)
             if files != self._tls_state[0]:
                 self._tls_state = self._load_tls(files)
-        except (OSError, ValueError) as error:
+                logging.getLogger(__name__).info("Producer TLS material reloaded.")
+        except Exception as error:  # noqa: BLE001 - one failed reload must never stop the watcher.
             # Exception details can include sensitive file information; log only the error class.
             logging.getLogger(__name__).warning(
                 "Producer TLS reload failed; keeping the last good context (%s).", type(error).__name__,
