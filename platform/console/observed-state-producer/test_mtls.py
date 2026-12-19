@@ -33,6 +33,7 @@ MULTI_URI_SANS = {
     "duplicate-uri": (EXPECTED_URI, EXPECTED_URI),
 }
 NONMATCHING_SANS = {
+    "no-san": (),
     "dns-only": (DNS_SAN,),
     "foreign-domain": (("URI", EXPECTED_IDENTITY.replace("openkubes.io", "example.org")),),
     "wrong-path": (("URI", EXPECTED_IDENTITY + "/extra"),),
@@ -51,7 +52,9 @@ def openssl(*arguments: str) -> None:
     )
 
 
-def issue_certificate(root: Path, name: str, ca_name: str, extended_usage: str, san: str = "") -> None:
+def issue_certificate(
+    root: Path, name: str, ca_name: str, extended_usage: str, san: str = "", *, san_config: str = "",
+) -> None:
     openssl("genrsa", "-out", str(root / f"{name}.key"), "2048")
     openssl(
         "req", "-new", "-key", str(root / f"{name}.key"),
@@ -61,7 +64,7 @@ def issue_certificate(root: Path, name: str, ca_name: str, extended_usage: str, 
     lines = [f"extendedKeyUsage={extended_usage}", "authorityKeyIdentifier=keyid,issuer", "subjectKeyIdentifier=hash"]
     if san:
         lines.append(f"subjectAltName={san}")
-    extension.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    extension.write_text("\n".join(lines) + "\n" + san_config, encoding="utf-8")
     openssl(
         "x509", "-req", "-in", str(root / f"{name}.csr"),
         "-CA", str(root / f"{ca_name}.crt"), "-CAkey", str(root / f"{ca_name}.key"),
@@ -89,6 +92,10 @@ def create_test_pki(root: Path) -> None:
     }.items():
         san = ",".join(f"{kind}:{value}" for kind, value in entries)
         issue_certificate(root, name, "trusted-ca", "clientAuth", san)
+    issue_certificate(
+        root, "console-bff-with-dirname", "trusted-ca", "clientAuth",
+        f"URI:{EXPECTED_IDENTITY},dirName:observer_dn", san_config="[observer_dn]\nCN=fixture\n",
+    )
     issue_certificate(root, "old-console", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/ok-console-bff")
     issue_certificate(root, "other-client", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/other-client")
     issue_certificate(root, "wrong-purpose", "trusted-ca", "serverAuth")
@@ -103,6 +110,11 @@ class ClientIdentityTests(unittest.TestCase):
         ):
             with self.subTest(entries=entries):
                 self.assertTrue(client_identity_matches({"subjectAltName": entries}, EXPECTED_IDENTITY))
+
+    def test_expected_uri_is_accepted_with_directory_name_san(self):
+        directory_name = ("DirName", ((("commonName", "fixture"),),))
+        certificate = {"subjectAltName": (EXPECTED_URI, directory_name)}
+        self.assertTrue(client_identity_matches(certificate, EXPECTED_IDENTITY))
 
     def test_multiple_absent_or_nonmatching_uris_are_denied(self):
         for name, entries in (MULTI_URI_SANS | NONMATCHING_SANS).items():
@@ -120,7 +132,7 @@ class ClientIdentityTests(unittest.TestCase):
             ("URI",),
             ("URI", EXPECTED_IDENTITY, "extra"),
             ("URI", None),
-            ("DNS", 42),
+            ("URI", 42),
             (None, "value"),
         ):
             with self.subTest(entry=entry):
@@ -139,6 +151,7 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             def list_cluster_claims(self, _namespace):
                 return claim_list(claim())
 
+        # The v2 projection requires tenant allocations before it can return 200.
         ownership_file = cls.root / "ownership.json"
         ownership_file.write_text(json.dumps({"tenants": {
             "management/ok-mgmt": "console-test",
@@ -198,6 +211,13 @@ class MutualTlsBoundaryTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(body["kind"], "ConsoleObservedState")
 
+    def test_expected_uri_with_directory_name_reaches_the_query(self):
+        for path in (QUERY_PATH, QUERY_V2_PATH):
+            with self.subTest(path=path):
+                response, body = self.request(path, "console-bff-with-dirname")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(body["kind"], "ConsoleObservedState")
+
     def test_multiple_uri_entries_are_denied_on_both_query_paths(self):
         for path in (QUERY_PATH, QUERY_V2_PATH):
             for identity in MULTI_URI_SANS:
@@ -207,11 +227,12 @@ class MutualTlsBoundaryTests(unittest.TestCase):
                     self.assertEqual(body, {"error": "workload_identity_required"})
 
     def test_absent_or_nonmatching_uri_is_denied(self):
-        for identity in NONMATCHING_SANS:
-            with self.subTest(identity=identity):
-                response, body = self.request(QUERY_PATH, identity)
-                self.assertEqual(response.status, 403)
-                self.assertEqual(body, {"error": "workload_identity_required"})
+        for path in (QUERY_PATH, QUERY_V2_PATH):
+            for identity in NONMATCHING_SANS:
+                with self.subTest(path=path, identity=identity):
+                    response, body = self.request(path, identity)
+                    self.assertEqual(response.status, 403)
+                    self.assertEqual(body, {"error": "workload_identity_required"})
 
     def test_health_is_https_but_does_not_expose_or_require_identity(self):
         response, body = self.request("/healthz")

@@ -1054,10 +1054,13 @@ def client_identity_matches(peer_certificate: dict[str, Any], expected: str | No
         if not isinstance(entry, tuple) or len(entry) != 2:
             return False
         kind, value = entry
-        if not isinstance(kind, str) or not isinstance(value, str):
+        if not isinstance(kind, str):
             return False
-        if kind == "URI":
-            uri_identities.append(value)
+        if kind != "URI":
+            continue
+        if not isinstance(value, str):
+            return False
+        uri_identities.append(value)
     return uri_identities == [expected]
 
 
