@@ -1,0 +1,32 @@
+# ok-shared: let Prometheus scrape metrics from the cert-manager controller.
+#
+# Why this file exists: the cert-manager Helm release on ok-shared is managed
+# outside the repo, so this ServiceMonitor is applied separately from chart values.
+#
+# ── Apply (from the repository root with the ok-shared context selected) ──
+# Run a server-side dry run first, then apply if it succeeds.
+#   kubectl apply --server-side --field-manager=ok-cert-manager-servicemonitor --dry-run=server -f platform/networking/cert-manager/servicemonitor.yaml
+#   kubectl apply --server-side --field-manager=ok-cert-manager-servicemonitor -f platform/networking/cert-manager/servicemonitor.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: cert-manager
+  namespace: cert-manager
+  labels:
+    # Prometheus on ok-shared selects every ServiceMonitor (selectors are {}); the label matches the existing objects.
+    release: ok-observability
+spec:
+  jobLabel: app.kubernetes.io/name        # job="cert-manager", matched by the planned CertManagerMetricsAbsent alert
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cert-manager
+      app.kubernetes.io/instance: cert-manager
+      app.kubernetes.io/component: controller
+  namespaceSelector:
+    matchNames: [cert-manager]
+  endpoints:
+    - port: tcp-prometheus-servicemonitor
+      path: /metrics
+      interval: 60s
+      scrapeTimeout: 30s
+      honorLabels: false
