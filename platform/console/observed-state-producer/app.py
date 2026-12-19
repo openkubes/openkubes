@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import json
 import logging
 import os
@@ -286,9 +287,14 @@ def tls_file_state(config: TlsConfig) -> tuple[tuple[int, int, int, int, int], .
 class ReloadingTlsServer(ThreadingHTTPServer):
     """Build TLS contexts off the accept path and publish only complete, validated snapshots."""
 
-    def __init__(self, address, handler, tls: TlsConfig) -> None:
+    def __init__(self, address, handler, tls: TlsConfig, *, clock: Callable[[], float] = monotonic) -> None:
         self.tls = tls
         self._tls_state = self._load_tls(tls_file_state(tls))
+        self._handshake_clock = clock
+        self._last_handshake_log = float("-inf")
+        self._suppressed_handshakes = 0
+        self._last_handshake_success_log = float("-inf")
+        self._suppressed_handshake_successes = 0
         super().__init__(address, handler)
 
     def _load_tls(self, files):
@@ -318,10 +324,65 @@ class ReloadingTlsServer(ThreadingHTTPServer):
     def get_request(self):
         request, address = super().get_request()
         try:
-            return self._tls_state[1].wrap_socket(request, server_side=True), address
-        except BaseException:
+            tls_request = self._tls_state[1].wrap_socket(request, server_side=True)
+        except BaseException as error:
             request.close()
+            try:
+                self._log_handshake_failure(error, address)
+            except (OSError, ValueError):
+                # An unavailable stdout must not replace the handshake error.
+                pass
             raise
+        if tls_request.getpeercert():
+            try:
+                self._log_handshake_success()
+            except (OSError, ValueError):
+                # An unavailable stdout must not interrupt the accepted connection.
+                pass
+        return tls_request, address
+
+    def _log_handshake_success(self) -> None:
+        now = self._handshake_clock()
+        if now - self._last_handshake_success_log < 10:
+            self._suppressed_handshake_successes += 1
+            return
+
+        count = self._suppressed_handshake_successes
+        suppressed = f" suppressed={count}" if count else ""
+        print(f"observed-state-producer TLS handshake ok client_cert=yes{suppressed}", flush=True)
+        self._last_handshake_success_log = now
+        self._suppressed_handshake_successes = 0
+
+    def _log_handshake_failure(self, error: BaseException, address) -> None:
+        # Handshakes run on the accept thread, before requests reach workers.
+        now = self._handshake_clock()
+        if now - self._last_handshake_log < 10:
+            self._suppressed_handshakes += 1
+            return
+
+        reason = getattr(error, "reason", None) if isinstance(error, OSError) else None
+        if not isinstance(reason, str) or not re.fullmatch(r"[A-Z0-9_]{1,64}", reason):
+            reason = "-"
+        verify_code = getattr(error, "verify_code", None)
+        if type(verify_code) is not int:
+            verify_code = "-"
+
+        host = address[0]
+        peer_family = "-"
+        if isinstance(host, str) and "%" not in host:  # Exclude IPv6 zone identifiers.
+            try:
+                peer_family = f"ipv{ipaddress.ip_address(host).version}"
+            except ValueError:
+                pass
+
+        suppressed = f" suppressed={self._suppressed_handshakes}" if self._suppressed_handshakes else ""
+        print(
+            f"observed-state-producer TLS handshake failed error={type(error).__name__}"
+            f" reason={reason} verify_code={verify_code} peer_family={peer_family}{suppressed}",
+            flush=True,
+        )
+        self._last_handshake_log = now
+        self._suppressed_handshakes = 0
 
 
 class KubernetesApiClient:
@@ -1047,7 +1108,7 @@ class ObservedStateProducer:
                     observations.append(cluster_api_observation(resource, namespace, name, uid, started_at))
                 except Exception:
                     # An optional authority read must not interrupt the cluster's own observation.
-                    print("observed-state-producer Cluster API observation unavailable")
+                    print("observed-state-producer Cluster API observation unavailable", flush=True)
             snapshot["data"]["clusterApiLifecycle"] = observations
         scopes = self.config.inventory_namespaces
         if include_inventory and scopes:
@@ -1069,7 +1130,7 @@ class ObservedStateProducer:
                 inventory.update(status="observed", observedAt=isoformat(start), deployments=deployments)
             except Exception:
                 # Preserve the independently collected cluster projection without claiming an empty inventory.
-                print("observed-state-producer workload inventory unavailable")
+                print("observed-state-producer workload inventory unavailable", flush=True)
             snapshot["data"]["workloadInventory"] = inventory
         if include_vm_inventory and self.config.vm_inventory_namespaces:
             cluster_id = f"cluster-{self.config.hosting_name}"
@@ -1080,7 +1141,7 @@ class ObservedStateProducer:
                     rows = observe_virtual_machines(self.client, self.config.vm_inventory_namespaces)
                     vms.update(status="observed", observedAt=isoformat(start), virtualMachines=rows)
                 except Exception:
-                    print("observed-state-producer virtual machine inventory unavailable")
+                    print("observed-state-producer virtual machine inventory unavailable", flush=True)
                 snapshot["data"]["virtualMachineInventory"] = vms
         return snapshot
 
@@ -1145,12 +1206,30 @@ def handler_for(
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self._query_status = status
             self.wfile.write(body)
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/healthz":
                 self.send_json(200, {"status": "ok"})
                 return
+
+            started = monotonic()
+            path = self.path.partition("?")[0]
+            log_path = path if path in {QUERY_PATH, QUERY_V2_PATH} else "other"
+            self._query_status = "-"
+            print(f"observed-state-producer query started path={log_path}", flush=True)
+            try:
+                self.serve_query()
+            finally:
+                duration_ms = int((monotonic() - started) * 1000)
+                print(
+                    f"observed-state-producer query finished path={log_path}"
+                    f" status={self._query_status} duration_ms={duration_ms}",
+                    flush=True,
+                )
+
+        def serve_query(self) -> None:
             if health_only or self.path not in {QUERY_PATH, QUERY_V2_PATH}:
                 self.send_json(404, {"error": "not_found"})
                 return
@@ -1171,20 +1250,21 @@ def handler_for(
                 payload = producer.snapshot_v2(**options) if self.path == QUERY_V2_PATH else producer.snapshot()
                 self.send_json(200, payload)
             except OwnershipError as error:
-                print(f"observed-state-producer ownership unavailable key={error.object_key}")
+                print(f"observed-state-producer ownership unavailable key={error.object_key}", flush=True)
                 self.send_json(503, {"error": "source_unavailable", "retryable": True})
             except Exception as error:
                 # Keep the client response deliberately generic, but leave a
                 # bounded type-only diagnostic for operators. Never print the
                 # exception text because it may contain source or credential data.
-                print(f"observed-state-producer source unavailable error={type(error).__name__}")
+                print(f"observed-state-producer source unavailable error={type(error).__name__}", flush=True)
                 self.send_json(503, {"error": "source_unavailable", "retryable": True})
 
         def do_POST(self) -> None:  # noqa: N802
             self.send_json(405, {"error": "method_not_allowed"})
 
         def log_message(self, format: str, *args: Any) -> None:
-            print(f"observed-state-producer {self.command} {self.path} {args[1] if len(args) > 1 else '-'}")
+            path = self.path.partition("?")[0]
+            print(f"observed-state-producer {self.command} {path} {args[1] if len(args) > 1 else '-'}", flush=True)
 
     return Handler
 
@@ -1220,7 +1300,7 @@ def outbound_publisher(url: str, producer: ObservedStateProducer) -> Callable[[]
                         raise ValueError("Observation was not accepted.")
                 delay = 15
             except Exception as error:
-                print(f"observed-state-producer outbound observation unavailable error={type(error).__name__}")
+                print(f"observed-state-producer outbound observation unavailable error={type(error).__name__}", flush=True)
                 delay = min(delay * 2, 60)
 
     return publish

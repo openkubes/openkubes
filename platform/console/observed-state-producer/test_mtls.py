@@ -7,8 +7,9 @@ import threading
 import unittest
 from contextlib import closing, contextmanager, redirect_stdout
 from datetime import datetime, timezone
-from http.client import HTTPSConnection
+from http.client import HTTPSConnection, RemoteDisconnected
 from pathlib import Path
+from time import monotonic
 from unittest.mock import Mock, patch
 
 from app import (
@@ -28,6 +29,7 @@ from test_app import claim, claim_list
 
 NOW = datetime(2026, 8, 22, 9, 0, tzinfo=timezone.utc)
 EXPECTED_IDENTITY = "spiffe://openkubes.io/ns/openkubes-console/sa/ok-console"
+HANDSHAKE_OK = "observed-state-producer TLS handshake ok client_cert=yes"
 EXPECTED_URI = ("URI", EXPECTED_IDENTITY)
 EXTRA_URI = ("URI", "spiffe://openkubes.io/ns/openkubes-console/sa/other-client")
 DNS_SAN = ("DNS", "console.example.test")
@@ -103,7 +105,7 @@ def create_test_pki(root: Path) -> None:
     issue_certificate(root, "old-console", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/ok-console-bff")
     issue_certificate(root, "other-client", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/other-client")
     issue_certificate(root, "wrong-purpose", "trusted-ca", "serverAuth")
-    issue_certificate(root, "rogue-client", "rogue-ca", "clientAuth")
+    issue_certificate(root, "rogue-client", "rogue-ca", "clientAuth", f"DNS:{DNS_SAN[1]}")
     issue_certificate(root, "renewed-server", "trusted-ca", "serverAuth", "DNS:localhost,IP:127.0.0.1")
     issue_certificate(root, "renewed-client", "rogue-ca", "clientAuth", f"URI:{EXPECTED_IDENTITY}")
     issue_certificate(root, "renewed-multi-uri", "rogue-ca", "clientAuth", f"URI:{EXPECTED_IDENTITY},URI:{EXTRA_URI[1]}")
@@ -151,6 +153,7 @@ class MutualTlsBoundaryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary_directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary_directory.cleanup)
         cls.root = Path(cls.temporary_directory.name)
         create_test_pki(cls.root)
 
@@ -168,22 +171,23 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             Client(), ProducerConfig(ownership_file=str(ownership_file)), now=lambda: NOW,
         )
         cls.handler = staticmethod(handler_for(producer, expected_client_identity=EXPECTED_IDENTITY))
-        tls = TlsConfig(
+        cls.tls = TlsConfig(
             certificate_file=cls.root / "localhost.crt",
             private_key_file=cls.root / "localhost.key",
             client_ca_file=cls.root / "trusted-ca.crt",
             expected_client_identity=EXPECTED_IDENTITY,
         )
-        cls.server = ReloadingTlsServer(("127.0.0.1", 0), cls.handler, tls)
-        cls.thread = threading.Thread(target=cls.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
-        cls.thread.start()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.thread.join(timeout=2)
-        cls.temporary_directory.cleanup()
+    def setUp(self):
+        self.server = ReloadingTlsServer(("127.0.0.1", 0), self.handler, self.tls)
+        self.server.daemon_threads = False
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
 
     def context(self, identity: str | None = None) -> ssl.SSLContext:
         context = ssl.create_default_context(cafile=self.root / "trusted-ca.crt")
@@ -203,14 +207,16 @@ class MutualTlsBoundaryTests(unittest.TestCase):
             connection.close()
 
     @contextmanager
-    def reloadable_server(self):
+    def reloadable_server(self, *, clock=monotonic, handler=None):
         with tempfile.TemporaryDirectory(dir=self.root) as directory:
             projected = Path(directory)
             for filename in ("tls.crt", "tls.key", "client-ca.crt"):
                 (projected / filename).symlink_to(f"..data/{filename}")
             self.project_tls(projected, "initial")
             tls = TlsConfig(projected / "tls.crt", projected / "tls.key", projected / "client-ca.crt", EXPECTED_IDENTITY, 17)
-            with ReloadingTlsServer(("127.0.0.1", 0), self.handler, tls) as server:
+            with ReloadingTlsServer(("127.0.0.1", 0), handler or self.handler, tls, clock=clock) as server:
+                # Join request workers before leaving the fixture, even if the client already read the body.
+                server.daemon_threads = False
                 thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
                 thread.start()
                 try:
@@ -218,6 +224,18 @@ class MutualTlsBoundaryTests(unittest.TestCase):
                 finally:
                     server.shutdown()
                     thread.join(timeout=2)
+
+    @contextmanager
+    def capture_request_logs(self, *, handler=None):
+        stdout = io.StringIO()
+        flushed_lines = []
+
+        def record_flush():
+            flushed_lines.append(stdout.getvalue().splitlines()[-1])
+
+        with redirect_stdout(stdout), patch.object(stdout, "flush", side_effect=record_flush):
+            with self.reloadable_server(handler=handler) as (server, _):
+                yield server, stdout, flushed_lines
 
     def project_tls(self, projected, generation, *, leaf="localhost", key=None, ca="trusted-ca"):
         target = projected / generation
@@ -400,6 +418,64 @@ class MutualTlsBoundaryTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertEqual(body["kind"], "ConsoleObservedState")
 
+    def test_authenticated_query_flushes_start_access_and_finish_in_order(self):
+        for path in (QUERY_PATH, QUERY_V2_PATH):
+            with self.subTest(path=path):
+                with patch("app.monotonic", side_effect=[10.0, 10.125]), \
+                        self.capture_request_logs() as (server, stdout, flushed_lines):
+                    response, _ = self.request(path, "console-bff", server=server)
+                self.assertEqual(response.status, 200)
+                expected = [
+                    HANDSHAKE_OK,
+                    f"observed-state-producer query started path={path}",
+                    f"observed-state-producer GET {path} 200",
+                    f"observed-state-producer query finished path={path} status=200 duration_ms=125",
+                ]
+                self.assertEqual(stdout.getvalue().splitlines(), expected)
+                self.assertEqual(flushed_lines, expected)
+
+    def test_health_without_a_client_cert_has_no_handshake_or_query_stage_logs(self):
+        with self.capture_request_logs() as (server, stdout, _):
+            response, _ = self.request("/healthz", server=server)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(stdout.getvalue().splitlines(), ["observed-state-producer GET /healthz 200"])
+
+    def test_snapshot_error_finishes_with_service_unavailable(self):
+        producer = Mock(spec=ObservedStateProducer)
+        producer.snapshot.side_effect = RuntimeError("private snapshot details")
+        handler = handler_for(producer, expected_client_identity=EXPECTED_IDENTITY)
+        with self.capture_request_logs(handler=handler) as (server, stdout, _):
+            response, _ = self.request(QUERY_PATH, "console-bff", server=server)
+        self.assertEqual(response.status, 503)
+        producer.snapshot.assert_called_once_with()
+        self.assertRegex(stdout.getvalue().splitlines()[-1],
+                         rf"^observed-state-producer query finished path={QUERY_PATH} status=503 duration_ms=\d+$")
+        self.assertNotIn("private snapshot details", stdout.getvalue())
+
+    def test_snapshot_exit_finishes_without_a_response_status(self):
+        producer = Mock(spec=ObservedStateProducer)
+        producer.snapshot.side_effect = SystemExit("private snapshot details")
+        handler = handler_for(producer, expected_client_identity=EXPECTED_IDENTITY)
+        with self.capture_request_logs(handler=handler) as (server, stdout, _):
+            with self.assertRaises(RemoteDisconnected):
+                self.request(QUERY_PATH, "console-bff", server=server)
+        producer.snapshot.assert_called_once_with()
+        self.assertRegex(stdout.getvalue().splitlines()[-1],
+                         rf"^observed-state-producer query finished path={QUERY_PATH} status=- duration_ms=\d+$")
+        self.assertNotIn("private snapshot details", stdout.getvalue())
+
+    def test_query_stage_logs_use_only_allowlisted_paths_and_omit_query_strings(self):
+        for path, label in (("/unknown", "other"), (QUERY_PATH, QUERY_PATH)):
+            with self.subTest(path=path):
+                with self.capture_request_logs() as (server, stdout, _):
+                    response, _ = self.request(f"{path}?private=details", "console-bff", server=server)
+                self.assertEqual(response.status, 404)
+                lines = stdout.getvalue().splitlines()
+                self.assertEqual(lines[:2], [HANDSHAKE_OK, f"observed-state-producer query started path={label}"])
+                self.assertRegex(lines[-1],
+                                 rf"^observed-state-producer query finished path={label} status=404 duration_ms=\d+$")
+                self.assertNotIn("?private=details", stdout.getvalue())
+
     def test_expected_uri_with_dns_reaches_the_query(self):
         response, body = self.request(QUERY_PATH, "console-bff-with-dns")
 
@@ -457,6 +533,138 @@ class MutualTlsBoundaryTests(unittest.TestCase):
         for identity in ("rogue-client", "wrong-purpose"):
             with self.subTest(identity=identity), self.assertRaises((ssl.SSLError, ConnectionError)):
                 self.request(QUERY_PATH, identity)
+
+    def test_untrusted_client_logs_only_safe_tls_metadata(self):
+        stdout = io.StringIO()
+        with redirect_stdout(stdout), self.reloadable_server() as (server, _):
+            with self.assertRaises((ssl.SSLError, ConnectionError)):
+                self.request(QUERY_PATH, "rogue-client", server=server)
+
+        self.assertEqual(stdout.getvalue().splitlines(), [
+            "observed-state-producer TLS handshake failed error=SSLCertVerificationError"
+            " reason=CERTIFICATE_VERIFY_FAILED verify_code=20 peer_family=ipv4",
+        ])
+
+    def test_handshake_log_reports_suppressed_failures_after_ten_seconds(self):
+        stdout = io.StringIO()
+        clock = Mock(return_value=0.0)
+
+        def handshake_lines():
+            return [
+                line for line in stdout.getvalue().splitlines()
+                if line.startswith("observed-state-producer TLS handshake failed ")
+            ]
+
+        with redirect_stdout(stdout), self.reloadable_server(clock=clock) as (server, _):
+            for now in (0.0, 1.0, 9.999):
+                clock.return_value = now
+                with self.assertRaises((ssl.SSLError, ConnectionError)):
+                    self.request(QUERY_PATH, "rogue-client", server=server)
+                # The accept thread must finish logging before it accepts this request.
+                self.assertEqual(self.request("/healthz", server=server)[0].status, 200)
+            lines = handshake_lines()
+            self.assertEqual(len(lines), 1, lines)
+            first_line = lines[0]
+            self.assertTrue(first_line.endswith("peer_family=ipv4"))
+
+            for now in (10.0, 20.0):
+                clock.return_value = now
+                with self.assertRaises((ssl.SSLError, ConnectionError)):
+                    self.request(QUERY_PATH, "rogue-client", server=server)
+                self.assertEqual(self.request("/healthz", server=server)[0].status, 200)
+
+        self.assertEqual(handshake_lines(), [first_line, f"{first_line} suppressed=2", first_line])
+
+    def test_successful_mtls_request_flushes_one_handshake_line(self):
+        with self.capture_request_logs() as (server, stdout, flushed_lines):
+            self.assertEqual(self.request(QUERY_PATH, "console-bff", server=server)[0].status, 200)
+        for lines in (stdout.getvalue().splitlines(), flushed_lines):
+            self.assertEqual([line for line in lines if "TLS handshake" in line], [HANDSHAKE_OK])
+
+    def test_handshake_log_reports_suppressed_successes_after_ten_seconds(self):
+        stdout = io.StringIO()
+        clock = Mock(return_value=0.0)
+
+        def success_lines():
+            return [line for line in stdout.getvalue().splitlines() if line.startswith(HANDSHAKE_OK)]
+
+        with redirect_stdout(stdout), self.reloadable_server(clock=clock) as (server, _):
+            with self.assertRaises((ssl.SSLError, ConnectionError)):
+                self.request(QUERY_PATH, "rogue-client", server=server)
+            for now in (0.0, 1.0, 9.999):
+                clock.return_value = now
+                self.assertEqual(self.request("/healthz", "console-bff", server=server)[0].status, 200)
+            self.assertEqual(success_lines(), [HANDSHAKE_OK])
+            self.assertEqual(stdout.getvalue().count("TLS handshake failed"), 1)
+
+            for now in (10.0, 20.0):
+                clock.return_value = now
+                self.assertEqual(self.request("/healthz", "console-bff", server=server)[0].status, 200)
+
+        self.assertEqual(success_lines(), [HANDSHAKE_OK, f"{HANDSHAKE_OK} suppressed=2", HANDSHAKE_OK])
+
+    def test_unavailable_handshake_stdout_preserves_the_connection(self):
+        for write_error in (BrokenPipeError(), ValueError("closed stdout")):
+            with self.subTest(write_error=write_error), self.reloadable_server() as (server, _):
+                emit = print
+
+                def print_with_error(message, **kwargs):
+                    if message == HANDSHAKE_OK:
+                        raise write_error
+                    emit(message, **kwargs)
+
+                with patch("builtins.print", side_effect=print_with_error) as logged:
+                    self.assertEqual(self.request("/healthz", "console-bff", server=server)[0].status, 200)
+                logged.assert_any_call(HANDSHAKE_OK, flush=True)
+
+    def test_handshake_failure_sanitizes_fields_and_reraises(self):
+        for exception, reason, code, host, expected_fields in (
+            (ssl.SSLError, "BAD\nREASON", "20", "host.test:8443", "- verify_code=- peer_family=-"),
+            (ssl.SSLError, "A" * 65, True, "fe80::1%eth0\nforged", "- verify_code=- peer_family=-"),
+            (ssl.SSLError, 42, None, 2130706433, "- verify_code=- peer_family=-"),
+            (ssl.SSLError, "lower_case", None, "::1", "- verify_code=- peer_family=ipv6"),
+            (ssl.SSLError, "", None, "::1", "- verify_code=- peer_family=ipv6"),
+            (OSError, "A" * 64, 0, "::1", f"{'A' * 64} verify_code=0 peer_family=ipv6"),
+            (TypeError, "UNEXPECTED", None, "127.0.0.1", "- verify_code=- peer_family=ipv4"),
+        ):
+            with self.subTest(exception=exception, reason=reason, code=code, host=host):
+                error = exception("/private/client.key")
+                error.reason = reason
+                error.verify_code = code
+                error.verify_message = "private certificate details"
+                request = Mock()
+                address = (host, 8443)
+                context = Mock()
+                context.wrap_socket.side_effect = error
+                stdout = io.StringIO()
+                with ReloadingTlsServer(("127.0.0.1", 0), self.handler, self.server.tls) as server, \
+                        patch("app.ThreadingHTTPServer.get_request", return_value=(request, address)), \
+                        patch.object(server, "_tls_state", (None, context)), redirect_stdout(stdout), \
+                        patch.object(stdout, "flush") as flush:
+                    with self.assertRaises(exception) as caught:
+                        server.get_request()
+                self.assertIs(caught.exception, error)
+                request.close.assert_called_once_with()
+                flush.assert_called_once_with()
+                self.assertEqual(stdout.getvalue().splitlines(), [
+                    f"observed-state-producer TLS handshake failed error={exception.__name__} reason={expected_fields}",
+                ])
+
+    def test_unavailable_stdout_preserves_the_handshake_error(self):
+        error = ssl.SSLError()
+        context = Mock()
+        context.wrap_socket.side_effect = error
+        request = Mock()
+        with ReloadingTlsServer(("127.0.0.1", 0), self.handler, self.server.tls, clock=lambda: 0.0) as server, \
+                patch("app.ThreadingHTTPServer.get_request", return_value=(request, ("127.0.0.1", 8443))), \
+                patch.object(server, "_tls_state", (None, context)):
+            for write_error in (BrokenPipeError(), ValueError("closed stdout")):
+                with self.subTest(write_error=write_error), patch("builtins.print", side_effect=write_error) as emit, \
+                        self.assertRaises(ssl.SSLError) as caught:
+                    server.get_request()
+                emit.assert_called_once()
+                self.assertIs(caught.exception, error)
+        self.assertEqual(request.close.call_count, 2)
 
 
 if __name__ == "__main__":
