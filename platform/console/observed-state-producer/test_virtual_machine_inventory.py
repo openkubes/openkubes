@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import Mock
 from urllib.error import HTTPError
 
-from app import ObservedStateProducer, ProducerConfig
+import app
+from app import ObservedStateProducer, ProducerConfig, fit_vm_inventory, serialized_size
 from test_ownership import tenant_map
 from test_workload_inventory import NOW, hosting_observation
 from virtual_machine_inventory import MAX_ROWS, configured_namespaces, observe_virtual_machines
@@ -198,6 +199,52 @@ class VirtualMachineInventoryTests(unittest.TestCase):
         self.client.get_inventory_collection.side_effect = read_without_capk
         rows, _ = observe_virtual_machines(self.client, (NS,))
         self.assertEqual(sorted(row["management"] for row in rows), ["KubeVirt", "OpenKubes"])
+
+    def test_budgets_the_complete_serialized_observation_deterministically(self):
+        def snapshot():
+            rows = [{"name": f"vm-{index:03}", "namespace": NS, "management": "KubeVirt", "status": "Running",
+                     "conditions": [], "vcpu": 2, "memory": "2Gi", "operatingSystem": None,
+                     "storage": [{"claim": f"disk-{index:03}-{slot:02}-" + "x" * 40, "size": "20Gi", "storageClass": "fast-csi"}
+                                 for slot in range(16)],
+                     "ipAddresses": [f"2001:db8::{index:x}:{slot:x}" for slot in range(16)]} for index in range(100)]
+            return {"apiVersion": "v", "kind": "k", "metadata": {}, "data": {
+                "workloadInventory": {"padding": "w" * 900_000},
+                "virtualMachineInventory": {"schema": "s", "clusterId": "cluster-a", "status": "observed",
+                                            "observedAt": "2026-08-21T18:30:00Z", "virtualMachines": rows}}}
+        first, second = snapshot(), snapshot()
+        self.assertGreater(serialized_size(first), app.SNAPSHOT_BUDGET_BYTES)
+        fit_vm_inventory(first)
+        fit_vm_inventory(second)
+        self.assertLessEqual(serialized_size(first), app.SNAPSHOT_BUDGET_BYTES)
+        self.assertEqual(first, second)
+        kept = first["data"]["virtualMachineInventory"]
+        self.assertIs(kept["truncated"], True)
+        self.assertTrue(0 < len(kept["virtualMachines"]) < 100)
+        self.assertEqual([row["name"] for row in kept["virtualMachines"]],
+                         [f"vm-{index:03}" for index in range(len(kept["virtualMachines"]))])
+        # The largest prefix is kept: one more row would exceed the budget.
+        regrown = snapshot()
+        regrown["data"]["virtualMachineInventory"]["virtualMachines"] = regrown["data"]["virtualMachineInventory"]["virtualMachines"][:len(kept["virtualMachines"]) + 1]
+        regrown["data"]["virtualMachineInventory"]["truncated"] = True
+        self.assertGreater(serialized_size(regrown), app.SNAPSHOT_BUDGET_BYTES)
+        # An observation within the budget is untouched, and unavailable inventories carry no rows to drop.
+        small = snapshot()
+        small["data"]["workloadInventory"] = {}
+        small["data"]["virtualMachineInventory"]["virtualMachines"] = small["data"]["virtualMachineInventory"]["virtualMachines"][:3]
+        before = json.dumps(small)
+        fit_vm_inventory(small)
+        self.assertEqual(json.dumps(small), before)
+
+    def test_outbound_snapshot_with_vms_stays_within_the_receiver_limit(self):
+        producer = self.producer()
+        original = app.SNAPSHOT_BUDGET_BYTES
+        app.SNAPSHOT_BUDGET_BYTES = serialized_size(producer.snapshot_v2(include_vm_inventory=True)) - 1
+        try:
+            inventory = producer.snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]
+        finally:
+            app.SNAPSHOT_BUDGET_BYTES = original
+        self.assertIs(inventory["truncated"], True)
+        self.assertEqual(len(inventory["virtualMachines"]), 1)
 
     def test_scope_accepts_only_explicit_same_cluster_namespaces(self):
         self.assertEqual(configured_namespaces(None, "hosting-cluster"), ())

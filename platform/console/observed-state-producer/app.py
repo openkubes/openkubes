@@ -894,6 +894,33 @@ def build_hosting_cluster_state(
     return payload
 
 
+# The complete serialized observation must fit the smallest consumer limit: the Console's Outbound receiver accepts
+# at most 1 MiB, its Pull reader 2 MiB. The budget covers the exact compact JSON body the producer sends.
+SNAPSHOT_BUDGET_BYTES = 1024 * 1024
+
+
+def serialized_size(value: Any) -> int:
+    return len(json.dumps(value, separators=(",", ":")).encode("utf-8"))
+
+
+def fit_vm_inventory(snapshot: dict[str, Any], budget: int | None = None) -> None:
+    """Drop trailing VM rows (namespace/name order) until the whole snapshot fits the budget and mark the
+    inventory truncated. Deterministic: the same observation always yields the same rows."""
+    budget = SNAPSHOT_BUDGET_BYTES if budget is None else budget
+    inventory = snapshot["data"].get("virtualMachineInventory")
+    if not inventory or inventory.get("status") != "observed" or serialized_size(snapshot) <= budget:
+        return
+    rows = inventory["virtualMachines"]
+    inventory["truncated"] = True
+    size = serialized_size(snapshot)
+    while rows and size > budget:
+        removed = rows.pop()
+        size -= serialized_size(removed) + (1 if rows else 0)
+    # Defensive exact check; the arithmetic above is exact for compact JSON.
+    while rows and serialized_size(snapshot) > budget:
+        rows.pop()
+
+
 def load_external_cluster_observations(filename: str, observed_at: str, allow_management: bool = False) -> list[dict[str, Any]]:
     """Load bounded, operator-produced read-only cluster observations.
 
@@ -1150,6 +1177,7 @@ class ObservedStateProducer:
                     print("observed-state-producer virtual machine inventory unavailable", flush=True)
                 if installed:
                     snapshot["data"]["virtualMachineInventory"] = vms
+                    fit_vm_inventory(snapshot)
         return snapshot
 
     def snapshot(self) -> dict[str, Any]:
