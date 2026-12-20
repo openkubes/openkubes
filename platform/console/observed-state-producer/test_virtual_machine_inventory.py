@@ -96,6 +96,48 @@ class VirtualMachineInventoryTests(unittest.TestCase):
         self.assertEqual(rows[0]["management"], "KubeVirt")
         self.assertFalse(truncated)
 
+    def test_long_kubernetes_pvc_names_do_not_hide_virtual_machines(self):
+        long_names = ["disk-" + "x" * 69, "disk-" + "x" * 248]
+        for index, name in enumerate(long_names):
+            self.claims.append(for_resource(name, f"long-pvc-{index}"))
+            self.vms[0]["spec"]["template"]["spec"]["volumes"].append(
+                {"name": f"extra-disk-{index}", "persistentVolumeClaim": {"claimName": name}}
+            )
+
+        inventory = self.producer().snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]
+        self.assertEqual(inventory["status"], "observed")
+        rows = {row["name"]: row for row in inventory["virtualMachines"]}
+        self.assertEqual(set(rows), {"ubuntu-demo", "native-vm"})
+        self.assertEqual(rows["ubuntu-demo"]["storage"], [
+            {"claim": "ubuntu-demo-root", "size": "20Gi", "storageClass": "fast-csi"}
+        ])
+
+    def test_long_pvc_names_still_require_valid_identity_and_unique_names(self):
+        name = "disk-" + "x" * 69
+        metadata_overrides = (
+            {"namespace": "other-namespace"},
+            {"uid": ""},
+            {"resourceVersion": ""},
+            {"name": name + ".-bad"},
+            {"name": "x" * 254},
+        )
+        for overrides in metadata_overrides:
+            with self.subTest(overrides=overrides):
+                claim = for_resource(name, "long-pvc")
+                claim["metadata"].update(overrides)
+                self.claims[1:] = [claim]
+                with self.assertRaisesRegex(ValueError, "invalid or duplicate identity"):
+                    observe_virtual_machines(self.client, (NS,))
+
+        self.claims[1:] = [for_resource(name, "first-pvc"), for_resource(name, "second-pvc")]
+        with self.assertRaisesRegex(ValueError, "invalid or duplicate identity"):
+            observe_virtual_machines(self.client, (NS,))
+
+    def test_long_single_label_vm_names_are_still_rejected(self):
+        self.vms.append(for_resource("v" * 74, "long-vm"))
+        with self.assertRaisesRegex(ValueError, "invalid or duplicate identity"):
+            observe_virtual_machines(self.client, (NS,))
+
     def test_negotiates_an_inventory_owned_by_the_hosting_cluster(self):
         with tempfile.TemporaryDirectory() as directory:
             config = ProducerConfig(source_mode="hosting-cluster", vm_inventory_namespaces=(NS,),

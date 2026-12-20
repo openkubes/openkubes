@@ -31,12 +31,12 @@ def dns_name(value):
     return isinstance(value, str) and len(value) <= 253 and all(DNS_LABEL.fullmatch(label) for label in value.split("."))
 
 
-def identity(resource, namespace):
+def identity(resource, namespace, *, name_validator=dns_name):
     metadata = object_data(resource.get("metadata"))
     if metadata.get("namespace") != namespace:
         return None
     name, uid, version = (metadata.get(key) for key in ("name", "uid", "resourceVersion"))
-    if not dns_name(name):
+    if not name_validator(name):
         return None
     if any(not isinstance(value, str) or not IDENTIFIER.fullmatch(value) for value in (uid, version)):
         return None

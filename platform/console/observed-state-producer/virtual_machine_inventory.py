@@ -17,6 +17,7 @@ MAX_NAMESPACES = 16
 # the labelled KubevirtMachine exists in the VM's namespace.
 CAPK_MACHINE_NAME = "capk.cluster.x-k8s.io/kubevirt-machine-name"
 CAPK_MACHINE_NAMESPACE = "capk.cluster.x-k8s.io/kubevirt-machine-namespace"
+PVC_NAME = re.compile(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*")
 QUANTITY = re.compile(r"[0-9]{1,14}(?:\.[0-9]{1,8})?(?:[eE][+-]?[0-9]{1,3}|[EPTGMK]i|[eEPTGMkmun])?")
 CONDITION = re.compile(r"[A-Za-z][A-Za-z0-9]{0,62}")
 PHASES = {"Running", "Stopped", "Starting", "Stopping", "Provisioning", "Migrating", "Paused"}
@@ -41,7 +42,12 @@ class KubeVirtNotInstalled(Exception):
     """The cluster serves no kubevirt.io VirtualMachine API: there is no inventory to report."""
 
 
-def resources(client, path, namespace, deadline, *, optional=False, truncate=False):
+def pvc_name(value):
+    """PVC metadata names follow Kubernetes' DNS subdomain check, with a total length limit."""
+    return isinstance(value, str) and len(value) <= 253 and PVC_NAME.fullmatch(value) is not None
+
+
+def resources(client, path, namespace, deadline, *, optional=False, truncate=False, name_validator=dns_name):
     """Index one namespaced collection. With truncate, a further page is reported instead of failing."""
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -57,7 +63,7 @@ def resources(client, path, namespace, deadline, *, optional=False, truncate=Fal
         payload = {**payload, "metadata": {**payload["metadata"], "continue": None}}
     by_name = {}
     for item in bounded_items(payload, MAX_ROWS):
-        info = identity(item, namespace)
+        info = identity(item, namespace, name_validator=name_validator)
         if not info or info["name"] in by_name:
             raise ValueError("VM inventory resource has an invalid or duplicate identity.")
         by_name[info["name"]] = item
@@ -119,6 +125,8 @@ def volumes(spec, claims):
         name = object_data(volume.get("persistentVolumeClaim")).get("claimName")
         if name is None:
             name = object_data(volume.get("dataVolume")).get("name")
+        # The v1 presentation consumer still requires DNS labels of at most 63 characters.
+        # Omit an incompatible disk detail so the virtual machine remains visible.
         if dns_name(name):
             pvc = claims.get(name, {})
             storage = object_data(pvc.get("spec"))
@@ -203,7 +211,8 @@ def observe_virtual_machines(client, namespaces):
             continue
         instances = resources(client, f"{namespaced_virt}/virtualmachineinstances", namespace, deadline)
         parents = resources(client, f"/apis/vm.openkubes.io/v1alpha1/namespaces/{namespace}/openkubesvms", namespace, deadline, optional=True)
-        claims = resources(client, f"/api/v1/namespaces/{namespace}/persistentvolumeclaims", namespace, deadline)
+        claims = resources(client, f"/api/v1/namespaces/{namespace}/persistentvolumeclaims", namespace, deadline,
+                           name_validator=pvc_name)
         machines = resources(client, f"/apis/infrastructure.cluster.x-k8s.io/v1alpha1/namespaces/{namespace}/kubevirtmachines",
                              namespace, deadline, optional=True)
         for name, native in sorted(natives.items()):
