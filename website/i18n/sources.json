@@ -331,6 +331,10 @@
     "german": "archive/problem-statement-platform-diagnostics-contract.md",
     "source_sha256": "a2a93f06aed8b99f60aadcf7313871638da71d417708e8283218cf6bb818ba5c"
   },
+  "docs/releases/README.md": {
+    "german": "archive/releases/readme-legacy.md",
+    "source_sha256": "df02f292bf335dc61e3b76579b11dde7ffe14de1695f8cc1b069f05485d21d39"
+  },
   "docs/vendor/README.md": {
     "german": "archive/vendor/readme-legacy.md",
     "source_sha256": "e31eef7761a59a43d4ecf217ae2806421a812eb6db2b505ef6731ee1944844dc"
