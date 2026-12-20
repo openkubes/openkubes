@@ -1,7 +1,7 @@
 {
   "$schema": "./inventory.schema.json",
   "version": 1,
-  "inventoryAsOf": "2026-12-20T18:31:31.972556+00:00",
+  "inventoryAsOf": "2026-12-20T20:09:41Z",
   "releases": [
     {
       "id": "ok-cluster/v0.7.0",
@@ -6438,6 +6438,99 @@
       "limitations": [
         "One active gateway replica; operator kubeconfig lifetime at most 15 minutes for this cohort."
       ]
+    },
+    {
+      "id": "ok-console/dev-breakglass-v0.1.0-rc.47",
+      "component": "console",
+      "repository": "openkubes/ok-console",
+      "version": "dev-breakglass-v0.1.0-rc.47",
+      "commit": "8c3cbd4548c08b8749ebb0fbbb83fb5b614e84ae",
+      "merge": "on-main",
+      "includedPRs": [
+        248,
+        249,
+        250
+      ],
+      "publication": {
+        "status": "published",
+        "signature": "verified",
+        "registryManifest": "reachable",
+        "workflows": [
+          {
+            "url": "https://github.com/openkubes/ok-console/actions/runs/50672637301",
+            "conclusion": "success"
+          }
+        ]
+      },
+      "qualification": {
+        "status": "passed",
+        "scope": "Consolidated Linux and macOS CI, signed OCI artifacts, and canonical Shared DEV smoke passed."
+      },
+      "tag": "dev-breakglass-v0.1.0-rc.47",
+      "comparedWith": "dev-breakglass-v0.1.0-rc.46",
+      "artifacts": [
+        {
+          "name": "OCI index",
+          "digest": "sha256:0105081e77f1cde529bff4740e0e092dbad3f43c0e1dc0e2b19ae4b153f23795",
+          "ref": "ghcr.io/openkubes/ok-console:dev-breakglass-v0.1.0-rc.47",
+          "platformDigests": {
+            "linux/amd64": "sha256:7d005af48e6be70020bcebcc3f95c14142538d3fbb133090b553d4301ff42944",
+            "linux/arm64": "sha256:2d72404721dfc0199ba754d89e6b2258ad31bd2e0702332fa7a4d1224a3b9456"
+          }
+        }
+      ],
+      "limitations": [
+        "DEV candidate. Personal live acceptance is pending. Workload inventory is limited to already configured read-only scopes."
+      ],
+      "evidenceIds": [
+        "ee-occ-rc47-shared-dev"
+      ],
+      "mergedTreeCommit": "c9f85b813fbc8754fbc518ca01b55cd6c341c844"
+    },
+    {
+      "id": "openkubes/console-observer-dev-v0.1.0-rc.34",
+      "component": "producer",
+      "repository": "openkubes/openkubes",
+      "version": "console-observer-dev-v0.1.0-rc.34",
+      "commit": "558d2062d3c6e8c0b7fbfbf2e649ad08841b3000",
+      "merge": "on-main",
+      "includedPRs": [
+        609
+      ],
+      "publication": {
+        "status": "published",
+        "signature": "verified",
+        "registryManifest": "reachable",
+        "workflows": [
+          {
+            "url": "https://github.com/openkubes/openkubes/actions/runs/50671109948",
+            "conclusion": "success"
+          }
+        ]
+      },
+      "qualification": {
+        "status": "passed",
+        "scope": "Exact source CI, signed OCI artifacts and primary Producer verification on Shared DEV passed."
+      },
+      "tag": "console-observer-dev-v0.1.0-rc.34",
+      "comparedWith": "console-observer-dev-v0.1.0-rc.33",
+      "artifacts": [
+        {
+          "name": "OCI index",
+          "digest": "sha256:867a08559dc6c7c62ad0b78c0b8b486e33bf40d00782d9de9a175945febad557",
+          "ref": "ghcr.io/openkubes/observed-state-producer:console-observer-dev-v0.1.0-rc.34",
+          "platformDigests": {
+            "linux/amd64": "sha256:2c593487eb461858951222972a4e6aa73414d307c7776b01aad664e22c479a3d",
+            "linux/arm64": "sha256:e38fa1e31cd345387d7ba23f94649dd8ac498668205cd247528f8facb08e47a0"
+          }
+        }
+      ],
+      "limitations": [
+        "An unobserved configured management plane still produces PARTIAL_DATA."
+      ],
+      "evidenceIds": [
+        "ee-occ-rc47-shared-dev"
+      ]
     }
   ],
   "deployments": [
@@ -6848,7 +6941,7 @@
       "id": "shared-dev-ok-console-84",
       "environment": "shared-dev",
       "workload": "ok-console",
-      "status": "current",
+      "status": "historical",
       "releases": [
         "ok-console/dev-breakglass-v0.1.0-rc.46"
       ],
@@ -6914,12 +7007,78 @@
       "id": "shared-dev-openkubes-observer-9",
       "environment": "shared-dev",
       "workload": "openkubes-observer",
-      "status": "current",
+      "status": "historical",
       "releases": [
         "openkubes/console-observer-dev-v0.1.0-rc.31"
       ],
       "revision": 9,
       "image": "ghcr.io/openkubes/observed-state-producer@sha256:2264b491196cf1b045213463bef0c37394612f41b0fa0600603fad8f5b36d322"
+    },
+    {
+      "id": "shared-dev-ok-console-85",
+      "environment": "shared-dev",
+      "workload": "ok-console",
+      "status": "rolled-back",
+      "releases": [
+        "ok-console/dev-breakglass-v0.1.0-rc.47"
+      ],
+      "revision": 85,
+      "image": "ghcr.io/openkubes/ok-console@sha256:7d005af48e6be70020bcebcc3f95c14142538d3fbb133090b553d4301ff42944"
+    },
+    {
+      "id": "shared-dev-ok-console-86",
+      "environment": "shared-dev",
+      "workload": "ok-console",
+      "status": "historical",
+      "releases": [
+        "ok-console/dev-breakglass-v0.1.0-rc.46"
+      ],
+      "revision": 86,
+      "image": "ghcr.io/openkubes/ok-console@sha256:7c49a56f6c6e51c7a17cdb5af2835745763989459ca50cf143820cf44e88d448"
+    },
+    {
+      "id": "shared-dev-ok-console-87",
+      "environment": "shared-dev",
+      "workload": "ok-console",
+      "status": "current",
+      "releases": [
+        "ok-console/dev-breakglass-v0.1.0-rc.47"
+      ],
+      "revision": 87,
+      "image": "ghcr.io/openkubes/ok-console@sha256:7d005af48e6be70020bcebcc3f95c14142538d3fbb133090b553d4301ff42944"
+    },
+    {
+      "id": "shared-dev-openkubes-observer-10",
+      "environment": "shared-dev",
+      "workload": "openkubes-observer",
+      "status": "rolled-back",
+      "releases": [
+        "openkubes/console-observer-dev-v0.1.0-rc.34"
+      ],
+      "revision": 10,
+      "image": "ghcr.io/openkubes/observed-state-producer@sha256:2c593487eb461858951222972a4e6aa73414d307c7776b01aad664e22c479a3d"
+    },
+    {
+      "id": "shared-dev-openkubes-observer-11",
+      "environment": "shared-dev",
+      "workload": "openkubes-observer",
+      "status": "historical",
+      "releases": [
+        "openkubes/console-observer-dev-v0.1.0-rc.31"
+      ],
+      "revision": 11,
+      "image": "ghcr.io/openkubes/observed-state-producer@sha256:2264b491196cf1b045213463bef0c37394612f41b0fa0600603fad8f5b36d322"
+    },
+    {
+      "id": "shared-dev-openkubes-observer-12",
+      "environment": "shared-dev",
+      "workload": "openkubes-observer",
+      "status": "current",
+      "releases": [
+        "openkubes/console-observer-dev-v0.1.0-rc.34"
+      ],
+      "revision": 12,
+      "image": "ghcr.io/openkubes/observed-state-producer@sha256:2c593487eb461858951222972a4e6aa73414d307c7776b01aad664e22c479a3d"
     }
   ],
   "acceptance": [
@@ -6971,6 +7130,21 @@
         "ok-cluster/v1.2.0-rc.4-private"
       ],
       "evidenceId": "ee-cli-rc4-personal-run"
+    },
+    {
+      "id": "shared-dev-rc47-personal-acceptance",
+      "status": "testing-approved",
+      "scope": "Shared DEV rollout and personal live testing approved. Personal live acceptance is pending explicit confirmation.",
+      "deploymentIds": [
+        "shared-dev-ok-console-87",
+        "shared-dev-openkubes-observer-12"
+      ],
+      "releaseIds": [
+        "ok-console/dev-breakglass-v0.1.0-rc.47",
+        "openkubes/console-observer-dev-v0.1.0-rc.34"
+      ],
+      "evidenceId": "ee-occ-rc47-shared-dev",
+      "recordedAt": "2026-12-20T20:09:41Z"
     }
   ]
 }
