@@ -234,6 +234,27 @@ class HostingClusterProjectionTests(unittest.TestCase):
         self.assertIs(payload["metadata"]["partial"], True)
         self.assertEqual([item["role"] for item in payload["data"]["clusters"]], ["Management plane", "Workload cluster"])
 
+    def test_workload_hosting_role_is_complete_once_the_management_plane_is_observed_externally(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "observations.json"
+            config = ProducerConfig(source_mode="hosting-cluster", cluster_observations_file=str(path))
+            build = lambda: build_hosting_cluster_state(
+                hosting_observation(), config, now=lambda: NOW,
+                read_started_at="2026-08-21T18:30:00Z", workload_read_times={"ok-console": "2026-08-21T18:30:00Z"})
+            # Another cluster's observation does not supply the management plane.
+            path.write_text(json.dumps({"clusters": [{"name": "ok-infra", "readiness": "Ready", "observedAt": "2026-08-21T18:30:00Z"}]}), encoding="utf-8")
+            self.assertIs(build()["metadata"]["partial"], True)
+            # A valid management observation does, whatever readiness it reports.
+            for readiness in ("Ready", "Unknown"):
+                with self.subTest(readiness=readiness):
+                    path.write_text(json.dumps({"clusters": [{"name": "ok-mgmt", "readiness": readiness, "observedAt": "2026-08-21T18:30:00Z"}]}), encoding="utf-8")
+                    payload = build()
+                    self.assertIs(payload["metadata"]["partial"], False)
+                    self.assertEqual(payload["data"]["clusters"][0]["evidenceId"], "ev-ok-mgmt-external-observation")
+            # An invalid management entry is dropped and the plane stays unobserved.
+            path.write_text(json.dumps({"clusters": [{"name": "ok-mgmt", "readiness": "Ready"}]}), encoding="utf-8")
+            self.assertIs(build()["metadata"]["partial"], True)
+
     def test_hosting_role_configuration_is_explicit_and_bounded(self):
         base = {"OK_OBSERVER_SOURCE_MODE": "hosting-cluster", "OK_OBSERVER_HOSTING_NAME": "ok-local-mgmt"}
         self.assertEqual(ProducerConfig.from_environment(base).hosting_role, "workload")
