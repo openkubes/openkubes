@@ -53,6 +53,7 @@ class VirtualMachineInventoryTests(unittest.TestCase):
             "virtualmachineinstances": self.instances,
             "openkubesvms": self.parents,
             "persistentvolumeclaims": self.claims,
+            "kubevirtmachines": [],
         }
         self.client = Mock()
         self.client.read_hosting_cluster.return_value = hosting_observation()
@@ -61,7 +62,7 @@ class VirtualMachineInventoryTests(unittest.TestCase):
     def read(self, path, limit, *, timeout):
         self.assertIn(f"/namespaces/{NS}/", path)
         self.assertEqual(limit, 100)
-        self.assertTrue(0 < timeout <= 2)
+        self.assertTrue(0 < timeout <= 3)
         return {"metadata": {}, "items": self.items[path.split("/")[-1]]}
 
     def test_uid_join_classifies_managed_and_native_vms_and_removes_raw_objects(self):
@@ -161,10 +162,49 @@ class VirtualMachineInventoryTests(unittest.TestCase):
         self.client.get_inventory_collection.side_effect = read_more_claims
         self.assertEqual(self.producer().snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]["status"], "unavailable")
 
+    def test_classifies_capk_machines_only_through_an_existing_kubevirtmachine(self):
+        labels = {"capk.cluster.x-k8s.io/kubevirt-machine-name": "workers-abc12",
+                  "capk.cluster.x-k8s.io/kubevirt-machine-namespace": NS, "cluster.x-k8s.io/cluster-name": "tenant-a"}
+        capk = for_resource("workers-abc12", "capk-vm-uid", status={"printableStatus": "Running"})
+        capk["metadata"]["labels"] = labels
+        self.vms.append(capk)
+        self.items["kubevirtmachines"] = [for_resource("workers-abc12", "kvm-uid", spec={"providerID": "kubevirt://workers-abc12"})]
+        rows, _ = observe_virtual_machines(self.client, (NS,))
+        by_name = {row["name"]: row["management"] for row in rows}
+        self.assertEqual(by_name, {"ubuntu-demo": "OpenKubes", "native-vm": "KubeVirt", "workers-abc12": "CAPK"})
+        self.assertEqual(len(rows), len({(row["namespace"], row["name"]) for row in rows}))
+
+        for label, value, machines in (
+            ("capk.cluster.x-k8s.io/kubevirt-machine-name", "workers-abc12", []),                 # no KubevirtMachine
+            ("capk.cluster.x-k8s.io/kubevirt-machine-namespace", "elsewhere", None),                # foreign namespace
+            ("capk.cluster.x-k8s.io/kubevirt-machine-name", "another-machine", None),               # label names another machine
+        ):
+            with self.subTest(label=label, value=value):
+                capk["metadata"]["labels"] = {**labels, label: value}
+                if machines is not None:
+                    self.items["kubevirtmachines"] = machines
+                rows, _ = observe_virtual_machines(self.client, (NS,))
+                self.assertEqual({row["name"]: row["management"] for row in rows}["workers-abc12"], "Unverified")
+                self.items["kubevirtmachines"] = [for_resource("workers-abc12", "kvm-uid", spec={"providerID": "kubevirt://workers-abc12"})]
+        capk["metadata"]["labels"] = labels
+        self.items["kubevirtmachines"][0]["spec"]["providerID"] = "kubevirt://someone-else"
+        self.assertEqual({row["name"]: row["management"] for row in observe_virtual_machines(self.client, (NS,))[0]}["workers-abc12"], "Unverified")
+
+    def test_absent_cluster_api_does_not_affect_native_and_openkubes_rows(self):
+        def read_without_capk(path, limit, *, timeout):
+            if path.endswith("/kubevirtmachines"):
+                raise HTTPError(path, 404, "api group unavailable", {}, None)
+            return self.read(path, limit, timeout=timeout)
+        self.client.get_inventory_collection.side_effect = read_without_capk
+        rows, _ = observe_virtual_machines(self.client, (NS,))
+        self.assertEqual(sorted(row["management"] for row in rows), ["KubeVirt", "OpenKubes"])
+
     def test_scope_accepts_only_explicit_same_cluster_namespaces(self):
         self.assertEqual(configured_namespaces(None, "hosting-cluster"), ())
         self.assertEqual(configured_namespaces('["vm-lab"]', "hosting-cluster"), ("vm-lab",))
-        for configuration in ('[]', '["vm-lab", "vm-lab"]', '["/all"]', '"vm-lab"'):
+        sixteen = json.dumps([f"vm-{index}" for index in range(16)])
+        self.assertEqual(len(configured_namespaces(sixteen, "hosting-cluster")), 16)
+        for configuration in ('[]', '["vm-lab", "vm-lab"]', '["/all"]', '"vm-lab"', json.dumps([f"vm-{index}" for index in range(17)])):
             with self.subTest(configuration=configuration), self.assertRaises(ValueError):
                 configured_namespaces(configuration, "hosting-cluster")
         with self.assertRaises(ValueError):

@@ -55,7 +55,7 @@
     },
     "vmInventory": {
       "type": "object", "additionalProperties": false,
-      "properties": {"namespaces": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 4, "items": {"$ref": "#/definitions/label"}}}
+      "properties": {"namespaces": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 16, "items": {"$ref": "#/definitions/label"}}}
     },
     "hosting": {
       "type": ["object", "null"], "additionalProperties": false,
