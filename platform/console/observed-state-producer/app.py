@@ -822,7 +822,7 @@ def build_hosting_cluster_state(
     payload = {
         "apiVersion": QUERY_VERSION,
         "kind": QUERY_KIND,
-        # Partial while a configured management plane remains outside this source's observation.
+        # Partial while a configured management plane remains outside this source's observation; set after the merge.
         "metadata": {"observedAt": observed_at, "sourceRevision": source_revision, "partial": not hosting_is_management},
         "data": {
             "environment": {"id": config.environment_id, "displayName": config.environment_name},
@@ -907,6 +907,9 @@ def build_hosting_cluster_state(
         management_cluster["evidenceId"] = management_evidence_id
         payload["data"]["evidence"][0] = management_observation.pop("_evidence")
         external_observations = [item for item in external_observations if item["name"] != config.management_name]
+    # Partial only while the management plane remains unobserved: a management hosting cluster observes itself, and a
+    # valid external management observation supplies it. Unknown readiness inside an observation is not a gap.
+    payload["metadata"]["partial"] = not hosting_is_management and management_observation is None
     payload["data"]["clusters"].extend(external_observations)
     for cluster in external_observations:
         payload["data"]["evidence"].append(cluster.pop("_evidence"))
