@@ -17,10 +17,14 @@ Für RC.47 einen Release-Eintrag anlegen, sobald der Quellstand feststeht. Das u
 ## Inventar aktualisieren
 
 1. Die vorhandene Komponentenversion als Release-ID verwenden. Vollständige Commit- und SHA-256-Werte beibehalten. Neu enthaltene PRs mit der vorhergehenden Version derselben Tag-Reihe vergleichen, sofern diese ein Vorfahr ist. Nicht zuordenbare oder ungeprüfte Historie im jeweiligen Feld erläutern.
-2. Veröffentlichung, Qualifikation, Deployment und Abnahme getrennt führen. Bei einem neuen Rollout die neue Revision ergänzen und nur den Status der bisherigen Revision aktualisieren. Ein erhaltenes Deployment-Template allein belegt keinen erfolgreichen historischen Rollout.
+2. Veröffentlichung, Qualifikation, Deployment und Abnahme getrennt führen. Bei einem neuen Rollout die neue Revision ergänzen und nur den Status der bisherigen Revision aktualisieren. Ein erhaltenes Deployment-Template allein belegt keinen erfolgreichen historischen Rollout. Bei einer reinen Konfigurationsänderung an einer bestehenden Revision einen Eintrag unter `configurationChanges` beim betroffenen Deployment ergänzen und die Release- und Image-Referenzen beibehalten.
 3. Datierte persönliche Nachweise, private Protokolle, lokale Pfade, interne Endpunkte, Zugangsdaten und andere geschützte Details in Engineering Evidence ablegen. Nachweise mit neutralen IDs wie `ee-shared-dev-vm-inventory-20` referenzieren. Das öffentliche Inventar enthält bereinigte Umgebungskennungen und eine knappe Abnahmezusammenfassung.
 4. Historische Artefakte und Einträge bei ungeklärten Prüfungen beibehalten. `not-found` bedeutet, dass die Abfrage zum erfassten Zeitpunkt kein passendes Manifest oder keine passende Signatur gefunden hat. `unverified` bedeutet, dass der Status nicht nachgewiesen werden konnte. `checksum-only` hält die Integritätsprüfung fest, ohne eine Signatur zu bestätigen. Neue Nachweise mit einem nachvollziehbaren Commit nachtragen.
 5. Beim Aktualisieren des Stands `inventoryAsOf` anpassen, lokal validieren und einen Dokumentations-PR öffnen. Die Confluence-Übersicht verlinkt die zusammengeführte Datei oder einen konkreten geprüften Commit. Sie führt keine unabhängig gepflegten Release-Statusfelder oder Freigaben.
+
+## Console-Warnungen nach dem Rollout prüfen
+
+Über die konfigurierten lokalen und föderierten Anmeldewege anmelden. Für beide die Authentifizierungsmethode am BFF-Sitzungsendpunkt bestätigen und `meta.freshness` sowie `meta.warnings` der authentifizierten Overview-Antwort zusammen mit der Cluster-Bereitschaft prüfen. Die Producer-Metadaten enthalten keine Warnungen, die der BFF nach Autorisierung und Cluster-Projektion ergänzt. Am betroffenen Evidence-Endpunkt den erwarteten Datenschutzhinweis prüfen. Mit einer isolierten Wiederholung oder den vorhandenen Vertragstests bestätigen, dass tatsächlich unvollständige Beobachtungen weiterhin `PARTIAL_DATA` melden. Bereinigte Zusammenfassungen der Antworten in Engineering Evidence ablegen.
 
 ## Lokal validieren
 

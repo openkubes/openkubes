@@ -105,7 +105,21 @@
         "status": {"enum": ["current", "historical", "rolled-back", "retained-template"]},
         "releases": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/releaseId"}},
         "revision": {"$ref": "#/$defs/revision"},
-        "image": {"type": "string", "pattern": "^ghcr\\.io/openkubes/[a-z0-9/-]+@sha256:[0-9a-f]{64}$"}
+        "image": {"type": "string", "pattern": "^ghcr\\.io/openkubes/[a-z0-9/-]+@sha256:[0-9a-f]{64}$"},
+        "configurationChanges": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["commit", "pullRequest", "appliedAt", "summary", "evidenceId"],
+            "properties": {
+              "commit": {"$ref": "#/$defs/commit"},
+              "pullRequest": {"$ref": "#/$defs/publicUrl"},
+              "appliedAt": {"$ref": "#/$defs/timestamp"},
+              "summary": {"$ref": "#/$defs/text"},
+              "evidenceId": {"$ref": "#/$defs/evidenceId"}
+            }
+          }
+        }
       }
     },
     "acceptance": {

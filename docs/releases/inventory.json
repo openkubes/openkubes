@@ -1,7 +1,7 @@
 {
   "$schema": "./inventory.schema.json",
   "version": 1,
-  "inventoryAsOf": "2026-12-20T20:09:41Z",
+  "inventoryAsOf": "2026-12-20T20:49:58Z",
   "releases": [
     {
       "id": "ok-cluster/v0.7.0",
@@ -7078,7 +7078,16 @@
         "openkubes/console-observer-dev-v0.1.0-rc.34"
       ],
       "revision": 12,
-      "image": "ghcr.io/openkubes/observed-state-producer@sha256:2c593487eb461858951222972a4e6aa73414d307c7776b01aad664e22c479a3d"
+      "image": "ghcr.io/openkubes/observed-state-producer@sha256:2c593487eb461858951222972a4e6aa73414d307c7776b01aad664e22c479a3d",
+      "configurationChanges": [
+        {
+          "commit": "a1965d35ded600f6a54e17680c1343d61faf900b",
+          "pullRequest": "https://github.com/openkubes/ok-console/pull/251",
+          "appliedAt": "2026-12-20T20:49:58Z",
+          "summary": "Removed three external observation revision overrides from the Shared DEV Producer ConfigMap. The Producer uses its canonical revision marker. Console RC.47 and Producer rc.34 remain the deployed releases.",
+          "evidenceId": "ee-shared-dev-rc47-catalog-correction"
+        }
+      ]
     }
   ],
   "acceptance": [
