@@ -22,7 +22,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener, urlopen
 
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace
-from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, configured_namespaces, observe_virtual_machines
+from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
 QUERY_KIND = "ConsoleObservedState"
@@ -1136,13 +1136,20 @@ class ObservedStateProducer:
             cluster_id = f"cluster-{self.config.hosting_name}"
             if any(cluster["id"] == cluster_id for cluster in snapshot["data"]["clusters"]):
                 vms = {"schema": VM_INVENTORY_SCHEMA, "clusterId": cluster_id, "status": "unavailable"}
+                installed = True
                 try:
                     start = self.now()
-                    rows = observe_virtual_machines(self.client, self.config.vm_inventory_namespaces)
+                    rows, truncated = observe_virtual_machines(self.client, self.config.vm_inventory_namespaces)
                     vms.update(status="observed", observedAt=isoformat(start), virtualMachines=rows)
+                    if truncated:
+                        vms["truncated"] = True
+                except KubeVirtNotInstalled:
+                    # Nothing to inventory: the field stays absent, exactly as without configuration.
+                    installed = False
                 except Exception:
                     print("observed-state-producer virtual machine inventory unavailable", flush=True)
-                snapshot["data"]["virtualMachineInventory"] = vms
+                if installed:
+                    snapshot["data"]["virtualMachineInventory"] = vms
         return snapshot
 
     def snapshot(self) -> dict[str, Any]:
@@ -1290,7 +1297,7 @@ def outbound_publisher(url: str, producer: ObservedStateProducer) -> Callable[[]
         while True:
             sleep(delay)
             try:
-                snapshot = producer.snapshot_v2(include_inventory=True, include_cluster_identity=True)
+                snapshot = producer.snapshot_v2(include_inventory=True, include_vm_inventory=True, include_cluster_identity=True)
                 body = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
                 if len(body) > 1024 * 1024:
                     raise ValueError("Observation exceeds the transport limit.")

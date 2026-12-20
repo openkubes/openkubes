@@ -31,7 +31,12 @@ def configured_namespaces(raw, source_mode):
     return tuple(names)
 
 
-def resources(client, path, namespace, deadline, *, optional=False):
+class KubeVirtNotInstalled(Exception):
+    """The cluster serves no kubevirt.io VirtualMachine API: there is no inventory to report."""
+
+
+def resources(client, path, namespace, deadline, *, optional=False, truncate=False):
+    """Index one namespaced collection. With truncate, a further page is reported instead of failing."""
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("VM inventory deadline exceeded.")
@@ -39,15 +44,18 @@ def resources(client, path, namespace, deadline, *, optional=False):
         payload = client.get_inventory_collection(path, MAX_ROWS, timeout=remaining)
     except HTTPError as error:
         if optional and error.code == 404:
-            return {}
+            return ({}, False) if truncate else {}
         raise
+    more = truncate and isinstance(payload.get("metadata"), dict) and bool(payload["metadata"].get("continue"))
+    if more:
+        payload = {**payload, "metadata": {**payload["metadata"], "continue": None}}
     by_name = {}
     for item in bounded_items(payload, MAX_ROWS):
         info = identity(item, namespace)
         if not info or info["name"] in by_name:
             raise ValueError("VM inventory resource has an invalid or duplicate identity.")
         by_name[info["name"]] = item
-    return by_name
+    return (by_name, more) if truncate else by_name
 
 
 def controller_ref(resource, api_version, kind):
@@ -155,11 +163,21 @@ def vm_row(native, instance, managed, claims, namespace, name):
 
 
 def observe_virtual_machines(client, namespaces):
+    """Return (rows, truncated). At most MAX_ROWS rows, ordered by namespace and name; truncated
+    reports that more VirtualMachines exist than the bounded inventory shows."""
     deadline = monotonic() + 2.0
     rows = []
+    truncated = False
     for namespace in namespaces:
         namespaced_virt = f"/apis/kubevirt.io/v1/namespaces/{namespace}"
-        natives = resources(client, f"{namespaced_virt}/virtualmachines", namespace, deadline)
+        try:
+            natives, more = resources(client, f"{namespaced_virt}/virtualmachines", namespace, deadline, truncate=True)
+        except HTTPError as error:
+            # A namespaced list of an unknown resource type is 404; RBAC denials are 403 and stay failures.
+            if error.code == 404:
+                raise KubeVirtNotInstalled() from error
+            raise
+        truncated = truncated or more
         if not natives:
             continue
         instances = resources(client, f"{namespaced_virt}/virtualmachineinstances", namespace, deadline)
@@ -167,8 +185,9 @@ def observe_virtual_machines(client, namespaces):
         claims = resources(client, f"/api/v1/namespaces/{namespace}/persistentvolumeclaims", namespace, deadline)
         for name, native in sorted(natives.items()):
             if len(rows) >= MAX_ROWS:
-                raise ValueError("VM inventory exceeds its supported size.")
+                truncated = True
+                break
             owner = controller_ref(native, "vm.openkubes.io/v1alpha1", "OpenKubesVM")
             parent = parents.get(owner.get("name"), {}) if owner and dns_name(owner.get("name")) else {}
             rows.append(vm_row(native, instances.get(name, {}), parent, claims, namespace, name))
-    return rows
+    return rows, truncated

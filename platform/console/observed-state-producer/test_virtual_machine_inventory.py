@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from app import ObservedStateProducer, ProducerConfig
 from test_ownership import tenant_map
 from test_workload_inventory import NOW, hosting_observation
-from virtual_machine_inventory import configured_namespaces, observe_virtual_machines
+from virtual_machine_inventory import MAX_ROWS, configured_namespaces, observe_virtual_machines
 
 NS = "vm-lab"
 
@@ -65,7 +65,7 @@ class VirtualMachineInventoryTests(unittest.TestCase):
         return {"metadata": {}, "items": self.items[path.split("/")[-1]]}
 
     def test_uid_join_classifies_managed_and_native_vms_and_removes_raw_objects(self):
-        rows = {row["name"]: row for row in observe_virtual_machines(self.client, (NS,))}
+        rows = {row["name"]: row for row in observe_virtual_machines(self.client, (NS,))[0]}
         self.assertEqual(rows["native-vm"]["management"], "KubeVirt")
         managed = rows["ubuntu-demo"]
         self.assertEqual(managed["management"], "OpenKubes")
@@ -79,7 +79,7 @@ class VirtualMachineInventoryTests(unittest.TestCase):
 
         self.parents[0]["status"]["virtualMachineUID"] = "previous-native-uid"
         self.instances[0]["metadata"]["ownerReferences"][0]["uid"] = "previous-native-uid"
-        rows = {row["name"]: row for row in observe_virtual_machines(self.client, (NS,))}
+        rows = {row["name"]: row for row in observe_virtual_machines(self.client, (NS,))[0]}
         self.assertEqual(rows["ubuntu-demo"]["management"], "Unverified")
         self.assertEqual(rows["ubuntu-demo"]["ipAddresses"], [])
 
@@ -90,8 +90,9 @@ class VirtualMachineInventoryTests(unittest.TestCase):
                 raise HTTPError(path, 404, "api group unavailable", {}, None)
             return self.read(path, limit, timeout=timeout)
         self.client.get_inventory_collection.side_effect = read_without_openkubes
-        rows = observe_virtual_machines(self.client, (NS,))
+        rows, truncated = observe_virtual_machines(self.client, (NS,))
         self.assertEqual(rows[0]["management"], "KubeVirt")
+        self.assertFalse(truncated)
 
     def test_negotiates_an_inventory_owned_by_the_hosting_cluster(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -113,6 +114,52 @@ class VirtualMachineInventoryTests(unittest.TestCase):
                 "schema": "openkubes.virtual-machine-inventory/v1", "clusterId": "cluster-ok-shared", "status": "unavailable",
             })
             self.assertEqual(unavailable, legacy)
+
+    def producer(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        ownership = tenant_map(directory.name, {"management/ok-mgmt": "platform", "hosting/ok-shared": "team-a"})
+        config = ProducerConfig(source_mode="hosting-cluster", vm_inventory_namespaces=(NS,), ownership_file=ownership)
+        return ObservedStateProducer(self.client, config, now=lambda: NOW)
+
+    def test_an_installed_cluster_without_vms_reports_an_empty_observed_inventory(self):
+        self.items["virtualmachines"] = []
+        inventory = self.producer().snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]
+        self.assertEqual((inventory["status"], inventory["virtualMachines"]), ("observed", []))
+        self.assertNotIn("truncated", inventory)
+
+    def test_a_cluster_without_kubevirt_reports_no_inventory_and_rbac_denials_stay_failures(self):
+        def read(code):
+            def reader(path, limit, *, timeout):
+                if path.endswith("/virtualmachines"):
+                    raise HTTPError(path, code, "unavailable", {}, None)
+                return self.read(path, limit, timeout=timeout)
+            return reader
+        self.client.get_inventory_collection.side_effect = read(404)
+        self.assertNotIn("virtualMachineInventory", self.producer().snapshot_v2(include_vm_inventory=True)["data"])
+        self.client.get_inventory_collection.side_effect = read(403)
+        self.assertEqual(self.producer().snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]["status"], "unavailable")
+
+    def test_reports_truncation_explicitly_instead_of_dropping_the_inventory(self):
+        self.items["virtualmachines"] = [for_resource(f"vm-{index:03}", f"uid-{index}", status={"printableStatus": "Stopped"})
+                                         for index in range(MAX_ROWS)]
+        def read_with_more(path, limit, *, timeout):
+            payload = self.read(path, limit, timeout=timeout)
+            return {**payload, "metadata": {"continue": "opaque"}} if path.endswith("/virtualmachines") else payload
+        self.client.get_inventory_collection.side_effect = read_with_more
+        inventory = self.producer().snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]
+        self.assertEqual(inventory["status"], "observed")
+        self.assertEqual(len(inventory["virtualMachines"]), MAX_ROWS)
+        self.assertIs(inventory["truncated"], True)
+        # Rows beyond the bound across namespaces are cut in namespace/name order and also reported.
+        rows, truncated = observe_virtual_machines(self.client, (NS, NS))
+        self.assertEqual((len(rows), truncated), (MAX_ROWS, True))
+        # A further page of a supporting collection is not truncation: the inventory is unavailable.
+        def read_more_claims(path, limit, *, timeout):
+            payload = self.read(path, limit, timeout=timeout)
+            return {**payload, "metadata": {"continue": "opaque"}} if path.endswith("/persistentvolumeclaims") else payload
+        self.client.get_inventory_collection.side_effect = read_more_claims
+        self.assertEqual(self.producer().snapshot_v2(include_vm_inventory=True)["data"]["virtualMachineInventory"]["status"], "unavailable")
 
     def test_scope_accepts_only_explicit_same_cluster_namespaces(self):
         self.assertEqual(configured_namespaces(None, "hosting-cluster"), ())

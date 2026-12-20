@@ -8,6 +8,10 @@ ingress:
   from: []
 outbound: null
 workloadInventory: {}
+# Optional read-only VirtualMachine inventory: one to four namespaces on this cluster. The producer
+# reports at most 100 VMs and marks the inventory truncated when more exist. A cluster without
+# KubeVirt reports no inventory.
+vmInventory: {}
 clusterApiLifecycle: {}
 hosting: null
 resources:
