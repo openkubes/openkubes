@@ -22,7 +22,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener, urlopen
 
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace
-from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, configured_namespaces, observe_virtual_machines
+from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
 QUERY_KIND = "ConsoleObservedState"
@@ -913,6 +913,33 @@ def build_hosting_cluster_state(
     return payload
 
 
+# The complete serialized observation must fit the smallest consumer limit: the Console's Outbound receiver accepts
+# at most 1 MiB, its Pull reader 2 MiB. The budget covers the exact compact JSON body the producer sends.
+SNAPSHOT_BUDGET_BYTES = 1024 * 1024
+
+
+def serialized_size(value: Any) -> int:
+    return len(json.dumps(value, separators=(",", ":")).encode("utf-8"))
+
+
+def fit_vm_inventory(snapshot: dict[str, Any], budget: int | None = None) -> None:
+    """Drop trailing VM rows (namespace/name order) until the whole snapshot fits the budget and mark the
+    inventory truncated. Deterministic: the same observation always yields the same rows."""
+    budget = SNAPSHOT_BUDGET_BYTES if budget is None else budget
+    inventory = snapshot["data"].get("virtualMachineInventory")
+    if not inventory or inventory.get("status") != "observed" or serialized_size(snapshot) <= budget:
+        return
+    rows = inventory["virtualMachines"]
+    inventory["truncated"] = True
+    size = serialized_size(snapshot)
+    while rows and size > budget:
+        removed = rows.pop()
+        size -= serialized_size(removed) + (1 if rows else 0)
+    # Defensive exact check; the arithmetic above is exact for compact JSON.
+    while rows and serialized_size(snapshot) > budget:
+        rows.pop()
+
+
 def load_external_cluster_observations(filename: str, observed_at: str, allow_management: bool = False) -> list[dict[str, Any]]:
     """Load bounded, operator-produced read-only cluster observations.
 
@@ -1155,13 +1182,21 @@ class ObservedStateProducer:
             cluster_id = f"cluster-{self.config.hosting_name}"
             if any(cluster["id"] == cluster_id for cluster in snapshot["data"]["clusters"]):
                 vms = {"schema": VM_INVENTORY_SCHEMA, "clusterId": cluster_id, "status": "unavailable"}
+                installed = True
                 try:
                     start = self.now()
-                    rows = observe_virtual_machines(self.client, self.config.vm_inventory_namespaces)
+                    rows, truncated = observe_virtual_machines(self.client, self.config.vm_inventory_namespaces)
                     vms.update(status="observed", observedAt=isoformat(start), virtualMachines=rows)
+                    if truncated:
+                        vms["truncated"] = True
+                except KubeVirtNotInstalled:
+                    # Nothing to inventory: the field stays absent, exactly as without configuration.
+                    installed = False
                 except Exception:
                     print("observed-state-producer virtual machine inventory unavailable", flush=True)
-                snapshot["data"]["virtualMachineInventory"] = vms
+                if installed:
+                    snapshot["data"]["virtualMachineInventory"] = vms
+                    fit_vm_inventory(snapshot)
         return snapshot
 
     def snapshot(self) -> dict[str, Any]:
@@ -1309,7 +1344,7 @@ def outbound_publisher(url: str, producer: ObservedStateProducer) -> Callable[[]
         while True:
             sleep(delay)
             try:
-                snapshot = producer.snapshot_v2(include_inventory=True, include_cluster_identity=True)
+                snapshot = producer.snapshot_v2(include_inventory=True, include_vm_inventory=True, include_cluster_identity=True)
                 body = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
                 if len(body) > 1024 * 1024:
                     raise ValueError("Observation exceeds the transport limit.")

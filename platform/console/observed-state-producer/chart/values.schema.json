@@ -54,6 +54,10 @@
       "additionalProperties": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/label"}}
     },
     "clusterRole": {"enum": ["workload", "management"]},
+    "vmInventory": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"namespaces": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 16, "items": {"$ref": "#/definitions/label"}}}
+    },
     "hosting": {
       "type": ["object", "null"], "additionalProperties": false,
       "required": ["deployment", "ownershipConfigMap"],

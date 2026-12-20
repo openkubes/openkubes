@@ -58,6 +58,22 @@ _, _, status = helm('template', chart, values + ["image=#{digest}", 'clusterRole
 abort 'A management cluster must not also name a separate management plane' if status.success?
 _, _, status = helm('template', chart, values + ["image=#{digest}", 'clusterRole=infrastructure'])
 abort 'clusterRole must be workload or management' if status.success?
+output, errors, status = helm('template', chart, values + ["image=#{digest}", 'vmInventory.namespaces[0]=vm-lab', 'vmInventory.namespaces[1]=vm-prod'])
+abort errors unless status.success?
+resources = YAML.load_stream(output)
+environment = resources.find { |resource| resource['kind'] == 'Deployment' }
+  .dig('spec', 'template', 'spec', 'containers', 0, 'env').to_h { |entry| entry.values_at('name', 'value') }
+abort 'VM inventory namespaces must reach the producer' unless environment['OK_OBSERVER_VM_INVENTORY_NAMESPACES'] == '["vm-lab","vm-prod"]'
+vm_roles = resources.select { |resource| resource['kind'] == 'Role' && resource['metadata']['name'].end_with?('-vm-inventory') }
+abort 'VM inventory needs one Role per configured namespace' unless vm_roles.map { |role| role['metadata']['namespace'] }.sort == %w[vm-lab vm-prod]
+abort 'VM inventory RBAC must be namespaced and list-only' unless vm_roles.all? { |role| role['rules'].all? { |rule| rule['verbs'] == ['list'] } } &&
+  resources.none? { |resource| resource['kind'] == 'ClusterRole' && resource['rules'].any? { |rule| Array(rule['apiGroups']).include?('kubevirt.io') } }
+_, _, status = helm('template', chart, values + ["image=#{digest}"] + (0..15).map { |index| "vmInventory.namespaces[#{index}]=vm-#{index}" })
+abort 'VM inventory supports sixteen namespaces' unless status.success?
+_, _, status = helm('template', chart, values + ["image=#{digest}"] + (0..16).map { |index| "vmInventory.namespaces[#{index}]=vm-#{index}" })
+abort 'VM inventory supports at most sixteen namespaces' if status.success?
+output, = helm('template', chart, values + ["image=#{digest}"])
+abort 'No VM inventory without configuration' if output.include?('vm-inventory') || output.include?('OK_OBSERVER_VM_INVENTORY_NAMESPACES')
 outbound = values.reject { |value| value.start_with?('tls.clientIdentity=') } + ["image=#{digest}",
   'outbound.url=https://receiver.example.org:8443/api/cluster-connection/v0alpha1/observations']
 output, errors, status = helm('template', chart, outbound)

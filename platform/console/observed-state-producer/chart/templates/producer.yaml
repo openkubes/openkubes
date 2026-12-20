@@ -98,6 +98,9 @@ spec:
             {{- with .Values.workloadInventory }}
             - {name: OK_OBSERVER_WORKLOAD_INVENTORY, value: {{ . | toJson | quote }}}
             {{- end }}
+            {{- with (.Values.vmInventory | default dict).namespaces }}
+            - {name: OK_OBSERVER_VM_INVENTORY_NAMESPACES, value: {{ . | toJson | quote }}}
+            {{- end }}
           volumeMounts:
             - {name: tls, mountPath: /var/run/producer-tls, readOnly: true}
             - {name: ownership, mountPath: /var/run/producer-ownership, readOnly: true}

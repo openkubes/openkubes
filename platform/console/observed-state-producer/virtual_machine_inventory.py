@@ -11,6 +11,12 @@ from workload_inventory import DNS_LABEL, bounded_items, dns_name, identity, obj
 SCHEMA = "openkubes.virtual-machine-inventory/v1"
 HEADER = "X-OpenKubes-Virtual-Machine-Inventory"
 MAX_ROWS = 100
+MAX_NAMESPACES = 16
+# CAPK (cluster-api-provider-kubevirt) sets no owner reference on the VirtualMachine it creates. It names the VM
+# after its KubevirtMachine and records that KubevirtMachine in these labels; the relationship is verified only when
+# the labelled KubevirtMachine exists in the VM's namespace.
+CAPK_MACHINE_NAME = "capk.cluster.x-k8s.io/kubevirt-machine-name"
+CAPK_MACHINE_NAMESPACE = "capk.cluster.x-k8s.io/kubevirt-machine-namespace"
 QUANTITY = re.compile(r"[0-9]{1,14}(?:\.[0-9]{1,8})?(?:[eE][+-]?[0-9]{1,3}|[EPTGMK]i|[eEPTGMkmun])?")
 CONDITION = re.compile(r"[A-Za-z][A-Za-z0-9]{0,62}")
 PHASES = {"Running", "Stopped", "Starting", "Stopping", "Provisioning", "Migrating", "Paused"}
@@ -21,17 +27,22 @@ IMAGES = {"Ubuntu2404AMD64": "Ubuntu 24.04 LTS", "Ubuntu2404ARM64": "Ubuntu 24.0
 def configured_namespaces(raw, source_mode):
     if raw is None:
         return ()
-    if len(raw) > 512 or source_mode != "hosting-cluster":
+    if len(raw) > 2048 or source_mode != "hosting-cluster":
         raise ValueError("VM inventory requires a bounded hosting-cluster scope.")
     names = json.loads(raw)
-    if (not isinstance(names, list) or not 1 <= len(names) <= 4
+    if (not isinstance(names, list) or not 1 <= len(names) <= MAX_NAMESPACES
             or any(not isinstance(name, str) or not DNS_LABEL.fullmatch(name) for name in names)
             or len(set(names)) != len(names)):
-        raise ValueError("VM inventory requires one to four unique namespace names.")
+        raise ValueError(f"VM inventory requires one to {MAX_NAMESPACES} unique namespace names.")
     return tuple(names)
 
 
-def resources(client, path, namespace, deadline, *, optional=False):
+class KubeVirtNotInstalled(Exception):
+    """The cluster serves no kubevirt.io VirtualMachine API: there is no inventory to report."""
+
+
+def resources(client, path, namespace, deadline, *, optional=False, truncate=False):
+    """Index one namespaced collection. With truncate, a further page is reported instead of failing."""
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("VM inventory deadline exceeded.")
@@ -39,15 +50,18 @@ def resources(client, path, namespace, deadline, *, optional=False):
         payload = client.get_inventory_collection(path, MAX_ROWS, timeout=remaining)
     except HTTPError as error:
         if optional and error.code == 404:
-            return {}
+            return ({}, False) if truncate else {}
         raise
+    more = truncate and isinstance(payload.get("metadata"), dict) and bool(payload["metadata"].get("continue"))
+    if more:
+        payload = {**payload, "metadata": {**payload["metadata"], "continue": None}}
     by_name = {}
     for item in bounded_items(payload, MAX_ROWS):
         info = identity(item, namespace)
         if not info or info["name"] in by_name:
             raise ValueError("VM inventory resource has an invalid or duplicate identity.")
         by_name[info["name"]] = item
-    return by_name
+    return (by_name, more) if truncate else by_name
 
 
 def controller_ref(resource, api_version, kind):
@@ -119,13 +133,27 @@ def volumes(spec, claims):
     return sorted(disks.values(), key=lambda disk: disk["claim"])[:16]
 
 
-def vm_row(native, instance, managed, claims, namespace, name):
+def capk_ownership(native, machines, namespace, name):
+    """CAPK when the VM's CAPK labels name an existing KubevirtMachine of the same name in its namespace,
+    Unverified when the labels point elsewhere or to no KubevirtMachine, None without CAPK labels."""
+    labels = object_data(object_data(native.get("metadata")).get("labels"))
+    if CAPK_MACHINE_NAME not in labels and CAPK_MACHINE_NAMESPACE not in labels:
+        return None
+    machine = machines.get(name)
+    provider_id = object_data(machine.get("spec")).get("providerID") if machine else None
+    verified = (labels.get(CAPK_MACHINE_NAME) == name and labels.get(CAPK_MACHINE_NAMESPACE) == namespace and machine is not None
+                and provider_id in (None, f"kubevirt://{name}"))
+    return "CAPK" if verified else "Unverified"
+
+
+def vm_row(native, instance, managed, claims, namespace, name, machines=None):
     metadata = object_data(native.get("metadata"))
     parent_ref = controller_ref(native, "vm.openkubes.io/v1alpha1", "OpenKubesVM")
     managed_status = object_data(managed.get("status"))
     managed_spec = object_data(managed.get("spec"))
     under_management = owns(parent_ref, managed) and managed_status.get("virtualMachineUID") == metadata.get("uid")
-    ownership = "OpenKubes" if under_management else "Unverified" if parent_ref else "KubeVirt"
+    capk = None if parent_ref else capk_ownership(native, machines or {}, namespace, name)
+    ownership = "OpenKubes" if under_management else "Unverified" if parent_ref else capk or "KubeVirt"
     native_status = object_data(native.get("status"))
     printable = native_status.get("printableStatus")
     power = printable if printable in PHASES else "Warning" if printable in FAILURES else "Unknown"
@@ -155,20 +183,34 @@ def vm_row(native, instance, managed, claims, namespace, name):
 
 
 def observe_virtual_machines(client, namespaces):
-    deadline = monotonic() + 2.0
+    """Return (rows, truncated). At most MAX_ROWS rows, ordered by namespace and name; truncated
+    reports that more VirtualMachines exist than the bounded inventory shows."""
+    # Up to six bounded lists per namespace that holds VMs; namespaces without VMs cost one list.
+    deadline = monotonic() + 3.0
     rows = []
+    truncated = False
     for namespace in namespaces:
         namespaced_virt = f"/apis/kubevirt.io/v1/namespaces/{namespace}"
-        natives = resources(client, f"{namespaced_virt}/virtualmachines", namespace, deadline)
+        try:
+            natives, more = resources(client, f"{namespaced_virt}/virtualmachines", namespace, deadline, truncate=True)
+        except HTTPError as error:
+            # A namespaced list of an unknown resource type is 404; RBAC denials are 403 and stay failures.
+            if error.code == 404:
+                raise KubeVirtNotInstalled() from error
+            raise
+        truncated = truncated or more
         if not natives:
             continue
         instances = resources(client, f"{namespaced_virt}/virtualmachineinstances", namespace, deadline)
         parents = resources(client, f"/apis/vm.openkubes.io/v1alpha1/namespaces/{namespace}/openkubesvms", namespace, deadline, optional=True)
         claims = resources(client, f"/api/v1/namespaces/{namespace}/persistentvolumeclaims", namespace, deadline)
+        machines = resources(client, f"/apis/infrastructure.cluster.x-k8s.io/v1alpha1/namespaces/{namespace}/kubevirtmachines",
+                             namespace, deadline, optional=True)
         for name, native in sorted(natives.items()):
             if len(rows) >= MAX_ROWS:
-                raise ValueError("VM inventory exceeds its supported size.")
+                truncated = True
+                break
             owner = controller_ref(native, "vm.openkubes.io/v1alpha1", "OpenKubesVM")
             parent = parents.get(owner.get("name"), {}) if owner and dns_name(owner.get("name")) else {}
-            rows.append(vm_row(native, instances.get(name, {}), parent, claims, namespace, name))
-    return rows
+            rows.append(vm_row(native, instances.get(name, {}), parent, claims, namespace, name, machines))
+    return rows, truncated
