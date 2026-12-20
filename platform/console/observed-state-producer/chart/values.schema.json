@@ -53,9 +53,10 @@
       "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},
       "additionalProperties": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/label"}}
     },
+    "clusterRole": {"enum": ["workload", "management"]},
     "hosting": {
       "type": ["object", "null"], "additionalProperties": false,
-      "required": ["deployment", "managementName", "ownershipConfigMap"],
+      "required": ["deployment", "ownershipConfigMap"],
       "properties": {
         "deployment": {"$ref": "#/definitions/label"},
         "managementName": {"$ref": "#/definitions/label"},

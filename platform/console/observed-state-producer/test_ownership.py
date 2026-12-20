@@ -114,6 +114,16 @@ class OwnershipProjectionTests(unittest.TestCase):
         self.assertEqual(evidence["clusterId"], "cluster-ok-shared")
         self.assertEqual(evidence["ownership"]["tenantId"], "shared-services")
 
+    def test_management_hosting_cluster_keeps_its_hosting_owner_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tenants = {"hosting/ok-mgmt": "platform"}
+            config = ProducerConfig(source_mode="hosting-cluster", hosting_name="ok-mgmt", hosting_role="management",
+                                    ownership_file=tenant_map(directory, tenants))
+            payload = build_hosting_cluster_state(hosting_observation(), config, now=lambda: NOW, read_started_at="2026-08-21T18:30:00Z", workload_read_times={"ok-console": "2026-08-21T18:30:00Z"})
+            projected = ownership_projection(payload, config, tenants)
+        self.assertEqual([item["id"] for item in projected["data"]["clusters"]], ["cluster-ok-mgmt"])
+        self.assertEqual(projected["data"]["clusters"][0]["ownership"]["tenantId"], "platform")
+
     def test_capabilities_inherit_parent_tenant_and_placements_use_target_cluster_id(self):
         config = ProducerConfig()
         payload = {

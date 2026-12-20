@@ -10,6 +10,9 @@ outbound: null
 workloadInventory: {}
 clusterApiLifecycle: {}
 hosting: null
+# workload: this cluster is a workload cluster and the management plane is a separate, unobserved identity.
+# management: this cluster is itself the OpenKubes management plane (any Kubernetes distribution, Kind included).
+clusterRole: workload
 resources:
   requests:
     cpu: 20m

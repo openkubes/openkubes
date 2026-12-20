@@ -155,6 +155,9 @@ class ProducerConfig:
     hosting_deployment: str = "ok-console"
     hosting_region: str = "unknown"
     hosting_profile: str = "Console hosting cluster"
+    # "management": the observed hosting cluster is itself the OpenKubes management plane. The default
+    # "workload" keeps a separately configured, unobserved management plane identity.
+    hosting_role: str = "workload"
     cluster_identity_enabled: bool = False
     ownership_file: str = ""
     cluster_observations_file: str = ""
@@ -185,7 +188,14 @@ class ProducerConfig:
         ):
             if not DNS_LABEL.fullmatch(value):
                 raise ValueError(f"{name} must be a DNS label.")
-        if hosting_name == management_name:
+        hosting_role = environment.get("OK_OBSERVER_HOSTING_ROLE", "workload")
+        if hosting_role not in {"workload", "management"}:
+            raise ValueError("OK_OBSERVER_HOSTING_ROLE must be workload or management.")
+        if hosting_role == "management" and source_mode != "hosting-cluster":
+            raise ValueError("The management hosting role requires hosting-cluster mode.")
+        if hosting_role == "management" and "OK_OBSERVER_MANAGEMENT_NAME" in environment:
+            raise ValueError("A management hosting cluster has no separate OK_OBSERVER_MANAGEMENT_NAME.")
+        if hosting_role == "workload" and hosting_name == management_name:
             raise ValueError("The hosting cluster must be distinct from the management plane.")
         identity_enabled = environment.get("OK_OBSERVER_CLUSTER_IDENTITY_ENABLED", "false")
         if identity_enabled not in {"true", "false"} or (identity_enabled == "true" and source_mode != "hosting-cluster"):
@@ -213,6 +223,7 @@ class ProducerConfig:
             hosting_deployment=hosting_deployment,
             hosting_region=bounded_string(environment.get("OK_OBSERVER_HOSTING_REGION"), "unknown"),
             hosting_profile=bounded_string(environment.get("OK_OBSERVER_HOSTING_PROFILE"), "Console hosting cluster"),
+            hosting_role=hosting_role,
             cluster_identity_enabled=identity_enabled == "true",
             inventory_namespaces=inventory_scope(json.loads(raw_inventory)) if raw_inventory is not None else None,
             vm_inventory_namespaces=configured_namespaces(environment.get("OK_OBSERVER_VM_INVENTORY_NAMESPACES"), source_mode),
@@ -785,10 +796,12 @@ def build_hosting_cluster_state(
             {"label": "Compositions", "state": "Unknown", "detail": "Composition state is outside this bounded Phase B1 source."},
         ],
     }
+    # A management hosting cluster is the observed management plane: no separate, unobserved identity is reported.
+    hosting_is_management = config.hosting_role == "management"
     hosting_cluster = {
         "id": f"cluster-{config.hosting_name}",
         "name": config.hosting_name,
-        "role": "Workload cluster",
+        "role": "Management plane" if hosting_is_management else "Workload cluster",
         "provider": "Kubernetes",
         "profile": config.hosting_profile,
         "kubernetesVersion": kubernetes_version,
@@ -809,7 +822,8 @@ def build_hosting_cluster_state(
     payload = {
         "apiVersion": QUERY_VERSION,
         "kind": QUERY_KIND,
-        "metadata": {"observedAt": observed_at, "sourceRevision": source_revision, "partial": True},
+        # Partial while a configured management plane remains outside this source's observation.
+        "metadata": {"observedAt": observed_at, "sourceRevision": source_revision, "partial": not hosting_is_management},
         "data": {
             "environment": {"id": config.environment_id, "displayName": config.environment_name},
             "metrics": {
@@ -870,8 +884,13 @@ def build_hosting_cluster_state(
             "source": "Authenticated hosting-cluster Kubernetes API",
             "summary": f"Available replicas: {available}; desired replicas: {desired}.", "classification": "Current",
         })
-    external_observations = load_external_cluster_observations(config.cluster_observations_file, observed_at, allow_management=True)
-    management_observation = next((item for item in external_observations if item["name"] == config.management_name), None)
+    if hosting_is_management:
+        payload["data"]["clusters"].remove(management_cluster)
+        payload["data"]["evidence"] = [item for item in payload["data"]["evidence"] if item["id"] != management_evidence_id]
+    # The hosting cluster is observed directly; an operator-produced entry never duplicates it.
+    external_observations = [item for item in load_external_cluster_observations(
+        config.cluster_observations_file, observed_at, allow_management=not hosting_is_management) if item["name"] != config.hosting_name]
+    management_observation = None if hosting_is_management else next((item for item in external_observations if item["name"] == config.management_name), None)
     if management_observation is not None:
         management_cluster.update({
             key: management_observation[key]
@@ -889,7 +908,7 @@ def build_hosting_cluster_state(
         payload["data"]["evidence"][0] = management_observation.pop("_evidence")
         external_observations = [item for item in external_observations if item["name"] != config.management_name]
     payload["data"]["clusters"].extend(external_observations)
-    for cluster in payload["data"]["clusters"][2:]:
+    for cluster in external_observations:
         payload["data"]["evidence"].append(cluster.pop("_evidence"))
     return payload
 
@@ -1005,7 +1024,7 @@ def ownership_projection(
             raise OwnershipError(f"metrics/{category}")
     for cluster in data["clusters"]:
         cluster_id = cluster["id"]
-        if cluster_id == f"cluster-{config.management_name}":
+        if config.hosting_role != "management" and cluster_id == f"cluster-{config.management_name}":
             object_key = f"management/{config.management_name}"
         elif config.source_mode == "hosting-cluster" and cluster_id == f"cluster-{config.hosting_name}":
             object_key = f"hosting/{config.hosting_name}"

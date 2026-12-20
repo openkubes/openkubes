@@ -14,6 +14,13 @@ If the installation uses a private gateway without shared DNS, enrollment can pr
 
 For private pull, omit `outbound.url`, set `tls.clientIdentity` and use the existing server certificate and client CA. The chart rejects inbound peers when outbound is enabled.
 
+## Cluster role
+
+`clusterRole` defaults to `workload`. Set `clusterRole: management` when this cluster is itself the
+OpenKubes management plane. The producer then reports it once as the management plane from its own
+observation, without a separate management identity, and the snapshot is no longer partial for that
+reason. Do not combine it with `hosting.managementName`.
+
 ## Replacing the hosting producer
 
 The optional `hosting` values use the same producer and chart as regular enrollment. Set `deployment` to the existing host application Deployment in the release namespace, `managementName` to the existing management-cluster reference and `ownershipConfigMap` to an existing ConfigMap containing `ownership.json`. To preserve externally managed catalogue entries during cutover, set `observationsConfigMap` to a ConfigMap containing `observations.json`. Helm reads the referenced ConfigMaps through Pod volumes and leaves their ownership with the installation. Use `environmentName`, `region` and `placementDeployments` to carry existing presentation metadata and bounded placement observations forward. The deployment and placement RBAC grants exact named GETs in the release namespace.
