@@ -17,10 +17,14 @@ For RC.47, add a release row once its source is fixed. Add the immutable artifac
 ## Update the inventory
 
 1. Use the existing component version as the release ID. Keep the full commit and SHA-256 values. Compare incremental PRs with the preceding ancestor in the same tag stream. Explain untargeted or unverified history in the appropriate field.
-2. Keep publication, qualification, deployment, and acceptance independent. For a new rollout, add the new revision and update only the former revision's status. A retained template alone does not establish a successful historical rollout.
+2. Keep publication, qualification, deployment, and acceptance independent. For a new rollout, add the new revision and update only the former revision's status. A retained template alone does not establish a successful historical rollout. For a configuration-only change on an existing revision, add a `configurationChanges` record to the affected deployment and keep the release and image references.
 3. Put dated personal receipts, private logs, machine paths, internal endpoints, credentials and other restricted details in Engineering Evidence. Refer to receipts by opaque IDs such as `ee-shared-dev-vm-inventory-20`. The public inventory records sanitized environment aliases and the minimum acceptance summary.
 4. Keep historical artifacts and rows when a check is unresolved. `not-found` means a lookup found no matching manifest or signature at the recorded snapshot. `unverified` means the claim could not be established. `checksum-only` records integrity without an asserted signature. Update the finding if fresh evidence resolves it, with a reviewable commit.
 5. Update `inventoryAsOf` when refreshing the snapshot, validate locally, and open a documentation PR. The Confluence overview links the merged file or a specific reviewed commit. It carries no editable release status or separate approval records.
+
+## Verify Console observation warnings after rollout
+
+Sign in through the configured Local and federated flows. For each, confirm the authentication method from the BFF session endpoint and inspect the authenticated Overview response's `meta.freshness` and `meta.warnings` alongside cluster readiness. Producer metadata alone does not include warnings added by the BFF after authorization and cluster projection. Recheck the affected Evidence route for its expected privacy notice. Use a disposable replay or the existing contract tests to confirm that genuine partial observations still emit `PARTIAL_DATA`. Keep sanitized response summaries in Engineering Evidence.
 
 ## Validate locally
 
