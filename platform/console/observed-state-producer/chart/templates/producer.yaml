@@ -1,5 +1,9 @@
 {{- $hosting := .Values.hosting | default dict -}}
-{{- if eq (default "unobserved-management" $hosting.managementName) .Values.clusterName -}}
+{{- $management := eq (default "workload" .Values.clusterRole) "management" -}}
+{{- if and $management $hosting.managementName -}}
+{{- fail "clusterRole management observes this cluster as the management plane; omit hosting.managementName" -}}
+{{- end -}}
+{{- if and (not $management) (eq (default "unobserved-management" $hosting.managementName) .Values.clusterName) -}}
 {{- fail "hosting.managementName must be distinct from clusterName" -}}
 {{- end -}}
 apiVersion: v1
@@ -14,7 +18,9 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-ownership
 data:
-  ownership.json: {{ dict "tenants" (dict (printf "hosting/%s" .Values.clusterName) .Values.tenantId "management/unobserved-management" .Values.tenantId) | toJson | quote }}
+  {{- $tenants := dict (printf "hosting/%s" .Values.clusterName) .Values.tenantId }}
+  {{- if not $management }}{{- $_ := set $tenants "management/unobserved-management" .Values.tenantId }}{{- end }}
+  ownership.json: {{ dict "tenants" $tenants | toJson | quote }}
 {{- end }}
 ---
 apiVersion: apps/v1
@@ -56,7 +62,11 @@ spec:
             - {name: OK_OBSERVER_PORT, value: "8443"}
             - {name: OK_OBSERVER_SOURCE_MODE, value: hosting-cluster}
             - {name: OK_OBSERVER_CLUSTER_IDENTITY_ENABLED, value: "true"}
+            {{- if $management }}
+            - {name: OK_OBSERVER_HOSTING_ROLE, value: management}
+            {{- else }}
             - {name: OK_OBSERVER_MANAGEMENT_NAME, value: {{ default "unobserved-management" $hosting.managementName | quote }}}
+            {{- end }}
             - {name: OK_OBSERVER_HOSTING_PROFILE, value: Kubernetes observation}
             - {name: OK_OBSERVER_HOSTING_NAME, value: {{ .Values.clusterName | quote }}}
             - {name: OK_OBSERVER_HOSTING_NAMESPACE, value: {{ .Release.Namespace | quote }}}

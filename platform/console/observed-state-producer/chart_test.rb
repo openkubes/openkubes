@@ -1,5 +1,6 @@
 require 'open3'
 require 'yaml'
+require 'json'
 
 chart = File.join(__dir__, 'chart')
 values = %w[clusterName=example environmentId=dev tenantId=team tls.existingSecret=producer-tls tls.clientIdentity=spiffe://example.org/read]
@@ -43,6 +44,20 @@ abort 'Hosting group must be able to read only its named deployment and placemen
 ]
 _, _, status = helm('template', chart, values + hosting + ["image=#{digest}", 'hosting.managementName=example'])
 abort 'Management and hosting cluster names must differ' if status.success?
+output, errors, status = helm('template', chart, values + ["image=#{digest}", 'clusterRole=management'])
+abort errors unless status.success?
+resources = YAML.load_stream(output)
+environment = resources.find { |resource| resource['kind'] == 'Deployment' }
+  .dig('spec', 'template', 'spec', 'containers', 0, 'env').to_h { |entry| entry.values_at('name', 'value') }
+abort 'A management cluster must be designated explicitly without a separate management identity' unless
+  environment['OK_OBSERVER_HOSTING_ROLE'] == 'management' && !environment.key?('OK_OBSERVER_MANAGEMENT_NAME')
+ownership = JSON.parse(resources.find { |resource| resource['kind'] == 'ConfigMap' }.dig('data', 'ownership.json'))
+abort 'A management cluster owns only its hosting key' unless ownership == { 'tenants' => { 'hosting/example' => 'team' } }
+_, _, status = helm('template', chart, values + ["image=#{digest}", 'clusterRole=management', 'hosting.managementName=control',
+                                                 'hosting.deployment=platform-console', 'hosting.ownershipConfigMap=existing-ownership'])
+abort 'A management cluster must not also name a separate management plane' if status.success?
+_, _, status = helm('template', chart, values + ["image=#{digest}", 'clusterRole=infrastructure'])
+abort 'clusterRole must be workload or management' if status.success?
 output, errors, status = helm('template', chart, values + ["image=#{digest}", 'vmInventory.namespaces[0]=vm-lab', 'vmInventory.namespaces[1]=vm-prod'])
 abort errors unless status.success?
 resources = YAML.load_stream(output)

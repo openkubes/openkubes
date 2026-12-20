@@ -117,12 +117,22 @@ The runtime image removes `pip`, packaging tools and all third-party
 | `OK_OBSERVER_HOSTING_NAMESPACE` | `openkubes-console` |
 | `OK_OBSERVER_HOSTING_DEPLOYMENT` | `ok-console` |
 | `OK_OBSERVER_HOSTING_REGION` | `unknown` |
+| `OK_OBSERVER_HOSTING_ROLE` | `workload` |
 | `OK_OBSERVER_API_TIMEOUT_SECONDS` | `5` |
 | `OK_OBSERVER_PORT` | `8443` |
 | `OK_OBSERVER_TLS_CERT_FILE` | required mounted server certificate chain |
 | `OK_OBSERVER_TLS_KEY_FILE` | required mounted server private key |
 | `OK_OBSERVER_TLS_CLIENT_CA_FILE` | required mounted CA for Console BFF identities |
 | `OK_OBSERVER_TLS_CLIENT_IDENTITY` | required exact SPIFFE URI SAN for the Console BFF |
+
+`OK_OBSERVER_HOSTING_ROLE` designates the observed hosting cluster explicitly. With the
+default `workload`, the snapshot carries a separate `OK_OBSERVER_MANAGEMENT_NAME` identity
+that this source does not observe, and `metadata.partial` stays `true`. With `management`
+(hosting-cluster mode only), the hosting cluster is the OpenKubes management plane: it is
+reported once with role `Management plane` from its own Kubernetes observation, no separate
+management identity or boundary evidence is emitted, and `metadata.partial` is `false`. The
+designation adds no capability claims and works on any Kubernetes distribution, Kind included.
+Lifecycle stages the source does not observe, such as OpenKubes Compositions, remain `Unknown`.
 
 The remaining management-plane display fields may be supplied through the
 `OK_OBSERVER_MANAGEMENT_*` environment variables. They are descriptive only and

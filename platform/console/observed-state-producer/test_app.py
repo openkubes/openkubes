@@ -2,6 +2,7 @@ import io
 import inspect
 import json
 from contextlib import redirect_stdout
+from dataclasses import replace
 import tempfile
 import threading
 import unittest
@@ -200,6 +201,50 @@ class HostingClusterProjectionTests(unittest.TestCase):
         serialized = json.dumps(payload)
         for forbidden in ("private-node", "private node detail", "private rollout detail", "privateDiagnostic", '"SECRET"'):
             self.assertNotIn(forbidden, serialized)
+
+    def test_management_hosting_role_reports_the_observed_cluster_as_the_only_management_plane(self):
+        config = ProducerConfig(source_mode="hosting-cluster", hosting_name="ok-local-mgmt", hosting_role="management")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "observations.json"
+            path.write_text(json.dumps({"clusters": [
+                {"name": name, "observedAt": "2026-08-21T18:29:00Z", "readiness": "Ready", "kubernetesVersion": "v1.34.1"}
+                for name in ("ok-local-mgmt", "ok-mgmt", "edge-01")
+            ]}), encoding="utf-8")
+            payload = build_hosting_cluster_state(
+                hosting_observation(), replace(config, cluster_observations_file=str(path)), now=lambda: NOW,
+                read_started_at="2026-08-21T18:30:00Z", workload_read_times={"ok-console": "2026-08-21T18:30:00Z"})
+
+        # No placeholder, no duplicate of the hosting cluster and no second management plane from a file entry.
+        self.assertEqual([item["name"] for item in payload["data"]["clusters"]], ["ok-local-mgmt", "edge-01"])
+        management = payload["data"]["clusters"][0]
+        self.assertEqual(management["role"], "Management plane")
+        self.assertEqual(management["readiness"], "Ready")
+        self.assertEqual(management["capabilities"], [])
+        self.assertIs(payload["metadata"]["partial"], False)
+        evidence_ids = [item["id"] for item in payload["data"]["evidence"]]
+        self.assertNotIn("ev-ok-mgmt-source-boundary", evidence_ids)
+        self.assertEqual(len(evidence_ids), len(set(evidence_ids)))
+        cluster_ids = {item["id"] for item in payload["data"]["clusters"]}
+        self.assertTrue(all(item["clusterId"] in cluster_ids for item in payload["data"]["evidence"]))
+
+    def test_workload_hosting_role_keeps_the_unobserved_management_plane_and_partial_flag(self):
+        payload = build_hosting_cluster_state(
+            hosting_observation(), ProducerConfig(source_mode="hosting-cluster"), now=lambda: NOW,
+            read_started_at="2026-08-21T18:30:00Z", workload_read_times={"ok-console": "2026-08-21T18:30:00Z"})
+        self.assertIs(payload["metadata"]["partial"], True)
+        self.assertEqual([item["role"] for item in payload["data"]["clusters"]], ["Management plane", "Workload cluster"])
+
+    def test_hosting_role_configuration_is_explicit_and_bounded(self):
+        base = {"OK_OBSERVER_SOURCE_MODE": "hosting-cluster", "OK_OBSERVER_HOSTING_NAME": "ok-local-mgmt"}
+        self.assertEqual(ProducerConfig.from_environment(base).hosting_role, "workload")
+        self.assertEqual(ProducerConfig.from_environment({**base, "OK_OBSERVER_HOSTING_ROLE": "management"}).hosting_role, "management")
+        for environment, message in (
+            ({**base, "OK_OBSERVER_HOSTING_ROLE": "infrastructure"}, "must be workload or management"),
+            ({"OK_OBSERVER_HOSTING_ROLE": "management"}, "requires hosting-cluster mode"),
+            ({**base, "OK_OBSERVER_HOSTING_ROLE": "management", "OK_OBSERVER_MANAGEMENT_NAME": "ok-mgmt"}, "no separate"),
+        ):
+            with self.assertRaisesRegex(ValueError, message):
+                ProducerConfig.from_environment(environment)
 
     def test_reports_bounded_non_ready_and_unknown_states(self):
         config = ProducerConfig(source_mode="hosting-cluster")
