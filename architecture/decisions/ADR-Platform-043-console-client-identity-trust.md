@@ -218,9 +218,9 @@ Producer Service hostname. The CA key is held in a Kubernetes Secret in
 Console, but the key does not confer Console client identity.
 
 Remote enrolled Producers retain their 31-day self-signed, leaf-pinned
- certificates and must re-enroll before expiry until automated enrollment
- rotation is available. Console client identity is unchanged. This amendment
- does not authorize a live change.
+certificates and must re-enroll before expiry until automated enrollment
+rotation is available. Console client identity is unchanged. This amendment
+does not authorize a live change.
 
 ## Scope of this record
 
