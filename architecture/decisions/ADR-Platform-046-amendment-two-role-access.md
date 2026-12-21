@@ -94,7 +94,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 ## First implementation slice (E1; not approved; KISS)
 
 **KISS is an explicit requirement.** The slice is:
-- one working, secure end-to-end integration on E1 with **one configured native issuer**;
+- **multi-cluster by design:** a separate native issuer for **each explicitly enabled cluster**, with isolated credential state per cluster. E1 is the first development and acceptance environment, not a single-cluster limit;
 - reuse of the pinned Kubernetes TLS transport (`access-gateway/renewal.mjs` request path), the authoritative enrollment catalogue and connection tuple, the #252/#253 credential surfaces, and the existing PostgreSQL and audit plumbing;
 - **no** new UI pages, services, data stores, provider frameworks, cross-cluster scheduler, RBAC writer, Producer change, or HA/production features.
 
@@ -102,14 +102,16 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 
 **Identity and configuration:**
 - A dedicated `openkubes-system/console-issuer` ServiceAccount, separate from the gateway worker's identity and custody.
-- One native-issuer profile reuses the existing trusted connection fields and is bound to installation, tenant, enrollment, cluster UID, issuer ServiceAccount UID and API audience.
+- **One issuer per explicitly enabled cluster.** Each is configured through the existing owner-controlled, multi-cluster kubeconfig access profiles (`bff/kubeconfig/profiles.mjs`: `routeId`, `clusterUid`, `apiServer`, `apiCa`), matched to the active enrollment as today.
+- An optional per-profile `nativeIssuer` block carries the issuer ServiceAccount name and UID, the seed file, the API audience, the enable flag and the account mappings. A cluster without it has no issuer.
+- Each issuer is bound to installation, tenant, enrollment, cluster UID, issuer ServiceAccount UID and API audience.
 
 **Renewal:**
-- **Its own in-memory state, keyed by that profile generation.** The gateway's module-global credential state is not reused.
+- **Separate in-memory state per cluster, keyed by installation, tenant, enrollment, cluster UID, issuer ServiceAccount UID and profile generation.** The gateway's module-global credential state is not reused. One cluster's token, timer and readiness never serve another.
 - A replaced or disabled profile cancels in-flight work and discards the old token.
 - A timer renews when one third of the issued lifetime remains, with bounded backoff, and does not depend on credential reads.
 - Each renewed token is checked for subject, ServiceAccount UID, audience and ≤3600 s before use.
-- **Readiness fails closed for native issuance only.** The Gateway is unaffected.
+- **Readiness is per cluster and fails closed for native issuance on that cluster only.** Other clusters and the Gateway are unaffected.
 
 **Seed:**
 - A ≤1 h TokenRequest in a protected, read-only mount. It is never written back, logged or stored in PostgreSQL.
@@ -155,9 +157,10 @@ The connection uses the catalogue's approved endpoint, CA and cluster UID. There
 | 2 | Native issuance with the ordering above, behind the existing Download/Copy | 1.5–2 d |
 | 3 | Reconciler: UID-precondition deletes, pending administrator cleanup for unknown UIDs, pending/confirmed states, and deactivation/permission-removal queuing | 1 d |
 | 4 | The isolated native issuer lifecycle and the fourth admission policy | 1.5–2.5 d |
+| 4b | **Basic multi-cluster:** one issuer per enabled profile (a map keyed as above), per-cluster readiness, and a reconciler loop over enabled clusters (no scheduler). Isolation tests: two clusters with identical subject and audience; disable or replace one while the other keeps issuing; a mapping or anchor from cluster A is rejected on cluster B. An integration run against E1 plus one disposable local DEV cluster. | 1–1.5 d |
 | 5 | Focused tests for the new boundaries, an E1 end-to-end run through the Console, local-only login with Keycloak off, and Gateway regression. Unchanged boundaries reuse the completed E1 qualification. | 1–1.5 d |
 
-**About 6–8 Console person-days.** Separately, about 1–2 days of cluster policy and bootstrap work (Codex).
+**About 7–9.5 Console person-days** (basic multi-cluster adds about 1–1.5 d). Separately, about 1–2 days of cluster policy and bootstrap work (Codex).
 
 **Issuer qualification:**
 - wrong namespace, name, audience or TTL, plus omitted fields to verify that defaulting still enforces the bound;
@@ -175,8 +178,8 @@ The connection uses the catalogue's approved endpoint, CA and cluster UID. There
 
 **Backlog (deferred):**
 - a mapping UI;
-- multi-cluster issuers and scheduling;
-- a continuous issuer credential source without reseeding;
+- issuer management UI, orchestration and scheduling;
+- a continuous issuer credential source and automated recovery without reseeding;
 - an IdP entitlement hook;
 - HA and production policy (lifetime, AMR max age);
 - Gateway changes.
