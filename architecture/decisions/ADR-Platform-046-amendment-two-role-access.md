@@ -31,7 +31,7 @@ D-046-6 is narrowed for this path. The Console holds a per-cluster **issuer** id
 
 ## Cluster prerequisites
 
-- **At bootstrap:** `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false`. Pods started before the flags keep their old extended projected tokens until restarted.
+- **At bootstrap:** `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false`. Pods started before the flags keep their old extended projected tokens until restarted. On E1, kubelets naturally renewed the 3607 s tokens in place, at about 80 % of their lifetime, with no restarts.
 - **The Super Admin `AuthenticationConfiguration`** with the MFA claim rule, the `azp` rule and the `system:` guards.
 - **Static manifests:** `platform/access/pilot-byoh/access.yaml` and `admission.yaml` (namespaces, issuer Role, Developer Roles and bindings, default-deny, admission policies).
 - **System workload restarts:** never restart `cilium` and `kube-proxy` together, or configure Cilium with a direct API endpoint.

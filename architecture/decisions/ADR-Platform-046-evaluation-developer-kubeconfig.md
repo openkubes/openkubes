@@ -130,7 +130,7 @@ Measured on E1 (Kubernetes v1.36.6, Cilium, Keycloak 26.6.4) at #614 `4aeb494` a
 | Issuance guard (Q6c) | Unbound, no UID, cross-Developer anchor, foreign audience, >24 h and wrong UID are denied before issuance | n/a |
 | Workload guard (Q6d) | Developer pods must be token-free, use the default ServiceAccount and the reviewed image | n/a |
 | Network (Q9) | Cilium enforces default-deny; the API, node, kubelet and outside endpoints are blocked from Developer pods | n/a |
-| System workloads (S1) | The pre-restart samples still held old **1-year** extended projected tokens. Healthy **3607 s** replacement credentials were verified after restart. Natural same-Pod renewal: see S1 rotation below. Bootstrap flags avoid retaining extended tokens. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
+| System workloads (S1) | The pre-restart samples still held old **1-year** extended projected tokens. Healthy **3607 s** replacement credentials were verified after restart. **Natural same-Pod renewal observed** at 17:12Z: all 7 system pods, same names, 0 restarts. Each received a new 3607 s token about 48 min after the previous one (80 % of its lifetime), and all stayed Ready. Bootstrap flags avoid retaining extended tokens. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
 
 ## Decision (owner approved in principle 2026-12-21; Codex agreed)
 
