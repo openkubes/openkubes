@@ -1,66 +1,97 @@
 # ADR-Platform-046 pilot exception · Two-role OIDC access (disposable DEV)
 
-**Date:** 2026-12-21
-**Status:** Proposed. Needs independent review and owner approval **before** implementation.
+**Date:** 2026-12-21 (revision 2, after independent review)
+**Status:** Proposed. Approved in principle by the owner. Implementation waits for the independent re-review.
 **Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214)
-**Scope:** one disposable kind cluster and one disposable Keycloak. No production or Shared DEV connectivity, credentials or data. Removed after qualification.
+**Scope:** one disposable kind cluster, one disposable Keycloak, one namespace. Test identities and synthetic data only. There is no connectivity to production, Shared DEV or other local environments, and no credentials or data from them. Everything is removed after qualification.
+**Timebox:** 2–3 person-days, including qualification.
 
 ## Decision
 
 For this pilot only, Kubernetes access uses two roles:
 
 - **Membership** comes from two Keycloak groups.
-- **Kubernetes sees** them through native API-server OIDC authentication.
+- **Identity** is the native API-server OIDC authentication.
 - **Authority** is a static RBAC manifest kept in Git and applied by hand.
 
-The pilot result decides whether ADR-046 is simplified permanently. That simplification is a separate decision, made after qualification.
+Whether ADR-046 is simplified permanently is a separate decision, made after qualification.
 
 | Role | Keycloak group | Kubernetes subject | Grant |
 |---|---|---|---|
 | Super Admin | `openkubes-platform-admins` | Group `oidc:openkubes-platform-admins` | ClusterRoleBinding → `cluster-admin` |
-| Developer | `openkubes-developers` | Group `oidc:openkubes-developers` | RoleBinding → `openkubes-developer`, only in namespace `app-dev` |
+| Developer | `openkubes-developers` | Group `oidc:openkubes-developers` | RoleBinding → **Role** `openkubes-developer`, namespace `app-dev` only |
 
-## Exceptions to ADR-046 (pilot only)
+## Relation to ADR-046 (pilot only)
 
-| ADR-046 | Pilot exception |
+| ADR-046 | Pilot position |
 |---|---|
-| D-046-3, GitOps intent | Static manifests in Git, applied with `kubectl apply` by the pilot operator. No AccessAssignment contract, renderer, approval gate or reconciler. |
-| D-046-4, namespaced presets only | One cluster-scope grant: `cluster-admin` for the Super Admin group. Two roles replace the three presets. |
-| §3.3, Decision 1 (MFA) | **No MFA in this pilot.** This is a DEV-only exception. It does **not** approve OIDC cluster administration without MFA anywhere else. |
-| §4.1, P1–P3 | No admission policies. Pod Security `restricted` on `app-dev` is the only workload control. |
-| §3.1, issuer alias and trust map | One test issuer, prefix `oidc:`. |
-| §7.1, effective-access inspection | Replaced by `kubectl auth whoami` and `can-i` checks during qualification. |
+| D-046-2: target RBAC is the only authority | **Kept.** |
+| D-046-6: no Kubernetes credential in the Console | **Kept.** The Console is not involved. |
+| D-046-3: access intent through a GitOps PR with approval | **Excepted.** A static manifest in Git, applied with `kubectl apply` by the pilot operator. No AccessAssignment contract, renderer, approval gate or reconciler. |
+| D-046-4 and §4: presets bound only by namespaced RoleBindings. "Any future cluster-scope preset needs a separate ADR with two-person approval." | **Excepted for one cluster-scope grant:** `cluster-admin` for the Super Admin group, on the disposable cluster only. **This exception requires two-person approval:** the owner, plus the independent reviewer approving this document on the PR. Both approvals are recorded on the PR before implementation. The Developer grant stays namespaced. |
+| §4.1: admission policies P1–P3 | **Not used.** Pod Security `restricted`, a default-deny NetworkPolicy and the absence of RBAC, Namespace and Node verbs are the controls. |
+| §3.1: issuer alias and trust map | **Reduced:** one test issuer, prefix `oidc:`, mapped from `sub` (never from email). |
+| §7.1: effective-access inspection | Replaced by explicit `whoami` and `can-i` checks (§5). |
+| MFA | ADR-046 does not define MFA for OIDC Kubernetes access. Its MFA requirements (§3.3, Decision 1) concern Local accounts, and this pilot uses no Local accounts. The owner's direction requires MFA for Super Admin access outside this pilot. **The absence of MFA here is a DEV-only exception, and it is not approval for production OIDC cluster administration.** |
+| Local gateway amendment (OK-258, OK-261) | Not touched. |
 
-The pilot keeps:
+## 1. Isolation (enforced and verified before Developer access exists)
 
-- **D-046-2:** target Kubernetes RBAC is the only authority.
-- **D-046-6:** no Console change and no Kubernetes credential in the Console.
-- The Local gateway amendment, which this pilot does not touch.
+**Docker:**
+- A dedicated bridge network, `ok-access-pilot`, separate from the shared `kind` network. Docker isolates bridge networks from each other.
+- The kind cluster is created on it with `KIND_EXPERIMENTAL_DOCKER_NETWORK=ok-access-pilot`.
 
-## Minimal configuration
+**Published endpoints (loopback only):**
+- The kind API server is published with `networking.apiServerAddress: 127.0.0.1`.
+- Keycloak is published with `-p 127.0.0.1:8443:8443` only. Its management port is not published.
+- **Check I1:** `docker port` lists exactly these two endpoints, both on `127.0.0.1`.
 
-- **Isolation:**
-  - The kind cluster `ok-access-pilot` runs on its own Docker network, `ok-access-pilot`.
-  - Kubernetes is pinned to the kind node image already pinned in ok-console `scripts/dev/okdev-clusters.sh`.
-  - Its kubeconfig is written to the pilot state directory, never `~/.kube/config`.
-  - The existing `ok-local-*` clusters, Console 8787 and Shared DEV are not touched.
+**Kubernetes:**
+- `app-dev` has a default-deny NetworkPolicy for both ingress and egress, enforced by kindnet's NetworkPolicy support in kind v0.33.
+- Developers can't change NetworkPolicies, because the Role grants no verbs on them.
+- The test workload image is loaded into the node beforehand (`kind load`, pinned digest), so nothing needs to be pulled.
+
+**No foreign credentials:**
+- The script runs with a minimal environment and its own `KUBECONFIG` inside the pilot state directory.
+- It never reads or writes `~/.kube/config` and never uses another kube context.
+- It refuses to run if `docker context` is not the local default.
+
+**Check I2, run before the Developer RoleBinding is applied:**
+- **Probe pod.** A synthetic probe pod in `app-dev` runs as the admin with a `restricted`-compliant spec. It must fail to connect to:
+  - the Keycloak alias and the API server's service IP;
+  - `host.docker.internal:8787` (Console 8787);
+  - an `ok-local-*` node address on the `kind` network;
+  - a public address.
+- **Pilot node.** The pilot node must fail to reach the `ok-local-*` node addresses.
+
+If any probe connects, the script stops before Developer access is enabled, then tears everything down. Developer access is never enabled without a passing I2.
+
+## 2. Minimal configuration
+
+- **Pinned images:**
+  - kind node: the image pinned in ok-console `scripts/dev/okdev-clusters.sh`.
+  - Keycloak: `quay.io/keycloak/keycloak:26.6.4@sha256:0aae0de7…cbce4`, the pin in ok-console `e2e/oidc/compose.yaml`.
+  - The test workload image is pinned by digest.
 - **Keycloak:**
-  - Image `quay.io/keycloak/keycloak:26.6.4@sha256:0aae0de7…cbce4`, the same pin as ok-console `e2e/oidc/compose.yaml`.
-  - HTTPS with a disposable CA, on the pilot network with the alias `keycloak.localtest.me`, and published only on `127.0.0.1:8443`.
-  - Realm `pilot`, holding the two groups and three test users: `alice` (Super Admin), `bob` (Developer) and `carol` (no group).
-  - Each user gets a random password at setup. Passwords are stored in the pilot state directory with mode 0600.
+  - TLS from a disposable CA. Network alias `keycloak.localtest.me` on `ok-access-pilot`.
+  - Realm `pilot`, with groups `openkubes-platform-admins` and `openkubes-developers`.
+  - Test users `alice` (Super Admin), `bob` (Developer) and `carol` (no group), each with a random password at setup, stored at mode 0600 in the state directory.
   - Client `kubernetes`: public, PKCE.
-  - `groups` mapper without full path; audience `kubernetes`.
-  - Access and ID token lifespan 120 s, kept short so the test can observe expiry.
-  - Direct access grants are enabled **for the test script only**: it fetches tokens with `curl --resolve`, with no host DNS change. The interactive kubelogin path stays the documented user path.
+  - A `groups` mapper without full path, and audience `kubernetes`.
+  - Access and ID token lifespan 120 s.
+  - Direct access grants are enabled **for the test script only**. Tokens are fetched with `curl --resolve`, so no host DNS or hosts-file change is needed.
 - **API server flags:**
   - `--oidc-issuer-url=https://keycloak.localtest.me:8443/realms/pilot`
   - `--oidc-client-id=kubernetes`
   - `--oidc-username-claim=sub`, `--oidc-username-prefix=oidc:`
   - `--oidc-groups-claim=groups`, `--oidc-groups-prefix=oidc:`
   - `--oidc-ca-file=<disposable CA>`
-- **Namespace `app-dev`:** Pod Security `restricted` for `enforce`, `warn` and `audit`, at `latest`.
-- **ClusterRole `openkubes-developer`:** minimal, pinned, with no `aggregationRule`.
+- **Namespace `app-dev`:**
+  - Pod Security `restricted` for `enforce`, `warn` and `audit`, at version `latest`.
+  - Default-deny NetworkPolicy.
+  - The `default` ServiceAccount has `automountServiceAccountToken: false` and **no bindings**. No other ServiceAccount exists.
+  - Synthetic data only: ConfigMaps and workloads with test values. No Secrets.
+- **Role `openkubes-developer`:** namespaced in `app-dev`, pinned.
 
   | API group | Resources | Verbs |
   |---|---|---|
@@ -69,50 +100,79 @@ The pilot keeps:
   | `apps` | replicasets | get, list, watch |
   | `""` | pods | get, list, watch |
   | `""` | pods/log | get |
-  | `""` | services, configmaps | get, list, watch, create, update, patch, delete |
-  | `""` | events | get, list, watch |
+  | `""` | configmaps | get, list, watch, create, update, patch, delete |
+  | `""` | services, events | get, list, watch (**Services read-only**) |
 
   **Deferred:**
-  - Secrets, and direct pod creation;
+  - Service writes, Secrets and direct pod creation;
   - exec, attach and port-forward;
-  - jobs, PVCs and ingresses;
+  - jobs, PVCs, ingresses and NetworkPolicies;
   - ServiceAccounts, and everything cluster-scoped.
 
-  The namespace is a **shared trust boundary**. Every Developer can manage every workload in it, and a workload runs as any ServiceAccount of the namespace. The only ServiceAccount there is `default`, which has no bindings.
+  `app-dev` is a **shared trust boundary**. Every Developer can manage every workload in it. A workload can only run as `default`, which has no token mounted and no permissions.
 
-## Acceptance (scripted: `pilot.sh up | test | down`, bounded timeouts)
+## 3. Ownership-scoped lifecycle: `pilot.sh up | test | down`
 
-| # | Demonstration |
+- **Labels and names.** Every object the script creates carries the label `io.openkubes.pilot=ok-access-pilot`: the Docker network, the Keycloak container, and the kind containers (by kind's own label `io.x-k8s.kind.cluster=ok-access-pilot`). The state directory is a fixed path under the pilot worktree, `.pilot-state/`, which Git ignores.
+- **`down` removes only owned resources:**
+  - the kind cluster named exactly `ok-access-pilot`;
+  - containers and networks carrying the pilot label;
+  - the state directory.
+
+  It never prunes, never touches the `kind` network, other kind clusters or other containers, and never touches `~/.kube`.
+- **Partial failures.** `up` registers an `EXIT`/`ERR` trap that calls the same `down`. Every step of `down` is idempotent and tolerates missing resources. All waits are bounded (each step ≤ 120 s; whole run ≤ 15 min).
+- **Check C1, after `down`.** These must all be empty or absent:
+  - pilot-labelled containers or networks;
+  - the `ok-access-pilot` kind cluster;
+  - `.pilot-state/`;
+  - any pilot entry in `~/.kube`.
+
+  The `ok-local-*` clusters must still be running. The 8787 database count baseline must be unchanged.
+- **Reproducibility.** `up → test → down` runs twice in a row with the same result.
+
+## 4. Acceptance checks (`pilot.sh test`)
+
+Tokens are fetched for each test user, then decoded locally. Their claims are recorded in the evidence (no signature or secret material).
+
+| # | Check |
 |---|---|
-| A1 | `alice`: `whoami` shows `oidc:<sub>` and `oidc:openkubes-platform-admins`. She can administer the cluster: nodes, `kube-system`, RBAC. |
-| A2 | `bob`: `whoami` shows group `oidc:openkubes-developers`. In `app-dev` he can create, scale, update and delete a Deployment, and manage Services and ConfigMaps. He can read pods, logs and events. |
-| A3 | `bob` is denied in `kube-system` and `default`. He is denied cluster-wide reads of nodes, namespaces and clusterroles. He is denied create/patch on Roles, RoleBindings, ClusterRoleBindings, Namespaces (including `app-dev` labels) and Nodes. Also denied: `impersonate`, `escalate`, `bind`, Secrets, `pods/exec`, `pods/portforward`, and direct pod creation. |
-| A4 | A Deployment by `bob` that asks for privileged mode, hostPath, hostNetwork or root gets no pods. PodSecurity rejects them, shown by the ReplicaSet `FailedCreate` event. The `default` ServiceAccount of `app-dev` has no permissions beyond the defaults (`can-i --list`). No binding in the cluster names an `app-dev` ServiceAccount. |
-| A5 | `carol` (authenticated, no group) can only do discovery and `whoami`. Requests with a tampered token, a wrong-audience token or an expired token are rejected (401). |
-| A6 | **RBAC revocation:** an admin deletes the Developer RoleBinding. `bob`'s next request with the **same valid token** is denied (403). Restoring the binding allows him again. |
-| A7 | **Group removal:** `bob` is removed from `openkubes-developers`. His already-issued token keeps the group until it expires (at most 120 s, measured and recorded). A newly issued token no longer contains the group, so its requests are denied. |
-| A8 | **Established connections:** a watch opened by `bob` before revocation is observed and its behaviour recorded. No promise is made that open connections are terminated. |
-| A9 | The generated user kubeconfig contains only a kubelogin `exec` block. It has no token, password, client secret or client certificate. |
-| A10 | `pilot.sh down` removes the cluster, the Keycloak container, the pilot network and the state directory. Afterwards no `ok-access-pilot` resource exists, and the `ok-local-*` clusters and 8787 are unchanged. Running `pilot.sh up` again reproduces the environment. |
+| **Identity mapping** | |
+| T1 | For each user, `kubectl auth whoami` returns username `oidc:` + the ID token's `sub`, and groups `oidc:` + the ID token's `groups` (plus `system:authenticated`). The username is never the email or `preferred_username`. |
+| T2 | `carol`'s token has no `groups` entries for the two groups. She can do only discovery, `whoami` and `can-i` self-checks. |
+| **Super Admin** | |
+| T3 | `alice` can administer the cluster: nodes, `kube-system`, Namespaces, RBAC objects. |
+| **Developer** | |
+| T4 | `bob` can, in `app-dev`: create, scale, update and delete a Deployment; create, update and delete a ConfigMap; read Services, pods, logs and events. |
+| T5 | `bob` is denied in `kube-system`, `default` and any other namespace. Also denied: cluster-wide reads of nodes, namespaces, clusterroles and clusterrolebindings; create, update or delete on Services, Secrets, Roles, RoleBindings, NetworkPolicies, ServiceAccounts and `serviceaccounts/token`; patch on the `app-dev` Namespace; direct pod creation; `pods/exec`, `pods/attach`, `pods/portforward`; `impersonate`, `escalate`, `bind`. |
+| **No privileged workloads, no elevation** | |
+| T6 | Deployments from `bob` that request privileged mode, hostPath, hostNetwork, hostPID, root or added capabilities produce no pods. PodSecurity rejects them, shown by the ReplicaSet `FailedCreate` events. A `restricted`-compliant Deployment runs. |
+| T7 | `can-i --list` as `system:serviceaccount:app-dev:default` shows only the built-in defaults. No RoleBinding or ClusterRoleBinding names an `app-dev` ServiceAccount. Running pods have no ServiceAccount token mounted. |
+| **Revocation (new requests; established connections not promised)** | |
+| T8 | **RBAC revocation.** The admin deletes the Developer RoleBinding. `bob`'s next request with the same, still-valid token gets 403. Restoring the binding gives 200 again. |
+| T9 | **Group removal.** `bob` is removed from `openkubes-developers`. A token issued **before** the removal still carries the group and is still authorized until its `exp`. This is recorded as actual behaviour, with the measured time. A token issued **after** the removal has no group and gets 403. |
+| T10 | **Token expiry.** After `exp` (plus clock-skew tolerance), the pre-removal token gets 401. Tampered, wrong-audience and foreign-issuer tokens also get 401. |
+| T11 | **Established connection.** A watch opened by `bob` before T8 and T9 is observed and its behaviour recorded. There is no assertion that it is terminated. |
+| **Credentials and cache** | |
+| T12 | The generated user kubeconfig contains only a kubelogin `exec` block, with `--token-cache-dir` inside `.pilot-state/`. It has no token, password, client secret or client certificate. |
+| T13 | **Cache cleanup.** Tokens and kubelogin caches exist only under `.pilot-state/` at mode 0600 or 0700. After `down` (C1), none remain, and nothing was written to `~/.kube/cache`. |
+| **Isolation and lifecycle** | |
+| I1, I2, C1 | As defined in §1 and §3. |
 
-**Documented, not tested in the pilot:**
+## 5. Known limitations
 
-- The interactive kubelogin sign-in, an optional manual step. On the host, `localtest.me` resolves to 127.0.0.1 through public DNS, and kubelogin must be installed with a pinned version.
-
-## Known limitations
-
-1. **Revocation affects new requests only.**
-   - Group removal takes effect when the token expires (120 s in the pilot; production lifetimes are a later decision).
+1. **Revocation acts on new requests only.**
+   - Group removal takes effect at token expiry (120 s in the pilot; production lifetimes are a later decision).
    - RBAC removal is immediate for new requests.
-   - Open watches and streams are not guaranteed to end.
+   - Established watches and streams are not guaranteed to end.
 2. **No MFA, and direct access grants are on.** Both are DEV-only.
 3. **A Keycloak administrator controls all Kubernetes access.**
 4. **Admin mistakes are caught by review only:** no admission policies.
-5. **One namespace, no team separation.**
+5. **One namespace, no team separation.** Developer rights are deliberately minimal.
 6. **kind only.** Talos and RKE2 are not qualified, Outbound-only clusters are not supported, and there is no Console integration.
+7. **Public DNS for `localtest.me`.** It is needed only for an optional manual kubelogin sign-in from the host. The scripted checks don't use public DNS.
 
 ## Exit
 
-- **GO:** every check from A1 to A10 passes, and the independent review has no open high finding.
-- After GO, propose the long-term ADR-046 simplification separately: two roles, static RBAC, Keycloak groups, gateway frozen.
-- **NO-GO** on any failed denial (A3–A5). In that case the pilot is torn down and nothing is carried forward.
+- **GO** requires every check (I1, I2, T1–T13, C1) to pass, recorded evidence, and no open high finding from the independent reviewer.
+- **NO-GO** on any failed isolation, denial or cleanup check (I1, I2, T2, T5–T7, T13, C1). The pilot is torn down and nothing is carried forward.
+- After GO, the long-term ADR-046 simplification is proposed separately.
