@@ -118,7 +118,22 @@ spec:
           resources: {{- toYaml .Values.resources | nindent 12 }}
       volumes:
         - name: tls
+          {{- if .Values.tls.clientCaConfigMap }}
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ .Values.tls.existingSecret | quote }}
+                  items:
+                    - {key: tls.crt, path: tls.crt}
+                    - {key: tls.key, path: tls.key}
+              - configMap:
+                  name: {{ .Values.tls.clientCaConfigMap | quote }}
+                  items:
+                    - {key: client-ca.crt, path: client-ca.crt}
+          {{- else }}
           secret: {secretName: {{ .Values.tls.existingSecret | quote }}, defaultMode: 0440}
+          {{- end }}
         - name: ownership
           configMap: {name: {{ default (printf "%s-ownership" .Release.Name) $hosting.ownershipConfigMap | quote }}}
         {{- with $hosting.observationsConfigMap }}

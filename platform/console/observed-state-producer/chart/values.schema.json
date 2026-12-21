@@ -28,7 +28,11 @@
     "tenantId": {"$ref": "#/definitions/scopeId"},
     "tls": {
       "type": "object", "additionalProperties": false, "required": ["existingSecret"],
-      "properties": {"existingSecret": {"$ref": "#/definitions/label"}, "clientIdentity": {"type":"string","pattern":"^spiffe://[A-Za-z0-9._/-]+$","maxLength":256}}
+      "properties": {
+        "existingSecret": {"$ref": "#/definitions/label"},
+        "clientCaConfigMap": {"$ref": "#/definitions/label"},
+        "clientIdentity": {"type":"string","pattern":"^spiffe://[A-Za-z0-9._/-]+$","maxLength":256}
+      }
     },
     "ingress": {
       "type": "object", "additionalProperties": false, "required": ["from"],

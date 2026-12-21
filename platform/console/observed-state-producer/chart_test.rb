@@ -16,6 +16,38 @@ output, errors, status = helm('template', chart, values + ["image=#{digest}"])
 abort errors unless status.success?
 resources = YAML.load_stream(output)
 abort 'Chart must not render a Secret' if resources.any? { |resource| resource['kind'] == 'Secret' }
+def producer_pod(resources)
+  resources.find { |resource| resource['kind'] == 'Deployment' }.dig('spec', 'template', 'spec')
+end
+
+def tls_volume(pod)
+  pod['volumes'].find { |volume| volume['name'] == 'tls' }
+end
+
+abort 'Default TLS volume must remain a single Secret' unless tls_volume(producer_pod(resources)) == {
+  'name' => 'tls', 'secret' => { 'secretName' => 'producer-tls', 'defaultMode' => 0o440 }
+}
+projected, errors, status = helm('template', chart, values + ["image=#{digest}", 'tls.clientCaConfigMap=producer-client-ca'])
+abort errors unless status.success?
+projected_resources = YAML.load_stream(projected)
+pod = producer_pod(projected_resources)
+abort 'Project only serving leaf/key and the separate client CA, at 0440' unless tls_volume(pod) == {
+  'name' => 'tls', 'projected' => { 'defaultMode' => 0o440, 'sources' => [
+    { 'secret' => { 'name' => 'producer-tls', 'items' => %w[tls.crt tls.key].map { |key| { 'key' => key, 'path' => key } } } },
+    { 'configMap' => { 'name' => 'producer-client-ca', 'items' => [{ 'key' => 'client-ca.crt', 'path' => 'client-ca.crt' }] } }
+  ] }
+}
+mount = pod['containers'][0]['volumeMounts'].find { |entry| entry['name'] == 'tls' }
+abort 'TLS must remain a read-only whole-volume mount' unless mount == {
+  'name' => 'tls', 'mountPath' => '/var/run/producer-tls', 'readOnly' => true
+}
+abort 'The supplied client CA ConfigMap must remain external' if projected_resources.any? do |resource|
+  resource['kind'] == 'ConfigMap' && resource.dig('metadata', 'name') == 'producer-client-ca'
+end
+['', '../producer-client-ca'].each do |name|
+  _, _, status = helm('template', chart, values + ["image=#{digest}", "tls.clientCaConfigMap=#{name}"])
+  abort 'Invalid client CA ConfigMap name must fail schema validation' if status.success?
+end
 role = resources.find { |resource| resource['kind'] == 'ClusterRole' }
 rule = role['rules'].find { |entry| entry['resources'] == ['namespaces'] }
 abort 'Namespace UID must be read through an exact GET' unless rule['resourceNames'] == ['kube-system'] && rule['verbs'] == ['get']
