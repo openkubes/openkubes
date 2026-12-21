@@ -33,9 +33,11 @@ D-046-6 is narrowed for this path. The Console holds a per-cluster **issuer** id
 
 A separate ValidatingAdmissionPolicy limits Developer workloads to token-free Pods on the reviewed images.
 
-## Cluster prerequisites
+## Native Access Enablement
 
-- **At bootstrap:** `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false`. The E1 pre-change samples still held their previously issued extended credentials. For an existing cluster, account for outstanding tokens while mounted credentials rotate or are replaced.
+Native access is an optional post-provisioning capability for explicitly enabled existing cluster enrollments. OpenKubes v1.2.0 provisioning and lifecycle are independent of Console UAM. This implementation changes neither OK CLI nor BYOH provisioning, CAPI templates or the v1.2.0 release.
+
+- **Before enabling native issuance:** verify the existing cluster enforces `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false`. The E1 pre-change samples still held their previously issued extended credentials. For an existing cluster, account for outstanding tokens while mounted credentials rotate or are replaced.
 - **The Super Admin `AuthenticationConfiguration`** with the MFA claim rule, the `azp` rule and the `system:` guards.
 - **Cluster policy:** the platform administrator installs reviewed namespace policy, issuer and Developer RBAC, default-deny and Fail/Deny admission policies for each enabled cluster. The manifests under `platform/access/pilot-byoh/` are E1 qualification fixtures with pilot identities and images.
 - **System workload restarts:** never restart `cilium` and `kube-proxy` together, or configure Cilium with a direct API endpoint.
@@ -94,7 +96,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 ## First implementation slice (E1; not approved; KISS)
 
 **KISS is an explicit requirement.** The slice is:
-- **multi-cluster by design:** a separate native issuer for **each explicitly enabled cluster**, with isolated credential state per cluster. E1 is the first development and acceptance environment, not a single-cluster limit;
+- **multi-cluster by design:** a separate native issuer for **each explicitly enabled cluster**, with isolated credential state per cluster. live development and acceptance are on E1 only. Test multi-cluster behavior with automated target fixtures;
 - reuse of the pinned Kubernetes TLS transport (`access-gateway/renewal.mjs` request path), the authoritative enrollment catalogue and connection tuple, the #252/#253 credential surfaces, and the existing PostgreSQL and audit plumbing;
 - **no** new UI pages, services, data stores, provider frameworks, cross-cluster scheduler, RBAC writer, Producer change, or HA/production features.
 
@@ -103,7 +105,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 **Identity and configuration:**
 - A dedicated `openkubes-system/console-issuer` ServiceAccount, separate from the gateway worker's identity and custody.
 - **One issuer per explicitly enabled cluster.** Each is configured through the existing owner-controlled, multi-cluster kubeconfig access profiles (`bff/kubeconfig/profiles.mjs`: `routeId`, `clusterUid`, `apiServer`, `apiCa`), matched to the active enrollment as today.
-- An optional per-profile `nativeIssuer` block carries the issuer ServiceAccount name and UID, the seed file, the API audience, the enable flag and the account mappings. A cluster without it has no issuer.
+- An optional per-profile `nativeIssuer` block carries the issuer ServiceAccount name and UID, the seed file, the API audience, the enable flag and the account mappings. A cluster without it has no issuer. Native-only profiles reuse the same target fields without OIDC fields. Profiles with OIDC retain existing issuer, client and TLS validation.
 - Each issuer is bound to installation, tenant, enrollment, cluster UID, issuer ServiceAccount UID and API audience.
 
 **Renewal:**
@@ -111,14 +113,14 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 - A replaced or disabled profile cancels in-flight work and discards the old token.
 - A timer renews when one third of the issued lifetime remains, with bounded backoff, and does not depend on credential reads.
 - Each renewed token is checked for subject, ServiceAccount UID, audience and ≤3600 s before use.
-- **Readiness is per cluster and fails closed for native issuance on that cluster only.** Other clusters and the Gateway are unaffected.
+- **Readiness is per cluster and fails closed for native issuance on that cluster only.** Other clusters and the Gateway are unaffected. Account-wide offboarding may queue several grants, but each issuance, reconciliation attempt and audit record stays bound to its approved cluster and enrollment.
 
 **Seed:**
 - A ≤1 h TokenRequest in a protected, read-only mount. It is never written back, logged or stored in PostgreSQL.
 - **A restart after the mounted seed has expired requires an operator reseed, even after a brief restart.** A continuous credential source is backlog.
 
 **Admission (fourth Fail/Deny policy):**
-- It matches TokenRequests for exactly `openkubes-system/console-issuer`, including the bootstrap seed.
+- It matches TokenRequests for exactly `openkubes-system/console-issuer`, including the initial issuer seed.
 - It requires exactly one audience, the approved API audience, and an effective `expirationSeconds` of at most 3600 after Kubernetes defaulting. Console requests the lifetime explicitly and verifies the returned lifetime.
 
 ### Containment (P1: three separate actions)
@@ -156,11 +158,11 @@ The connection uses the catalogue's approved endpoint, CA and cluster UID. There
 | 1 | Additive migration in the existing schema: native grant columns (cluster UID, anchor name and UID, ServiceAccount UID, state), with per-cluster enablement and the mapping supplied by owner-controlled enrollment configuration (off by default). | 0.5 d |
 | 2 | Native issuance with the ordering above, behind the existing Download/Copy | 1.5–2 d |
 | 3 | Reconciler: UID-precondition deletes, pending administrator cleanup for unknown UIDs, pending/confirmed states, and deactivation/permission-removal queuing | 1 d |
-| 4 | The isolated native issuer lifecycle and the fourth admission policy | 1.5–2.5 d |
-| 4b | **Basic multi-cluster:** one issuer per enabled profile (a map keyed as above), per-cluster readiness, and a reconciler loop over enabled clusters (no scheduler). Isolation tests: two clusters with identical subject and audience; disable or replace one while the other keeps issuing; a mapping or anchor from cluster A is rejected on cluster B. An integration run against E1 plus one disposable local DEV cluster. | 1–1.5 d |
+| 4 | Isolated issuer lifecycle, including Native Access Enablement on E1: exact issuer TokenRequest admission policy, named self-renewal Role/RoleBinding, protected short-lived seed and focused bypass, disable and reseed checks. | 1.5–2.5 d |
+| 4b | **Basic multi-cluster:** one issuer per enabled profile (a map keyed as above), per-cluster readiness, and a reconciler loop over enabled clusters (no scheduler). Use automated tests with two independent target fixtures and identical subjects and audiences. Check seed and request routing, disable or replace one while the other keeps issuing, and reject cross-cluster mappings and anchors. An unavailable cluster must not block other clusters’ revocations. E1 is the only live acceptance environment. | 1–1.5 d |
 | 5 | Focused tests for the new boundaries, an E1 end-to-end run through the Console, local-only login with Keycloak off, and Gateway regression. Unchanged boundaries reuse the completed E1 qualification. | 1–1.5 d |
 
-**About 7–9.5 Console person-days** (basic multi-cluster adds about 1–1.5 d). Separately, about 1–2 days of cluster policy and bootstrap work (Codex).
+**About 7–9.5 person-days total**, including 1–1.5 additional days for basic multi-cluster isolation. Increment 4 already includes Native Access Enablement on E1. Reuse E1’s qualified API-server, MFA, RBAC, admission, audit, workload/network controls and existing bootstrap manifests without rerunning unchanged qualification or creating a new packaging mechanism.
 
 **Issuer qualification:**
 - wrong namespace, name, audience or TTL, plus omitted fields to verify that defaulting still enforces the bound;

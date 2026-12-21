@@ -106,7 +106,7 @@ Every check records timestamps. Latency loops issue one request every 250 ms wit
 
 | Step | Effort | Gate |
 |---|---|---|
-| E1: Hetzner OK-VM + BYOH v1.2.0 pilot cluster (first Hetzner BYOH run) | 1–2 d, with risk on a first run | Preflight and independent review passed. The owner waived a formal change window for this E1 DEV pilot. |
+| E1: Hetzner OK-VM + BYOH v1.2.0 pilot cluster (first Hetzner BYOH run) | Historical 1–2 d preflight estimate | Provisioning and independent review completed. This is separate from the current Native Access Enablement effort. The owner waived a formal change window for this E1 DEV pilot. |
 | Native qualification Q1–Q9, C1 | 0.5 d | E1 |
 | Joint decision write-up (Claude and Codex) | 0.25 d | Q results |
 | *Later, not now:* implement the chosen path, including the #252/#253 P1 fixes | A: about 6–8 d (gateway generalization + P1). B: about 4–6 d (issuer adapter + P1b + schema). | Decision |
@@ -130,7 +130,7 @@ Measured on E1 (Kubernetes v1.36.6, Cilium, Keycloak 26.6.4) at #614 `4aeb494` a
 | Issuance guard (Q6c) | Unbound, no UID, cross-Developer anchor, foreign audience, >24 h and wrong UID are denied before issuance | n/a |
 | Workload guard (Q6d) | Developer pods must be token-free, use the default ServiceAccount and the reviewed image | n/a |
 | Network (Q9) | Cilium enforces default-deny; the API, node, kubelet and outside endpoints are blocked from Developer pods | n/a |
-| System workloads (S1) | The pre-restart samples still held old **1-year** extended projected tokens. Healthy **3607 s** replacement credentials were verified after restart. Natural renewal observed on all seven original system Pod UIDs across both nodes, with identical container IDs and restart counts. Each received a new 3607 s token after about 48–49 min, and all remained Ready. Bootstrap flags avoid retaining extended tokens. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
+| System workloads (S1) | The pre-restart samples still held old **1-year** extended projected tokens. Healthy **3607 s** replacement credentials were verified after restart. Natural renewal observed on all seven original system Pod UIDs across both nodes, with identical container IDs and restart counts. Each received a new 3607 s token after about 48–49 min, and all remained Ready. The qualified API-server flags prevent extension of newly issued tokens. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
 
 The parent `ok-infra` baseline comparison found that `longhorn-static` had been replaced before E1 access qualification. Managed fields are consistent with Longhorn reconciliation. The original deletion trigger is unknown. No current PV, PVC or E1 root volume references the class. The restricted baseline comparison is in Engineering Evidence.
 
@@ -146,7 +146,7 @@ Why B:
 - A needs the gateway generalized, plus its P1 fixes, and keeps the Console in the data path.
 
 Conditions carried into implementation:
-1. Set `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false` at cluster bootstrap. The platform administrator installs the equivalent reviewed controls per enabled cluster. The E1 manifests are qualification fixtures.
+1. Before opting an existing cluster into Native Access Enablement, verify the approved API-server and admission controls, including `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false`. E1 already has these controls and its manifests are qualification fixtures. Cluster provisioning and lifecycle remain independent of Console UAM.
 2. **ServiceAccount deletion stays with the platform administrator.**
    - **Console self-service revoke-all:** commits durable intent and audit, serializes with issuance for the account and cluster, and reconciles every tracked anchor by UID. It reports completion only after Kubernetes confirms it.
    - **Platform emergency revoke-all:** disables the issuer before deleting the compromised account UID.
