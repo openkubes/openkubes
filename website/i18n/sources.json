@@ -349,15 +349,15 @@
   },
   "raw/knowledge-graph-template.html": {
     "german": "knowledge-graph/ui.de.yml",
-    "source_sha256": "2b90d54842e24ec47cfac00ffad74ff39dddb9752290680c96e7a94541da1b0a"
+    "source_sha256": "49b75bdbb8440138ba0305beab2cf8e0a73467a99ddefab52c6f9a34fcaf7002"
   },
   "raw/knowledge-graph/viewer.html": {
     "german": "knowledge-graph/ui.de.yml",
-    "source_sha256": "2b90d54842e24ec47cfac00ffad74ff39dddb9752290680c96e7a94541da1b0a"
+    "source_sha256": "49b75bdbb8440138ba0305beab2cf8e0a73467a99ddefab52c6f9a34fcaf7002"
   },
   "raw/openkubes_knowledge_graph_force_layout.html": {
     "german": "openkubes_knowledge_graph_force_layout.html",
-    "source_sha256": "93ac8da0e839bb4066ade2399a73fb46e146ba6d36c6dc06cb46c9bc99a84315"
+    "source_sha256": "830793231ab6948a2d880cfb31472889449e24cc0b8315f6c95be67dfa80b3b0"
   },
   "staged/agentic-operations-reference-architecture.md": {
     "german": "agentic-operations-reference-architecture.md",
@@ -453,7 +453,7 @@
   },
   "staged/architecture/series/context-grounds.md": {
     "german": "architecture/series/context-grounds.md",
-    "source_sha256": "0a92506612351ec80674393b29512ba6571d5fa3a37ed1dd009f3952f7223bed"
+    "source_sha256": "57fb81efc88fac830a9cccf82434c0c36fcdfa7685b69b16c66d749a78073735"
   },
   "staged/architecture/series/index.md": {
     "german": "architecture/series/index.md",
@@ -585,7 +585,7 @@
   },
   "staged/knowledge-graph/index.md": {
     "german": "knowledge-graph/index.md",
-    "source_sha256": "e8fff901dd903c4f0465071035bcc28d7c8829b80733973a507c650a78b2c480"
+    "source_sha256": "e2a193ca7cf8baa2c83ad8321cdbcb61acf2b3b5e70c22df36d3a818760c8162"
   },
   "staged/kubeception-v2.md": {
     "german": "kubeception-v2.md",

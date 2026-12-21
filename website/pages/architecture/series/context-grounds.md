@@ -75,7 +75,7 @@ Together these disciplines connect intelligence with accountable operations. The
 
 ## We already have a starting point
 
-The [OpenKubes Living Knowledge Graph](/knowledge-graph/) connects architecture decisions, components, capabilities and issue references derived from Git. It lets people explore how the platform evolved.
+The [OpenKubes Living Knowledge Graph](/knowledge-graph/) connects architecture decisions, components and capabilities derived from Git. It lets people explore how the platform evolved.
 
 Its edges are text-derived relationships, not certified runtime dependencies. It is an existing knowledge projection, not yet a complete semantic context service for agents.
 

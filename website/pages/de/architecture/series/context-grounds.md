@@ -75,7 +75,7 @@ Gemeinsam verbinden diese Disziplinen Intelligenz mit rechenschaftspflichtigen O
 
 ## Wir haben bereits einen Ausgangspunkt
 
-Der [OpenKubes Living Knowledge Graph](/knowledge-graph/) verbindet Architekturentscheidungen, Komponenten, Funktionen und Problemreferenzen, die von Git abgeleitet wurden.
+Der [OpenKubes Living Knowledge Graph](/knowledge-graph/) verbindet Architekturentscheidungen, Komponenten und Funktionen anhand ihrer Beziehungen in Git.
 
 Seine Ränder sind text-abgeleitete Beziehungen, keine zertifizierten Laufzeitabhängigkeiten. Es ist eine vorhandene Wissensprojektion, noch kein vollständiger semantischer Kontextservice für Agenten.
 

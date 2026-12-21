@@ -30,6 +30,15 @@
   },
   {
    "type": "adr",
+   "label": "ADR-Platform-000",
+   "title": "ADR-Platform-000 \u2014 Security First: Lifecycle Security by Contract",
+   "file": "architecture/decisions/ADR-Platform-000-security-first.md",
+   "status": "Accepted (architecture principles; implementation and production validation not implied)",
+   "date": "2026-11-23",
+   "id": "ADR-Platform-000"
+  },
+  {
+   "type": "adr",
    "label": "ADR-Platform-001",
    "title": "ADR-Platform-001: OpenKubes owns the contracts, not the components",
    "file": "architecture/decisions/ADR-Platform-001-contracts-not-components.md",
@@ -114,7 +123,7 @@
    "label": "ADR-Platform-010",
    "title": "ADR-Platform-010: Ingress for OpenKubes Workload Clusters",
    "file": "architecture/decisions/ADR-Platform-010-ingress-contract.md",
-   "status": "Accepted (three-way review closed via OK-70: Arash / Claude, 2026-07-16; GPT review waived)",
+   "status": "Accepted",
    "date": "2026-07-06",
    "id": "ADR-Platform-010"
   },
@@ -159,7 +168,7 @@
    "label": "ADR-Platform-015",
    "title": "ADR-Platform-015: Agentic AI",
    "file": "architecture/decisions/ADR-Platform-015-agentic-ai.md",
-   "status": "Proposed (pending Go/No-Go from OK-14 PoC)",
+   "status": "Proposed",
    "date": "2026-07-10",
    "id": "ADR-Platform-015"
   },
@@ -236,9 +245,238 @@
    "id": "ADR-Platform-023"
   },
   {
-   "type": "component",
-   "label": "Talos",
-   "id": "Talos"
+   "type": "adr",
+   "label": "ADR-Platform-024",
+   "title": "ADR-Platform-024: Observability install and readiness gate as an opt-in ok-cluster command",
+   "file": "architecture/decisions/ADR-Platform-024-observability-install-as-opt-in-gated-command.md",
+   "status": "Accepted \u2014 three-way review (Arash / Claude / GPT); human acceptance by Arash 2026-07-28. All \"Path to acceptance\" evidence complete: the credential-hardening fix landed (ok-cluster `463cfd8`), and the post-fix gate re-run passed on `ok-obs-verify` 2026-07-27 (all five guarantees) with both consumed revisions recorded (ok-cluster `f67aa1a`, ok-observability `6ed389d`). Accepted by the human reviewer, not self-accepted by the party that produced the evidence.",
+   "date": "2026-07-25",
+   "id": "ADR-Platform-024"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-025",
+   "title": "ADR-Platform-025: Datacenter secret-sync profile \u2014 Vault on ok-shared + Vault Secrets Operator (VSO)",
+   "file": "architecture/decisions/ADR-Platform-025-datacenter-secret-sync-profile.md",
+   "status": "Draft \u2014 three-way review complete (Arash / Claude / GPT, 2026-07-25), approved for commit as Draft. Amendments A1\u2013A7 and A10 folded in 2026-07-26 (A6 implementation landed earlier via PR #23; its normative rules are now in-body, evidence in the A6 acceptance record). Stays Draft until the acceptance evidence below \u2014 fresh-install (criterion 7) and Vault-outage (criterion 8) remain **open blockers** per the A8/A9 decisions (both kept as blockers).",
+   "date": "2026-07-25",
+   "id": "ADR-Platform-025"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-026",
+   "title": "ADR-Platform-026: Vertical Layer \u2014 ok-robotics / ok-ai / ok-iot",
+   "file": "architecture/decisions/ADR-Platform-026-vertical-layer.md",
+   "status": "Accepted \u2014 verdict YES (see Verdict, 2026-07-31)",
+   "date": "2026-07-25",
+   "id": "ADR-Platform-026"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-027",
+   "title": "ADR-Platform-027: Assurance scope of the observability contract gate \u2014 control-plane-mediated reachability only",
+   "file": "architecture/decisions/ADR-Platform-027-observability-gate-assurance-scope.md",
+   "status": "Accepted",
+   "date": "2026-07-28",
+   "id": "ADR-Platform-027"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-028",
+   "title": "ADR-Platform-028: Artifact Registry Capability",
+   "file": "architecture/decisions/ADR-Platform-028-artifact-registry-capability.md",
+   "status": "Draft \u2014 three-way review complete (Arash / Claude / GPT); pending acceptance evidence (\u00a78)",
+   "date": "2026-07-30",
+   "id": "ADR-Platform-028"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-029",
+   "title": "ADR-Platform-029: ok-messaging Capability \u2014 Broker-Agnostic Pub/Sub & Streaming Contract",
+   "file": "architecture/decisions/ADR-Platform-029-ok-messaging-capability.md",
+   "status": "Accepted",
+   "date": "2026-07-31",
+   "id": "ADR-Platform-029"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-030",
+   "title": "ADR-Platform-030: Cluster Lifecycle Control-Plane Execution Model",
+   "file": "architecture/decisions/ADR-Platform-030-control-plane-execution-model.md",
+   "status": "Proposed",
+   "date": "2026-08-09",
+   "id": "ADR-Platform-030"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-031",
+   "title": "ADR-Platform-031: ok-mgmt Protection and Disaster Recovery",
+   "file": "architecture/decisions/ADR-Platform-031-ok-mgmt-disaster-recovery.md",
+   "status": "Proposed",
+   "date": "2026-08-09",
+   "id": "ADR-Platform-031"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-032",
+   "title": "ADR-Platform-032: OpenKubes DBaaS \u2014 Database Platform Contracts (PostgreSQL Reference)",
+   "file": "architecture/decisions/ADR-Platform-032-openkubes-dbaas.md",
+   "status": "**Accepted \u2014 architectural** (2026-08-17); **delivered-capability acceptance",
+   "date": "?",
+   "id": "ADR-Platform-032"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-033",
+   "title": "ADR-Platform-033: OpenKubes OKP Single \u2014 Capability Placement and Autonomy",
+   "file": "architecture/decisions/ADR-Platform-033-openkubes-okp-single.md",
+   "status": "Draft \u2014 pending acceptance evidence. Review \u201eApprove with Requested Changes\" eingearbeitet (2 Required, 3 Corrections, 2 Pr\u00e4zisierungen); der Architektur-Spike (\u00a714) ist das Acceptance-Gate.",
+   "date": "?",
+   "id": "ADR-Platform-033"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-034",
+   "title": "ADR-Platform-034: `ok up` Convergence UX and Authorized Desired-State Transitions",
+   "file": "architecture/decisions/ADR-Platform-034-ok-up.md",
+   "status": "Proposed",
+   "date": "2026-08-16",
+   "id": "ADR-Platform-034"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-035",
+   "title": "ADR-Platform-035: Hybrid Intent and Control-Plane Execution Architecture for Cluster Lifecycle Management",
+   "file": "architecture/decisions/ADR-Platform-035-hybrid-intent-and-control-plane-execution.md",
+   "status": "Proposed",
+   "date": "2026-08-18",
+   "id": "ADR-Platform-035"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-036",
+   "title": "ADR-Platform-036: Native OpenKubes Console \u2014 Curated First Delivery and Evolution toward Contract-Adaptive UI",
+   "file": "architecture/decisions/ADR-Platform-036-openkubes-console-architecture.md",
+   "status": "Proposed",
+   "date": "2026-08-20",
+   "id": "ADR-Platform-036"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-037",
+   "title": "ADR-Platform-037: Console Authentication, Identity Federation, and Break-glass Access",
+   "file": "architecture/decisions/ADR-Platform-037-console-authentication-and-identity-federation.md",
+   "status": "Proposed",
+   "date": "2026-08-21",
+   "id": "ADR-Platform-037"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-038",
+   "title": "ADR-Platform-038: Console Session Store Contract and PostgreSQL Reference Profile",
+   "file": "architecture/decisions/ADR-Platform-038-console-session-store.md",
+   "status": "Proposed",
+   "date": "2026-08-21",
+   "id": "ADR-Platform-038"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-039",
+   "title": "ADR-Platform-039 \u2014 Namespace Profile Readiness Gates",
+   "file": "architecture/decisions/ADR-Platform-039-readiness-gates.md",
+   "status": "All nine rows remain **partial**, mandatory, open and not waived.",
+   "date": "2026-10-19",
+   "id": "ADR-Platform-039"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-040",
+   "title": "ADR-Platform-040: OpenStack as an Optional OpenKubes IaaS Composition",
+   "file": "architecture/decisions/ADR-Platform-040-openstack-iaas-composition.md",
+   "status": "Proposed",
+   "date": "2026-10-01",
+   "id": "ADR-Platform-040"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-041",
+   "title": "ADR-Platform-041 \u2014 Unified OpenKubes website and documentation build",
+   "file": "architecture/decisions/ADR-Platform-041-unified-website-documentation.md",
+   "status": "Proposed",
+   "date": "2026-10-11",
+   "id": "ADR-Platform-041"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-042",
+   "title": "ADR-Platform-042: Hosted and External Agentic Operations with OpenShell",
+   "file": "architecture/decisions/ADR-Platform-042-openshell-hosted-external-agentic-operations.md",
+   "status": "Proposed",
+   "date": "2026-11-11",
+   "id": "ADR-Platform-042"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-043",
+   "title": "ADR-Platform-043 \u2014 Independent Console client identity CA, leaf delivery and trust distribution",
+   "file": "architecture/decisions/ADR-Platform-043-console-client-identity-trust.md",
+   "status": "Proposed",
+   "date": "2026-10-27",
+   "id": "ADR-Platform-043"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-044",
+   "title": "ADR-Platform-044: Optional CMCP access and evidence contracts for OpenKubes",
+   "file": "architecture/decisions/ADR-Platform-044-cmcp.md",
+   "status": "Draft \u2014 proposed architecture, not accepted",
+   "date": "2026-11-17",
+   "id": "ADR-Platform-044"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-045",
+   "title": "ADR-Platform-045: Cross-Cluster Enterprise Workspace Model and Governance",
+   "file": "architecture/decisions/ADR-Platform-045-cross-cluster-enterprise-workspaces.md",
+   "status": "Accepted",
+   "date": "2026-10-28",
+   "id": "ADR-Platform-045"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-046",
+   "title": "ADR-Platform-046 pilot exception \u00b7 Native OIDC Super Admin on dedicated BYOH DEV",
+   "file": "architecture/decisions/ADR-Platform-046-pilot-two-role-oidc.md",
+   "status": "E1 approved in principle. Provisioning requires successful preflight, independent review and an agreed change window. This document approves no live action.",
+   "date": "?",
+   "id": "ADR-Platform-046"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-047",
+   "title": "ADR-Platform-047: No-Replacement Protection and In-Place Upgrade Authorization",
+   "file": "architecture/decisions/ADR-Platform-047-no-replacement-and-inplace-upgrade-exceptions.md",
+   "status": "Proposed",
+   "date": "2026-11-20",
+   "id": "ADR-Platform-047"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-048",
+   "title": "ADR-Platform-048: Infrastructure Lifecycle Strategies",
+   "file": "architecture/decisions/ADR-Platform-048-infrastructure-lifecycle-strategies.md",
+   "status": "Proposed",
+   "date": "2026-11-20",
+   "id": "ADR-Platform-048"
+  },
+  {
+   "type": "adr",
+   "label": "ADR-Platform-050",
+   "title": "ADR-Platform-050: Virtual Cluster Models and Provider-Neutral Lifecycle Boundaries",
+   "file": "architecture/decisions/ADR-Platform-050-virtual-cluster-models.md",
+   "status": "Proposed",
+   "date": "2026-11-22",
+   "id": "ADR-Platform-050"
   },
   {
    "type": "component",
@@ -247,13 +485,23 @@
   },
   {
    "type": "component",
-   "label": "Crossplane",
-   "id": "Crossplane"
+   "label": "CAPI",
+   "id": "CAPI"
   },
   {
    "type": "component",
-   "label": "CAPI",
-   "id": "CAPI"
+   "label": "Kubernetes",
+   "id": "Kubernetes"
+  },
+  {
+   "type": "component",
+   "label": "Talos",
+   "id": "Talos"
+  },
+  {
+   "type": "component",
+   "label": "Crossplane",
+   "id": "Crossplane"
   },
   {
    "type": "component",
@@ -274,11 +522,6 @@
    "type": "component",
    "label": "containerd",
    "id": "containerd"
-  },
-  {
-   "type": "component",
-   "label": "Kubernetes",
-   "id": "Kubernetes"
   },
   {
    "type": "component",
@@ -304,36 +547,6 @@
    "type": "component",
    "label": "Hetzner",
    "id": "Hetzner"
-  },
-  {
-   "type": "issue",
-   "label": "OK-52",
-   "url": "https://kubernauts.atlassian.net/browse/OK-52",
-   "id": "OK-52"
-  },
-  {
-   "type": "issue",
-   "label": "OK-53",
-   "url": "https://kubernauts.atlassian.net/browse/OK-53",
-   "id": "OK-53"
-  },
-  {
-   "type": "issue",
-   "label": "OK-92",
-   "url": "https://kubernauts.atlassian.net/browse/OK-92",
-   "id": "OK-92"
-  },
-  {
-   "type": "issue",
-   "label": "OK-54",
-   "url": "https://kubernauts.atlassian.net/browse/OK-54",
-   "id": "OK-54"
-  },
-  {
-   "type": "issue",
-   "label": "OK-87",
-   "url": "https://kubernauts.atlassian.net/browse/OK-87",
-   "id": "OK-87"
   },
   {
    "type": "component",
@@ -374,466 +587,27 @@
    "type": "component",
    "label": "ingress-nginx",
    "id": "ingress-nginx"
-  },
-  {
-   "type": "issue",
-   "label": "OK-55",
-   "url": "https://kubernauts.atlassian.net/browse/OK-55",
-   "id": "OK-55"
-  },
-  {
-   "type": "issue",
-   "label": "OK-57",
-   "url": "https://kubernauts.atlassian.net/browse/OK-57",
-   "id": "OK-57"
-  },
-  {
-   "type": "issue",
-   "label": "OK-56",
-   "url": "https://kubernauts.atlassian.net/browse/OK-56",
-   "id": "OK-56"
-  },
-  {
-   "type": "issue",
-   "label": "OK-70",
-   "url": "https://kubernauts.atlassian.net/browse/OK-70",
-   "id": "OK-70"
-  },
-  {
-   "type": "issue",
-   "label": "OK-58",
-   "url": "https://kubernauts.atlassian.net/browse/OK-58",
-   "id": "OK-58"
-  },
-  {
-   "type": "issue",
-   "label": "OK-59",
-   "url": "https://kubernauts.atlassian.net/browse/OK-59",
-   "id": "OK-59"
-  },
-  {
-   "type": "issue",
-   "label": "OK-60",
-   "url": "https://kubernauts.atlassian.net/browse/OK-60",
-   "id": "OK-60"
-  },
-  {
-   "type": "issue",
-   "label": "OK-61",
-   "url": "https://kubernauts.atlassian.net/browse/OK-61",
-   "id": "OK-61"
-  },
-  {
-   "type": "issue",
-   "label": "OK-49",
-   "url": "https://kubernauts.atlassian.net/browse/OK-49",
-   "id": "OK-49"
-  },
-  {
-   "type": "issue",
-   "label": "OK-74",
-   "url": "https://kubernauts.atlassian.net/browse/OK-74",
-   "id": "OK-74"
-  },
-  {
-   "type": "issue",
-   "label": "OK-14",
-   "url": "https://kubernauts.atlassian.net/browse/OK-14",
-   "id": "OK-14"
-  },
-  {
-   "type": "issue",
-   "label": "OK-15",
-   "url": "https://kubernauts.atlassian.net/browse/OK-15",
-   "id": "OK-15"
-  },
-  {
-   "type": "issue",
-   "label": "OK-64",
-   "url": "https://kubernauts.atlassian.net/browse/OK-64",
-   "id": "OK-64"
-  },
-  {
-   "type": "issue",
-   "label": "OK-63",
-   "url": "https://kubernauts.atlassian.net/browse/OK-63",
-   "id": "OK-63"
-  },
-  {
-   "type": "issue",
-   "label": "OK-73",
-   "url": "https://kubernauts.atlassian.net/browse/OK-73",
-   "id": "OK-73"
-  },
-  {
-   "type": "issue",
-   "label": "OK-81",
-   "url": "https://kubernauts.atlassian.net/browse/OK-81",
-   "id": "OK-81"
-  },
-  {
-   "type": "issue",
-   "label": "OK-76",
-   "url": "https://kubernauts.atlassian.net/browse/OK-76",
-   "id": "OK-76"
-  },
-  {
-   "type": "issue",
-   "label": "OK-106",
-   "url": "https://kubernauts.atlassian.net/browse/OK-106",
-   "id": "OK-106"
-  },
-  {
-   "type": "issue",
-   "label": "OK-78",
-   "url": "https://kubernauts.atlassian.net/browse/OK-78",
-   "id": "OK-78"
-  },
-  {
-   "type": "commit",
-   "label": "af788aa",
-   "message": "docs(adr): ADR-Platform-023 \u2014 CAPI infrastructure providers as Implementation Profiles (Accepted) (#8)",
-   "date": "2026-07-24",
-   "id": "commit:af788aa"
-  },
-  {
-   "type": "commit",
-   "label": "a62a476",
-   "message": "ADR-015: multi-cluster deployment scope addendum (approved)",
-   "date": "2026-07-22",
-   "id": "commit:a62a476"
-  },
-  {
-   "type": "commit",
-   "label": "3808e6d",
-   "message": "feat(platform/ai): OpenClaw component \u2014 chart, kubectl image, CI (OK-15) (#3)",
-   "date": "2026-07-21",
-   "id": "commit:3808e6d"
-  },
-  {
-   "type": "commit",
-   "label": "e0150ad",
-   "message": "chore(graph): rebuild after PR #6 merge (OK-60)",
-   "date": "2026-07-20",
-   "id": "commit:e0150ad"
-  },
-  {
-   "type": "commit",
-   "label": "d00ac05",
-   "message": "feat(platform/robotics): OpenRMF claim-only RBAC scaffold + local Crossplane render tests (OK-60)",
-   "date": "2026-07-20",
-   "id": "commit:d00ac05"
-  },
-  {
-   "type": "commit",
-   "label": "1bf9939",
-   "message": "docs(adr): correct ADR-Platform-022 \u2014 ok-cluster is public, Provider Values carry no secrets",
-   "date": "2026-07-19",
-   "id": "commit:1bf9939"
-  },
-  {
-   "type": "commit",
-   "label": "44e22cc",
-   "message": "docs(adr): fix ADR-Platform-005 amendment \u2014 Ollama manifests stay in private hetzner repo",
-   "date": "2026-07-19",
-   "id": "commit:44e22cc"
-  },
-  {
-   "type": "commit",
-   "label": "ebab1cc",
-   "message": "docs(adr): amend ADR-Platform-005 \u2014 ok-shared trigger, ADR-022 re-reading, manifest pointer",
-   "date": "2026-07-19",
-   "id": "commit:ebab1cc"
-  },
-  {
-   "type": "commit",
-   "label": "1d764ff",
-   "message": "docs(architecture): add contracts inventory, align README contract naming with ADR-016",
-   "date": "2026-07-18",
-   "id": "commit:1d764ff"
-  },
-  {
-   "type": "commit",
-   "label": "a478b62",
-   "message": "docs(adr): add ADR-Platform-022 \u2014 distribution framework, not a distribution (EN + DE)",
-   "date": "2026-07-18",
-   "id": "commit:a478b62"
-  },
-  {
-   "type": "commit",
-   "label": "58bf08f",
-   "message": "ADR-021 draft: Read-Only Platform Diagnostics Contract (three-way review rev 3, OK-89)",
-   "date": "2026-07-17",
-   "id": "commit:58bf08f"
-  },
-  {
-   "type": "commit",
-   "label": "6a33efe",
-   "message": "chore(graph): rebuild after PR #4 and PR #5 merge (OK-60)",
-   "date": "2026-07-17",
-   "id": "commit:6a33efe"
-  },
-  {
-   "type": "commit",
-   "label": "319ecd4",
-   "message": "feat(platform/robotics): pin published OpenRMF 1.0.0 chart in Composition (OK-60)",
-   "date": "2026-07-17",
-   "id": "commit:319ecd4"
-  },
-  {
-   "type": "commit",
-   "label": "20b678d",
-   "message": "feat(platform/robotics): OpenRMF Crossplane capability scaffold \u2014 XRD, Composition, example Claim (OK-60)",
-   "date": "2026-07-17",
-   "id": "commit:20b678d"
-  },
-  {
-   "type": "commit",
-   "label": "8c8b217",
-   "message": "chore(docs): rebuild knowledge graph (20 ADRs, legacy ADR-001 removed)",
-   "date": "2026-07-16",
-   "id": "commit:8c8b217"
-  },
-  {
-   "type": "commit",
-   "label": "492f2a8",
-   "message": "docs(adr): hygiene cleanup per OK-70 review findings",
-   "date": "2026-07-16",
-   "id": "commit:492f2a8"
-  },
-  {
-   "type": "commit",
-   "label": "de89cea",
-   "message": "chore(graph): rebuild after ADR-019 merge (OK-60)",
-   "date": "2026-07-16",
-   "id": "commit:de89cea"
-  },
-  {
-   "type": "commit",
-   "label": "7e343af",
-   "message": "docs(adr): ADR-Platform-019 Robotics Fleet Orchestration \u2014 Accepted (OK-60)",
-   "date": "2026-07-16",
-   "id": "commit:7e343af"
-  },
-  {
-   "type": "commit",
-   "label": "55e6b93",
-   "message": "chore(graph): rebuild after ADR-020 accepted, ADR-018 fix (20 ADRs, 97 nodes, 269 edges)",
-   "date": "2026-07-15",
-   "id": "commit:55e6b93"
-  },
-  {
-   "type": "commit",
-   "label": "4a7ed02",
-   "message": "fix(adr): correct ok-mgmt \u2192 ok-shared in ADR-018 alternatives",
-   "date": "2026-07-15",
-   "id": "commit:4a7ed02"
-  },
-  {
-   "type": "commit",
-   "label": "83d438d",
-   "message": "feat(adr): accept ADR-020 Shared Platform Services (ok-shared)",
-   "date": "2026-07-15",
-   "id": "commit:83d438d"
-  },
-  {
-   "type": "commit",
-   "label": "6952669",
-   "message": "Update README: ADR-014\u2013018, ok-observability; normalize ADR-018 filename (OK-77)",
-   "date": "2026-07-13",
-   "id": "commit:6952669"
-  },
-  {
-   "type": "commit",
-   "label": "28f88e5",
-   "message": "ADR-Platform-018: Observability Capability \u2014 per-cluster stack (OK-77)",
-   "date": "2026-07-13",
-   "id": "commit:28f88e5"
-  },
-  {
-   "type": "commit",
-   "label": "facdd7c",
-   "message": "docs: add Agentic AI PoC implementation guideline (OK-14, OK-15)",
-   "date": "2026-07-12",
-   "id": "commit:facdd7c"
-  },
-  {
-   "type": "commit",
-   "label": "8e61412",
-   "message": "docs(adr): add ADR-Platform-017 Constraint Envelopes (OK-74)",
-   "date": "2026-07-12",
-   "id": "commit:8e61412"
-  },
-  {
-   "type": "commit",
-   "label": "3626194",
-   "message": "docs(adr): set ADR-Platform-016 status to Accepted",
-   "date": "2026-07-12",
-   "id": "commit:3626194"
-  },
-  {
-   "type": "commit",
-   "label": "2820165",
-   "message": "docs(adr): add accepted risks AR-1/AR-2 to ADR-Platform-015 (OK-72)",
-   "date": "2026-07-12",
-   "id": "commit:2820165"
-  },
-  {
-   "type": "commit",
-   "label": "768f518",
-   "message": "docs(adr): add ADR-Platform-016 OS Capability Contract",
-   "date": "2026-07-11",
-   "id": "commit:768f518"
-  },
-  {
-   "type": "commit",
-   "label": "3bc5537",
-   "message": "ADR-Platform-015: Agentic AI capability (Proposed)",
-   "date": "2026-07-10",
-   "id": "commit:3bc5537"
-  },
-  {
-   "type": "commit",
-   "label": "262437b",
-   "message": "docs(adr): ADR-014 review amendments \u2014 storage contract semantics, telemetry requirement, neutral candidate framing",
-   "date": "2026-07-09",
-   "id": "commit:262437b"
-  },
-  {
-   "type": "commit",
-   "label": "25dcbcf",
-   "message": "docs(adr): add ADR-Platform-014 constrained edge profile",
-   "date": "2026-07-09",
-   "id": "commit:25dcbcf"
-  },
-  {
-   "type": "commit",
-   "label": "e293907",
-   "message": "docs: ADR-013 in ADR table + registration step in bootstrap guide (OK-61)",
-   "date": "2026-07-09",
-   "id": "commit:e293907"
-  },
-  {
-   "type": "commit",
-   "label": "6780c9f",
-   "message": "ADR-Platform-013: workload cluster registration contract (OK-61)",
-   "date": "2026-07-09",
-   "id": "commit:6780c9f"
-  },
-  {
-   "type": "commit",
-   "label": "aef75be",
-   "message": "docs: add ADR-Platform-012 (proposed) to architecture decisions table",
-   "date": "2026-07-09",
-   "id": "commit:aef75be"
-  },
-  {
-   "type": "commit",
-   "label": "1a073c9",
-   "message": "docs: README ADR table \u2014 add ADR-Platform-009/010/011",
-   "date": "2026-07-07",
-   "id": "commit:1a073c9"
-  },
-  {
-   "type": "commit",
-   "label": "83eeb18",
-   "message": "docs: ingress on KubeVirt workload clusters \u2014 why Cilium L2 Announcements can't work (OK-56 learning, three-way reviewed)",
-   "date": "2026-07-07",
-   "id": "commit:83eeb18"
-  },
-  {
-   "type": "commit",
-   "label": "f8115c7",
-   "message": "draft: ADR-Platform-011 GitOps platform capability (OK-58)",
-   "date": "2026-07-07",
-   "id": "commit:f8115c7"
-  },
-  {
-   "type": "commit",
-   "label": "c08eb6a",
-   "message": "fix: ADR-Platform-010 \u2014 correct ingress implementation profile (host-proxy, not Cilium L2)",
-   "date": "2026-07-07",
-   "id": "commit:c08eb6a"
-  },
-  {
-   "type": "commit",
-   "label": "dba77a4",
-   "message": "feat: ADR-Platform-010 ingress contract + Open WebUI ingress opt-in (OK-56)",
-   "date": "2026-07-06",
-   "id": "commit:dba77a4"
-  },
-  {
-   "type": "commit",
-   "label": "17c9288",
-   "message": "ADR-Platform-009: Accepted (10/10 three-way review)",
-   "date": "2026-07-03",
-   "id": "commit:17c9288"
-  },
-  {
-   "type": "commit",
-   "label": "30d880f",
-   "message": "ADR-Platform-009: Accepted after three-way review",
-   "date": "2026-07-03",
-   "id": "commit:30d880f"
-  },
-  {
-   "type": "commit",
-   "label": "8ad2c9c",
-   "message": "ADR-Platform-009: Persistent storage contract and implementation",
-   "date": "2026-07-03",
-   "id": "commit:8ad2c9c"
-  },
-  {
-   "type": "commit",
-   "label": "68b7bfe",
-   "message": "docs(adr): ADR-Platform-008 \u2014 TYPE=talos-mgmt as dedicated cluster type",
-   "date": "2026-07-02",
-   "id": "commit:68b7bfe"
-  },
-  {
-   "type": "commit",
-   "label": "1a5ec14",
-   "message": "docs(adr): ADR-Platform-007 \u2014 CAPI responsibility split",
-   "date": "2026-07-02",
-   "id": "commit:1a5ec14"
-  },
-  {
-   "type": "commit",
-   "label": "eb6e874",
-   "message": "docs(adr): remove public IPs from ADR-Platform-006",
-   "date": "2026-07-02",
-   "id": "commit:eb6e874"
-  },
-  {
-   "type": "commit",
-   "label": "b86d09c",
-   "message": "docs(adr): ADR-Platform-006 \u2014 ok-mgmt as the OpenKubes Management Cluster",
-   "date": "2026-07-02",
-   "id": "commit:b86d09c"
-  },
-  {
-   "type": "commit",
-   "label": "0f09401",
-   "message": "docs(adr): fix internal inconsistency in ADR-Platform-004",
-   "date": "2026-06-30",
-   "id": "commit:0f09401"
-  },
-  {
-   "type": "commit",
-   "label": "d9e9409",
-   "message": "docs(adr): sharpen ADR-Platform-004 \u2014 runner stays in ok-cluster",
-   "date": "2026-06-30",
-   "id": "commit:d9e9409"
-  },
-  {
-   "type": "commit",
-   "label": "8f82195",
-   "message": "docs: add ADR-001 hosted control plane pod-based mode",
-   "date": "2026-06-06",
-   "id": "commit:8f82195"
   }
  ],
  "links": [
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-000",
+   "target": "KubeVirt",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-000",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-000",
+   "target": "Kubernetes",
+   "key": 0
+  },
   {
    "rel": "governs",
    "source": "ADR-Platform-001",
@@ -951,13 +725,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-002",
-   "target": "ADR-Platform-004",
+   "target": "ADR-Platform-003",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-002",
-   "target": "ADR-Platform-003",
+   "target": "ADR-Platform-004",
    "key": 0
   },
   {
@@ -981,6 +755,12 @@
   {
    "rel": "references",
    "source": "ADR-Platform-003",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-003",
    "target": "ADR-Platform-002",
    "key": 0
   },
@@ -988,12 +768,6 @@
    "rel": "references",
    "source": "ADR-Platform-003",
    "target": "ADR-Platform-004",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-003",
-   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -1047,13 +821,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-004",
-   "target": "ADR-Platform-003",
+   "target": "ADR-Platform-002",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-004",
-   "target": "ADR-Platform-002",
+   "target": "ADR-Platform-003",
    "key": 0
   },
   {
@@ -1117,33 +891,15 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
+   "rel": "references",
    "source": "ADR-Platform-005",
-   "target": "OK-52",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
-   "rel": "tracked-by",
+   "rel": "references",
    "source": "ADR-Platform-005",
-   "target": "OK-53",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-005",
-   "target": "OK-92",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-005",
-   "target": "OK-54",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-005",
-   "target": "OK-87",
+   "target": "ADR-Platform-015",
    "key": 0
   },
   {
@@ -1156,18 +912,6 @@
    "rel": "references",
    "source": "ADR-Platform-005",
    "target": "ADR-Platform-022",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-005",
-   "target": "ADR-Platform-015",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-005",
-   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -1299,13 +1043,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-007",
-   "target": "ADR-Platform-006",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-007",
-   "target": "ADR-Platform-001",
+   "target": "ADR-Platform-006",
    "key": 0
   },
   {
@@ -1519,39 +1263,15 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
+   "rel": "references",
    "source": "ADR-Platform-010",
-   "target": "OK-55",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-010",
-   "target": "OK-57",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-010",
-   "target": "OK-56",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-010",
-   "target": "OK-70",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-010",
    "target": "ADR-Platform-009",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-010",
-   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -1573,12 +1293,6 @@
    "key": 0
   },
   {
-   "rel": "governs",
-   "source": "ADR-Platform-011",
-   "target": "Hetzner",
-   "key": 0
-  },
-  {
    "rel": "defines",
    "source": "ADR-Platform-011",
    "target": "ok-cluster",
@@ -1591,9 +1305,15 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
+   "rel": "references",
    "source": "ADR-Platform-011",
-   "target": "OK-58",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-011",
+   "target": "ADR-Platform-009",
    "key": 0
   },
   {
@@ -1605,7 +1325,19 @@
   {
    "rel": "references",
    "source": "ADR-Platform-011",
-   "target": "ADR-Platform-001",
+   "target": "ADR-Platform-016",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-011",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-011",
+   "target": "ADR-Platform-025",
    "key": 0
   },
   {
@@ -1657,27 +1389,15 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
+   "rel": "references",
    "source": "ADR-Platform-012",
-   "target": "OK-55",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-012",
-   "target": "OK-59",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-012",
    "target": "ADR-Platform-009",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-012",
-   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -1690,24 +1410,6 @@
    "rel": "defines",
    "source": "ADR-Platform-013",
    "target": "ok-cluster",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-013",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-013",
-   "target": "OK-61",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-013",
-   "target": "OK-58",
    "key": 0
   },
   {
@@ -1791,7 +1493,7 @@
   {
    "rel": "references",
    "source": "ADR-Platform-014",
-   "target": "ADR-Platform-012",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -1803,13 +1505,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-014",
-   "target": "ADR-Platform-013",
+   "target": "ADR-Platform-012",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-014",
-   "target": "ADR-Platform-001",
+   "target": "ADR-Platform-013",
    "key": 0
   },
   {
@@ -1879,51 +1581,9 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-015",
-   "target": "OK-49",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-015",
-   "target": "OK-74",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-015",
-   "target": "OK-14",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-015",
-   "target": "OK-92",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-015",
-   "target": "OK-58",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-015",
-   "target": "OK-87",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-015",
-   "target": "OK-15",
-   "key": 0
-  },
-  {
    "rel": "references",
    "source": "ADR-Platform-015",
-   "target": "ADR-Platform-018",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -1947,7 +1607,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-015",
-   "target": "ADR-Platform-001",
+   "target": "ADR-Platform-018",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-015",
+   "target": "ADR-Platform-021",
    "key": 0
   },
   {
@@ -1999,21 +1665,9 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-016",
-   "target": "OK-64",
-   "key": 0
-  },
-  {
    "rel": "references",
    "source": "ADR-Platform-016",
-   "target": "ADR-Platform-012",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-016",
-   "target": "ADR-Platform-009",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -2025,55 +1679,25 @@
   {
    "rel": "references",
    "source": "ADR-Platform-016",
-   "target": "ADR-Platform-014",
+   "target": "ADR-Platform-009",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-016",
-   "target": "ADR-Platform-001",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-017",
-   "target": "OK-74",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-017",
-   "target": "OK-59",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-017",
-   "target": "OK-63",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-017",
-   "target": "OK-64",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-017",
-   "target": "OK-73",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-017",
    "target": "ADR-Platform-012",
    "key": 0
   },
   {
    "rel": "references",
+   "source": "ADR-Platform-016",
+   "target": "ADR-Platform-014",
+   "key": 0
+  },
+  {
+   "rel": "references",
    "source": "ADR-Platform-017",
-   "target": "ADR-Platform-016",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -2085,13 +1709,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-017",
-   "target": "ADR-Platform-001",
+   "target": "ADR-Platform-011",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-017",
-   "target": "ADR-Platform-011",
+   "target": "ADR-Platform-012",
    "key": 0
   },
   {
@@ -2104,6 +1728,12 @@
    "rel": "references",
    "source": "ADR-Platform-017",
    "target": "ADR-Platform-014",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-017",
+   "target": "ADR-Platform-016",
    "key": 0
   },
   {
@@ -2127,24 +1757,6 @@
   {
    "rel": "references",
    "source": "ADR-Platform-018",
-   "target": "ADR-Platform-012",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-018",
-   "target": "ADR-Platform-013",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-018",
-   "target": "ADR-Platform-017",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-018",
    "target": "ADR-Platform-001",
    "key": 0
   },
@@ -2157,19 +1769,37 @@
   {
    "rel": "references",
    "source": "ADR-Platform-018",
-   "target": "ADR-Platform-011",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-018",
    "target": "ADR-Platform-010",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-018",
+   "target": "ADR-Platform-011",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-018",
+   "target": "ADR-Platform-012",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-018",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-018",
    "target": "ADR-Platform-014",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-018",
+   "target": "ADR-Platform-017",
    "key": 0
   },
   {
@@ -2203,33 +1833,21 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-019",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-019",
-   "target": "OK-81",
-   "key": 0
-  },
-  {
    "rel": "references",
    "source": "ADR-Platform-019",
-   "target": "ADR-Platform-020",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-019",
-   "target": "ADR-Platform-018",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-019",
    "target": "ADR-Platform-009",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-019",
+   "target": "ADR-Platform-010",
    "key": 0
   },
   {
@@ -2253,13 +1871,7 @@
   {
    "rel": "references",
    "source": "ADR-Platform-019",
-   "target": "ADR-Platform-010",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-019",
-   "target": "ADR-Platform-001",
+   "target": "ADR-Platform-018",
    "key": 0
   },
   {
@@ -2299,21 +1911,27 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
+   "rel": "references",
    "source": "ADR-Platform-020",
-   "target": "OK-81",
+   "target": "ADR-Platform-005",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-020",
+   "target": "ADR-Platform-008",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-020",
+   "target": "ADR-Platform-011",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-020",
    "target": "ADR-Platform-013",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-020",
-   "target": "ADR-Platform-019",
    "key": 0
   },
   {
@@ -2331,19 +1949,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-020",
-   "target": "ADR-Platform-011",
+   "target": "ADR-Platform-019",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-020",
-   "target": "ADR-Platform-008",
-   "key": 0
-  },
-  {
-   "rel": "references",
-   "source": "ADR-Platform-020",
-   "target": "ADR-Platform-005",
+   "target": "ADR-Platform-028",
    "key": 0
   },
   {
@@ -2374,18 +1986,6 @@
    "rel": "defines",
    "source": "ADR-Platform-021",
    "target": "ok-cluster",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-021",
-   "target": "OK-14",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-021",
-   "target": "OK-76",
    "key": 0
   },
   {
@@ -2433,13 +2033,13 @@
   {
    "rel": "references",
    "source": "ADR-Platform-022",
-   "target": "ADR-Platform-002",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
    "rel": "references",
    "source": "ADR-Platform-022",
-   "target": "ADR-Platform-001",
+   "target": "ADR-Platform-002",
    "key": 0
   },
   {
@@ -2479,15 +2079,9 @@
    "key": 0
   },
   {
-   "rel": "tracked-by",
+   "rel": "references",
    "source": "ADR-Platform-023",
-   "target": "OK-106",
-   "key": 0
-  },
-  {
-   "rel": "tracked-by",
-   "source": "ADR-Platform-023",
-   "target": "OK-78",
+   "target": "ADR-Platform-001",
    "key": 0
   },
   {
@@ -2515,279 +2109,1443 @@
    "key": 0
   },
   {
+   "rel": "governs",
+   "source": "ADR-Platform-024",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-024",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-024",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-024",
+   "target": "ok-storage",
+   "key": 0
+  },
+  {
    "rel": "references",
-   "source": "ADR-Platform-023",
-   "target": "ADR-Platform-001",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:af788aa",
-   "target": "ADR-Platform-023",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:3808e6d",
-   "target": "OK-15",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:e0150ad",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:d00ac05",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:1bf9939",
-   "target": "ADR-Platform-022",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:44e22cc",
-   "target": "ADR-Platform-005",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:ebab1cc",
-   "target": "ADR-Platform-005",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:a478b62",
-   "target": "ADR-Platform-022",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:6a33efe",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:319ecd4",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:20b678d",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:492f2a8",
-   "target": "OK-70",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:de89cea",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:7e343af",
-   "target": "OK-60",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:7e343af",
-   "target": "ADR-Platform-019",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:28f88e5",
-   "target": "ADR-Platform-018",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:facdd7c",
-   "target": "OK-14",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:facdd7c",
-   "target": "OK-15",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:8e61412",
-   "target": "OK-74",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:8e61412",
-   "target": "ADR-Platform-017",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:3626194",
-   "target": "ADR-Platform-016",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:2820165",
-   "target": "ADR-Platform-015",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:768f518",
-   "target": "ADR-Platform-016",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:3bc5537",
-   "target": "ADR-Platform-015",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:25dcbcf",
-   "target": "ADR-Platform-014",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:e293907",
-   "target": "OK-61",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:6780c9f",
-   "target": "ADR-Platform-013",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:6780c9f",
-   "target": "OK-61",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:aef75be",
-   "target": "ADR-Platform-012",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:1a073c9",
+   "source": "ADR-Platform-024",
    "target": "ADR-Platform-009",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:83eeb18",
-   "target": "OK-56",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:f8115c7",
-   "target": "OK-58",
-   "key": 0
-  },
-  {
-   "rel": "implements",
-   "source": "commit:f8115c7",
+   "rel": "references",
+   "source": "ADR-Platform-024",
    "target": "ADR-Platform-011",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:c08eb6a",
+   "rel": "references",
+   "source": "ADR-Platform-024",
+   "target": "ADR-Platform-014",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-024",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-024",
+   "target": "ADR-Platform-018",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-024",
+   "target": "ADR-Platform-020",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-024",
+   "target": "ADR-Platform-025",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-025",
+   "target": "KubeVirt",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-025",
+   "target": "MetalLB",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-025",
+   "target": "Traefik",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-025",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-025",
+   "target": "Multus",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-025",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-025",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-025",
+   "target": "ok-storage",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-025",
+   "target": "ADR-Platform-011",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-025",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-025",
+   "target": "ADR-Platform-018",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-025",
+   "target": "ADR-Platform-020",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-026",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-026",
+   "target": "ok-storage",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-027",
+   "target": "Cilium",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-027",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-027",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-027",
+   "target": "ADR-Platform-018",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-027",
+   "target": "ADR-Platform-021",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-027",
+   "target": "ADR-Platform-024",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-028",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-028",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-028",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-028",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-002",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-028",
    "target": "ADR-Platform-010",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:dba77a4",
-   "target": "ADR-Platform-010",
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-011",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:dba77a4",
-   "target": "OK-56",
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-012",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:17c9288",
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-018",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-020",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-028",
+   "target": "ADR-Platform-025",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-029",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-029",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-029",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-029",
    "target": "ADR-Platform-009",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:30d880f",
-   "target": "ADR-Platform-009",
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-011",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:8ad2c9c",
-   "target": "ADR-Platform-009",
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-015",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:68b7bfe",
-   "target": "ADR-Platform-008",
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-017",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:1a5ec14",
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-018",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-019",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-020",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-029",
+   "target": "ADR-Platform-026",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "KubeVirt",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "Cilium",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "CAPK",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "Argo CD",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "Multus",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-030",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-003",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-004",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
    "target": "ADR-Platform-007",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:eb6e874",
-   "target": "ADR-Platform-006",
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-011",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:b86d09c",
-   "target": "ADR-Platform-006",
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-013",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:0f09401",
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-015",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-021",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-030",
+   "target": "ADR-Platform-031",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-031",
+   "target": "KubeVirt",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-031",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-031",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-031",
+   "target": "CAPK",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-031",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-031",
    "target": "ADR-Platform-004",
    "key": 0
   },
   {
-   "rel": "implements",
-   "source": "commit:d9e9409",
+   "rel": "references",
+   "source": "ADR-Platform-031",
+   "target": "ADR-Platform-006",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-031",
+   "target": "ADR-Platform-007",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-031",
+   "target": "ADR-Platform-011",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-031",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-031",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-031",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-032",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-032",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-032",
+   "target": "containerd",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-032",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-032",
+   "target": "ADR-Platform-031",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-033",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-033",
+   "target": "MetalLB",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-033",
+   "target": "Traefik",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-033",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-033",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-033",
+   "target": "ADR-Platform-032",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-034",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-034",
+   "target": "KubeVirt",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-034",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-034",
+   "target": "CAPK",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-034",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-034",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-034",
    "target": "ADR-Platform-004",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-034",
+   "target": "ADR-Platform-007",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-034",
+   "target": "ADR-Platform-011",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-034",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-034",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-034",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-034",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-035",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-035",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-035",
+   "target": "Argo CD",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-035",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-035",
+   "target": "ADR-Platform-004",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-035",
+   "target": "ADR-Platform-015",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-035",
+   "target": "ADR-Platform-021",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-035",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-035",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-035",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-036",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-036",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-036",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-004",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-015",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-021",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-035",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-036",
+   "target": "ADR-Platform-037",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-037",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-025",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-035",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-036",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-037",
+   "target": "ADR-Platform-038",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-038",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-038",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-038",
+   "target": "ADR-Platform-009",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-038",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-038",
+   "target": "ADR-Platform-025",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-038",
+   "target": "ADR-Platform-031",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-038",
+   "target": "ADR-Platform-032",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-038",
+   "target": "ADR-Platform-037",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-039",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-039",
+   "target": "ok-storage",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-039",
+   "target": "ADR-Platform-011",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-040",
+   "target": "KubeVirt",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-040",
+   "target": "Ceph",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-040",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-040",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-040",
+   "target": "ADR-Platform-009",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-040",
+   "target": "ADR-Platform-010",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-040",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-040",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-040",
+   "target": "ADR-Platform-020",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-040",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-041",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-042",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-042",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-042",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-042",
+   "target": "ADR-Platform-015",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-042",
+   "target": "ADR-Platform-021",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-042",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-042",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-042",
+   "target": "ADR-Platform-035",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-042",
+   "target": "ADR-Platform-039",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-043",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-043",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-043",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-043",
+   "target": "ADR-Platform-025",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-043",
+   "target": "ADR-Platform-037",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-044",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-015",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-021",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-035",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-036",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-037",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-039",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-044",
+   "target": "ADR-Platform-042",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-045",
+   "target": "Crossplane",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-045",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-006",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-011",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-015",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-037",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-045",
+   "target": "ADR-Platform-039",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-046",
+   "target": "Hetzner",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-046",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-047",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-047",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-047",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-047",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-047",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-047",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-047",
+   "target": "ADR-Platform-035",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-047",
+   "target": "ADR-Platform-048",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-048",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-048",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-006",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-007",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-031",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-035",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-048",
+   "target": "ADR-Platform-047",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-050",
+   "target": "Talos",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-050",
+   "target": "KubeVirt",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-050",
+   "target": "Cilium",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-050",
+   "target": "CAPI",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-050",
+   "target": "Longhorn",
+   "key": 0
+  },
+  {
+   "rel": "governs",
+   "source": "ADR-Platform-050",
+   "target": "Kubernetes",
+   "key": 0
+  },
+  {
+   "rel": "defines",
+   "source": "ADR-Platform-050",
+   "target": "ok-cluster",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-001",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-007",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-011",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-013",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-017",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-023",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-030",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-034",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-047",
+   "key": 0
+  },
+  {
+   "rel": "references",
+   "source": "ADR-Platform-050",
+   "target": "ADR-Platform-048",
    "key": 0
   }
  ]

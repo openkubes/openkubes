@@ -3,8 +3,6 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
-import tempfile
-import os
 from knowledge_graph_preview import render_preview
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,20 +15,7 @@ def stage_public_graph(target):
     spec = importlib.util.spec_from_file_location("okgraph", source / "okgraph.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    previous = Path.cwd()
-    with tempfile.TemporaryDirectory() as temp:
-        try:
-            os.chdir(temp)
-            graph = module.build(ROOT)
-        finally:
-            os.chdir(previous)
-    # Explicit public projection: no commit subjects, state snapshots or arbitrary URLs.
-    allowed = {"adr", "component", "capability", "issue"}
-    public = graph.subgraph([n for n, d in graph.nodes(data=True) if d["type"] in allowed])
-    data = module.nx.node_link_data(public, edges="links")
-    fields = {"id", "type", "label", "title", "file", "status", "date"}
-    data["nodes"] = [{k: v for k, v in n.items() if k in fields} for n in data["nodes"]]
-    data["links"] = [{k: v for k, v in l.items() if k in {"source", "target", "key", "rel"}} for l in data["links"]]
+    data = module.nx.node_link_data(module.build(ROOT), edges="links")
     template = (source / "knowledge-graph-template.html").read_text(encoding="utf-8")
     marker = "/*__GRAPH_DATA__*/"
     if template.count(marker) != 1:
