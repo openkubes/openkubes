@@ -1,185 +1,31 @@
-# ADR-Platform-046 pilot exception · Two-role OIDC access on ok-mgmt
+# ADR-Platform-046 pilot exception · Native OIDC Super Admin on dedicated BYOH DEV
 
-**Date:** 2026-12-21 (revision 4: target environment ok-mgmt; all kind-specific content removed)
-**Status:** Proposed. The owner approved ok-mgmt in principle. Implementation waits for independent approval of this revision and an agreed change window.
-**Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214), reusing [OK-99](../../docs/ok-mgmt-oidc-rollout.md)
-**Timebox:** 0.5–1 person-day, including qualification.
+**Status:** E1 approved in principle. Provisioning requires successful preflight, independent review and an agreed change window. This document approves no live action.
 
-## Decision
+**Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214). [PR #615](https://github.com/openkubes/openkubes/pull/615) carries the no-code Developer credential evaluation on the same pilot.
 
-Qualify a two-role Kubernetes access model on **ok-mgmt**. Everything used already exists:
+## Environment and ownership
 
-- ok-mgmt's live API-server OIDC (OK-99): `--authentication-config`, issuer `https://keycloak.ok-shared.internal/realms/openkubes`, audience `ok-mgmt`, prefix `oidc:` on username and groups;
-- the shared Keycloak, realm `openkubes`, client `ok-mgmt`, which is public, uses PKCE, and has its groups mapper;
-- Cilium.
+E1 is a dedicated OpenKubes VM + released BYOH v1.2.0 workload cluster on Hetzner. Use one control-plane VM and one worker, with no HA. Codex owns infrastructure provisioning. Claude owns native OIDC and Secret-bound Developer token qualification. Both tracks use the same private API and cluster UID. Neither track runs on ok-mgmt. The existing clusters, Access Gateway and RC.48 remain unchanged.
 
-Everything added is **dedicated, additive and removable**.
+Before provisioning, verify:
 
-| Role | Keycloak group (new) | Kubernetes subject | Grant on ok-mgmt |
-|---|---|---|---|
-| Super Admin | `openkubes-platform-admins` | Group `oidc:openkubes-platform-admins` | ClusterRoleBinding `openkubes-pilot-platform-admins` → `cluster-admin`. **Applied only after MFA is verified (§3).** |
-| Developer | `openkubes-developers` | Group `oidc:openkubes-developers` | RoleBinding → Role `openkubes-developer` in `pilot-app-dev` |
+- Released CLI and bound runtime pins, a compatible OK-managed BYOH management and audit path, and the reviewed AMD64 OK-VM controller, chart and VM API compatibility. If a separate management host is necessary, include it in the reviewed change window.
+- Capacity and placement for both VMs, explicit host ownership, storage and private endpoint reservations, and safe cleanup. Reuse existing networking where possible. Pin guest identities, verify the private API route and TLS from the operator, manager and worker, and verify issuer DNS, TLS, discovery and JWKS from the new control plane. Record the workload cluster UID before testing.
+- A pilot-only kubeadm configuration with native OIDC and the TokenRequest lifetime settings specified in [PR #615](https://github.com/openkubes/openkubes/pull/615). Keep the certificate recovery path and verify it after applying the configuration.
+- Independent review of the exact inputs, an agreed change window and a cleanup plan scoped to recorded resource identities. Stop if preflight requires changes to existing clusters or a shared service configuration beyond the agreed scope.
 
-**Test users:**
-- `pilot-admin`: member of `openkubes-platform-admins`, with OTP.
-- `pilot-dev`: member of `openkubes-developers`, no MFA.
-- `pilot-none`: no group.
+## Authority and identity
 
-Existing groups, including `platform-admins`, are **not** reused, so no existing identity gains authority.
+- **Super Admin:** a pilot-only Keycloak identity with MFA and a dedicated issuer/client trust configuration. The workload API server accepts the exact issuer, pilot audience, immutable `sub`, prefixed group and signed MFA assurance verified during qualification. An independent platform admin applies the temporary `cluster-admin` binding to the approved pilot group only after the MFA gate. Record both owner and independent approval of this cluster-scope exception.
+- **Developer:** the test identities and stock kubectl flow are specified in [PR #615](https://github.com/openkubes/openkubes/pull/615). The platform administrator manages declarative per-Developer RoleBindings. The Console has no RBAC write permissions and issues no credentials in this pilot.
+- Native Kubernetes RBAC remains authoritative. Static, reviewed pilot manifests stand in for the ADR-046 AccessAssignment and GitOps workflow for this exercise. Existing Console roles, realms and client settings are preserved.
 
-## Unchanged (explicit)
+## Super Admin qualification
 
-These stay exactly as they are:
+1. Verify recovery certificate access and that pilot OIDC discovery and JWKS work from the control plane. Verify the signed token's issuer, audience, subject, group and MFA assurance and confirm the API server's effective identity.
+2. With a fresh browser session and empty kubelogin cache, verify that a missing MFA proof cannot authenticate as the privileged identity. Check enrollment-time sessions, refresh and other enabled grant paths. Keep the privileged binding absent until the checks pass.
+3. Apply the pilot-only binding and prove the required native RBAC access. Verify wrong issuer or audience and expired credentials are denied, and measure group and binding revocation for new requests. Record established-watch behavior separately.
+4. Remove the pilot privileged binding at the end of the run and verify denial before cleaning up its pilot identity objects. Remove only run-owned resources and credentials. Use the same cluster identity and evidence record for the Developer track.
 
-- control plane: the API-server flags and the authentication configuration file;
-- Talos machine config, Cilium, networking;
-- realm-wide Keycloak settings: token and session lifespans, authentication flows, required actions, identity providers;
-- the `ok-mgmt` client and every other client;
-- existing users, groups, bindings and workloads;
-- the Console, RC.48, and ok-console #252/#253.
-
-## Relation to ADR-046 (pilot only)
-
-| ADR-046 | Pilot position |
-|---|---|
-| D-046-2: target RBAC is the only authority | **Kept.** |
-| D-046-6: no Kubernetes credential in the Console | **Kept.** The Console is not involved. |
-| D-046-3: GitOps intent | **Excepted.** Static manifests in this PR, applied by hand with an operator context during the change window. |
-| D-046-4 and §4: "Any future cluster-scope preset needs a separate ADR with two-person approval" | **Excepted for one grant:** `cluster-admin` for `oidc:openkubes-platform-admins`, whose only member is `pilot-admin`. **Two-person approval:** the owner and the independent reviewer, both recorded on this PR before the binding is applied. |
-| §4.1: admission policies P1–P3 | **Not used.** The controls are Pod Security `restricted`, a default-deny NetworkPolicy, and the absence of RBAC, Namespace and Node verbs. |
-| MFA | ADR-046 §3.3 and Decision 1 cover Local accounts. For this pilot, the owner requires MFA for the test Super Admin; Developers need none. |
-
-## 1. Objects (`platform/access/pilot/`)
-
-`access.yaml`, applied with `kubectl apply --server-side`. Every object carries the label `access.openkubes.io/pilot=two-role`.
-
-- **Namespace `pilot-app-dev`:**
-  - `pod-security.kubernetes.io/{enforce,warn,audit}=restricted`, at version `latest`;
-  - a default-deny NetworkPolicy for ingress and egress;
-  - the `default` ServiceAccount has `automountServiceAccountToken: false` and no bindings.
-- **Role `openkubes-developer`** in `pilot-app-dev`, with no `aggregationRule`:
-
-  | API group | Resources | Verbs |
-  |---|---|---|
-  | `apps` | deployments | get, list, watch, create, update, patch, delete |
-  | `apps` | deployments/scale | get, update, patch |
-  | `apps` | replicasets | get, list, watch |
-  | `""` | pods | get, list, watch |
-  | `""` | pods/log | get |
-  | `""` | configmaps | get, list, watch, create, update, patch, delete |
-  | `""` | services, events | get, list, watch |
-
-  **Deferred:**
-  - Service writes, Secrets and direct pod creation;
-  - exec, attach and port-forward;
-  - jobs, PVCs and ingresses;
-  - NetworkPolicies, ServiceAccounts, and everything cluster-scoped.
-
-  `pilot-app-dev` is a shared trust boundary. It holds synthetic data only.
-- **RoleBinding `openkubes-developers`** → Role `openkubes-developer`, subject Group `oidc:openkubes-developers`.
-- **`admin-binding.yaml`**, applied separately and only after §3 passes: ClusterRoleBinding `openkubes-pilot-platform-admins` → `cluster-admin`, subject Group `oidc:openkubes-platform-admins`.
-
-The Keycloak changes are targeted Admin REST calls through the same port-forward and Vault-escrowed admin credential as OK-99:
-
-- create the two groups;
-- create the three users with required action `CONFIGURE_TOTP` for `pilot-admin` only;
-- add the memberships.
-
-The existing `make realm` target is **not** used, because it also reconciles existing clients.
-
-## 2. Before anything is applied: baseline, isolation plan, rollback
-
-1. **Change window.** Agreed with Codex and Suchit (ok-mgmt and Keycloak users), announced on OK-214. About 60 minutes.
-2. **Baseline** (read-only, saved to evidence). Each list is hashed and its count recorded.
-   - **ok-mgmt:**
-     - the API-server flags;
-     - nodes and readiness;
-     - namespaces;
-     - every ClusterRoleBinding and RoleBinding as a sorted (kind, namespace, name, roleRef, subjects) list;
-     - the existing `oidc:` bindings;
-     - Cilium status.
-   - **Keycloak:**
-     - realm token and session lifespans;
-     - the browser and direct-grant flows;
-     - required actions and identity providers;
-     - the group list;
-     - for every client: `directAccessGrantsEnabled`, `standardFlowEnabled`, device grant, standard token exchange, `serviceAccountsEnabled`, `publicClient`, and its protocol mappers (looking for any audience mapper that emits `ok-mgmt`);
-     - the user count.
-3. **Targeted rollback**, prepared and dry-run before apply. `rollback.sh` with a bounded timeout and owned objects only:
-   - delete the ClusterRoleBinding `openkubes-pilot-platform-admins`;
-   - delete the namespace `pilot-app-dev`, which removes its Role, RoleBinding, NetworkPolicy and workloads;
-   - delete the Keycloak users `pilot-admin`, `pilot-dev` and `pilot-none`, and the groups `openkubes-platform-admins` and `openkubes-developers`.
-
-   Each deletion is selected by exact name, plus the pilot label where one exists. The script then re-runs the baseline and compares it. The ClusterRoleBinding can be deleted in seconds, independently of everything else, as the emergency lever.
-4. **Go or no-go gates before Developer access:**
-   - the namespace and NetworkPolicy exist;
-   - isolation check N1 (§4) passes;
-   - and only then is the Developer RoleBinding applied.
-
-## 3. MFA gate for the test Super Admin
-
-All of these must pass **before** `admin-binding.yaml` is applied.
-
-| # | Check | Expected |
-|---|---|---|
-| M1 | The owner signs in **interactively** as `pilot-admin` through kubelogin on client `ok-mgmt`. The required action enrolls an OTP authenticator. A read-only Admin API call confirms the user has an `otp` credential. | OTP credential present |
-| M2 | A second sign-in without the OTP code | Refused at the OTP step |
-| M3 | Realm browser flow, read-only: its conditional OTP subflow (`Condition - user configured`) is `CONDITIONAL`, and the OTP form inside it is `REQUIRED`. This is Keycloak's default, verified here, not changed. | Matches |
-| M4 | **Bypass paths for an `ok-mgmt`-audience token, read-only plus negative tests:** | |
-| | a) Password grant on `ok-mgmt` | `unauthorized_client` (`directAccessGrantsEnabled=false`, provisioning default) |
-| | b) Device authorization grant on `ok-mgmt` | Disabled, and refused |
-| | c) Standard token exchange into audience `ok-mgmt`, from `ok-mgmt` and from any other client | Disabled on every client, and refused |
-| | d) Any other client whose audience mapper or client scope emits `aud: ok-mgmt` | None found in the baseline |
-| | e) `serviceAccountsEnabled` on `ok-mgmt` | `false` |
-| | f) Identity providers or brokered first-login flows in the realm | None. If any exist, their flows are recorded, and the gate fails unless they enforce OTP. |
-| | g) A password grant on any other direct-grant-enabled client, for `pilot-admin` | The resulting token's `aud` is not `ok-mgmt`. The API server refuses it with 401. |
-
-If any M check fails, the ClusterRoleBinding is not applied and the Super Admin part is **NO-GO**. The Developer part can still be qualified. Nothing is changed in Keycloak to make a check pass: no realm or client change, so it is reported instead.
-
-**Residual risk, stated:** a Keycloak realm administrator can still impersonate users or change flows. That is an existing trust in Keycloak administrators, and the pilot does not change it.
-
-## 4. Qualification checks
-
-Tokens come from interactive kubelogin sign-ins on client `ok-mgmt` (authorization code with PKCE; OTP for `pilot-admin`). The kubelogin cache directory is a dedicated, temporary directory that is removed afterwards.
-
-| # | Check |
-|---|---|
-| **Isolation** | |
-| N1 | **Cilium enforces the policy, and Developer workloads are isolated.** An admin-run synthetic probe and an echo pod in `pilot-app-dev`, with `restricted`-compliant specs and IP targets. **Before** the default-deny policy, the probe reaches the echo pod (positive control). **After** it, connections fail to: the echo pod, the API server, the Keycloak MetalLB address, a pod IP in another namespace, and a public IP. The control plane's OIDC path is unaffected (I1). |
-| I1 | Control-plane OIDC still works: unchanged API-server flags, and T1 passes. |
-| **Identity** | |
-| T1 | `kubectl auth whoami` returns `oidc:` + the ID token's `sub`, and `oidc:` + its `groups`, for each test user. The username is never the email. |
-| T2 | `pilot-none` can't act in `pilot-app-dev` or anywhere else. Only discovery and self-checks work. |
-| **Super Admin (only after §3)** | |
-| T3 | `pilot-admin` can administer the cluster: nodes, `kube-system`, RBAC. Shown with **read and dry-run only** (`--dry-run=server`) outside the pilot namespace. Nothing outside the pilot is changed. |
-| **Developer** | |
-| T4 | `pilot-dev` can, in `pilot-app-dev`: create, scale, update and delete a Deployment; manage ConfigMaps; read Services, pods, logs and events. |
-| T5 | `pilot-dev` is denied in every other namespace. Also denied: cluster reads of nodes, namespaces and RBAC objects; Service, Secret, Role, RoleBinding, NetworkPolicy, ServiceAccount and `serviceaccounts/token` writes; Namespace patches; direct pods; `exec`, `attach`, `portforward`; `impersonate`, `escalate`, `bind`. |
-| T6 | Privileged, hostPath, hostNetwork, hostPID, root and added-capability Deployments get no pods (PodSecurity `FailedCreate`). A compliant Deployment runs. |
-| T7 | `default` in `pilot-app-dev` has only built-in permissions and no bindings. Pods have no token mounted. |
-| **Revocation (new requests; open connections not promised)** | |
-| T8 | Deleting the RoleBinding denies `pilot-dev`'s **same valid token** (403). Restoring the binding allows it again. |
-| T9 | Removing `pilot-dev` from the group: a token issued before the removal keeps working until `exp`. This actual behaviour is recorded with the realm's **existing** lifespan, which is not changed. A token issued after the removal gets 403. |
-| T10 | An expired token gets 401. So do a tampered token and a token with a wrong audience (for example from another client). |
-| T11 | An open watch during T8 and T9 is observed and recorded. There is no promise it ends. |
-| **Credentials** | |
-| T12 | The test kubeconfig contains only a kubelogin `exec` block (`--token-cache-dir` set to the temporary directory). It has no token, password, client secret or certificate. |
-| T13 | Afterwards, no pilot token or cache remains on the workstation. |
-| **Preservation** | |
-| P1 | After qualification, the baseline matches again, apart from the declared pilot objects. No existing binding, group, client, flow or lifespan changed. Existing `oidc:` users and x509 access still work (read-only check). |
-
-## 5. After qualification
-
-- The owner decides whether to **keep** the two groups and bindings as the first live increment, or **roll back** (§2.3).
-- In either case, the test users are deleted (or their passwords are rotated and they are disabled).
-- The long-term ADR-046 simplification is proposed separately.
-
-## Limitations
-
-1. **Revocation acts on new requests.** Group removal takes effect at token expiry, with the realm's unchanged lifespan. Open streams are not guaranteed to end.
-2. **Keycloak administrators remain fully trusted.** They can impersonate users and change flows.
-3. **Developers have no MFA**, by decision.
-4. **Admin mistakes are caught by review only:** no admission policies.
-5. **One namespace, no team separation.**
-6. **ok-mgmt has a single control plane.** The pilot doesn't touch it, but ok-mgmt availability bounds the pilot.
-7. **Workstation prerequisites** (OK-99 precedent): WireGuard to ok-mgmt and Keycloak, and a hosts entry for `keycloak.ok-shared.internal`.
+The qualification results inform a separate architecture decision. This pilot does not select the eventual Developer credential architecture or authorize Console implementation.
