@@ -2,6 +2,8 @@
 
 **Status:** E1 approved in principle. Provisioning requires successful preflight, independent review and an agreed change window. This document approves no live action.
 
+**Outcome (2026-12-21):** qualified on E1 (receipts on this PR) and accepted by the owner, including the negative MFA test. No privileged binding remains. E1 and the pilot Keycloak objects are retained for Console development. The decision is recorded in [ADR-046 amendment: two-role access](ADR-Platform-046-amendment-two-role-access.md) (#615).
+
 **Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214). [PR #615](https://github.com/openkubes/openkubes/pull/615) carries the no-code Developer credential evaluation on the same pilot.
 
 ## Environment and ownership
