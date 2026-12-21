@@ -18,11 +18,11 @@
 |---|---|---|
 | kubeconfig | Console-issued opaque token. Server = the gateway listener. | Token from the Kubernetes TokenRequest API, bound to a per-credential anchor Secret. Server = the cluster API. |
 | Request path | **Through the Console gateway** for every kubectl call | **kubectl → API server directly.** The Console only issues credentials. |
-| Identity in Kubernetes | Impersonated exact user (`ok-access:<hash>`), with the gateway ServiceAccount as impersonator | `system:serviceaccount:openkubes-access:dev-<account>`, plus a per-token credential ID (JTI) in user extras (to be verified, Q8) |
+| Identity in Kubernetes | Impersonated exact user (`ok-access:<hash>`), with the gateway ServiceAccount as impersonator | `system:serviceaccount:openkubes-access:dev-<account>`, plus a per-token credential ID (JTI) in user extras (verified on E1, Q8) |
 | Per-Developer isolation | A per-user RoleBinding in the user's namespace. The gateway's impersonation ClusterRole needs each user's name in `resourceNames`, re-rendered per user. | A per-Developer RoleBinding in their namespace naming their own ServiceAccount. No change to the issuer role per user. |
-| Individual revocation | Database flag, checked on every request (immediate) | Delete the anchor Secret. The API server rejects tokens whose bound object is gone (latency measured, Q3). |
+| Individual revocation | Database flag, checked on every request (immediate) | Delete the anchor Secret. The API server rejects tokens whose bound object is gone (E1: 401 within ~10 s, Q3). |
 | Revoke-all | Database: all grants of the account | Stop issuance and delete the ServiceAccount. An operator may recreate it for an explicit re-enable. The old UID stays invalid (Q4) |
-| Lifetime | Console policy (default 30 days, or Never) | Proposed Developer default 8 hours, server-side maximum 24 hours. Review actual issued lifetimes (Q5/Q7). |
+| Lifetime | Console policy (default 30 days, or Never) | Proposed Developer default 8 hours, server-side maximum 24 hours. E1: signed 28800 s; above 24 h is denied by admission or capped at 86400 s (Q5/Q7). |
 | Cluster-side privilege held by the Console | Worker ServiceAccount token: `impersonate` on the named users, plus renewal of its own token | Issuer identity: named `create` on `serviceaccounts/token` for pre-provisioned Developers and only required anchor Secret operations in `openkubes-access`. No RBAC writes or ServiceAccount lifecycle permissions. |
 | If the Console is compromised | Can act as any impersonable Developer. It sits in the data path, so it can also read or alter responses. | Can mint tokens for any Developer ServiceAccount: the union of Developer namespaces. Cannot change bindings or create ServiceAccounts. The issuer is outside the data path and subject to the 24-hour server maximum. |
 | Console outage | kubectl stops for every Developer | Existing kubeconfigs keep working. Only new downloads stop. |
@@ -110,6 +110,43 @@ Every check records timestamps. Latency loops issue one request every 250 ms wit
 | Native qualification Q1–Q9, C1 | 0.5 d | E1 |
 | Joint decision write-up (Claude and Codex) | 0.25 d | Q results |
 | *Later, not now:* implement the chosen path, including the #252/#253 P1 fixes | A: about 6–8 d (gateway generalization + P1). B: about 4–6 d (issuer adapter + P1b + schema). | Decision |
+
+## E1 results (2026-12-21)
+
+Measured on E1 (Kubernetes v1.36.6, Cilium, Keycloak 26.6.4) at #614 `4aeb494` and this PR's `909bfc3`. The restricted evidence is in Engineering Evidence (`e1-access-qualification-20261221`).
+
+| Property | B. Native bound token (measured) | Super Admin native OIDC + MFA (#614, measured) |
+|---|---|---|
+| Client | Stock kubectl; the kubeconfig holds only server, CA and `token` | kubelogin `exec` (Super Admins only) |
+| Identity and audit | `system:serviceaccount:openkubes-access:dev-a` with `credential-id: JTI=…`. The issuance audit event carries `issued-credential-id`, which matches the later writes. No token bodies in audit. | `oidc:<sub>`, groups `oidc:<group>` |
+| Isolation | Per-Developer RoleBinding: own namespace only. Denied in other namespaces, Secrets, exec, port-forward, RBAC, token minting and cluster scope. | `cluster-admin` only through the pilot group binding, and only with MFA |
+| MFA | n/a (Developer) | API server rejects tokens without signed `amr ∋ otp`. Enrollment-session tokens and their refresh get 401; refresh after the 600 s AMR max age gets 401; realm SSO does not satisfy the pilot flow; other grants are refused |
+| Lifetime | 8 h issued exactly (`exp-iat=28800`, equal to `status.expirationTimestamp`). Over 24 h: denied by admission (guarded namespace) or capped at 86400 s by the server. | ID token 300 s; OTP proof usable for 600 s |
+| Expiry cutoff | Works until exp+61.9 s; 401 at exp+62.6 s (~60 s ServiceAccount leeway, clock skew 0.01 s) | 401 at exp+0.2 s |
+| Individual revocation | Anchor delete → 401 in 7.4 s cold, 9.5–9.9 s warm (authentication cache); siblings unaffected | Binding delete → 403 in 0.2 s for the same token |
+| Revoke-all | ServiceAccount delete → 401 in 1.3 s. Same-name recreation does not revive old tokens. | Group removal: the live token works until `exp` (≤300 s); refresh and new logins get 403 |
+| Established streams | **A watch opened before revocation keeps streaming** (Kubernetes authenticates per request; bounded by the server's watch timeout) | Same after binding removal (T11) |
+| Legacy-token bypass (Q6b) | Denied at admission before storage (7 malformed or legacy variants); a valid empty anchor is accepted | n/a |
+| Issuance guard (Q6c) | Unbound, no UID, cross-Developer anchor, foreign audience, >24 h and wrong UID are denied before issuance | n/a |
+| Workload guard (Q6d) | Developer pods must be token-free, use the default ServiceAccount and the reviewed image | n/a |
+| Network (Q9) | Cilium enforces default-deny; the API, node, kubelet and outside endpoints are blocked from Developer pods | n/a |
+| System workloads (S1) | Pods started before the flags keep **1-year** projected tokens until restarted. After restart, 3607 s tokens, Ready. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
+
+## Proposed decision (Claude; for Codex agreement and owner approval)
+
+**Adopt B, native Secret-bound ServiceAccount tokens, for plugin-free Developer access. Keep native OIDC with API-server-enforced signed MFA for Super Admins.** Keep the Access Gateway unchanged and not retired, as the existing path for clusters the Developer workstation cannot reach directly.
+
+Why B:
+- It met every requirement natively on E1: stock kubectl, bounded lifetime, individual revocation within about 10 s, revoke-all within about 1 s, per-Developer isolation, per-credential audit.
+- The Console stays out of the request path. Its cluster privilege is bounded by RBAC and three admission policies, so its compromise radius is the union of Developer namespaces for at most 24 h, with no RBAC or ServiceAccount lifecycle.
+- A needs the gateway generalized, plus its P1 fixes, and keeps the Console in the data path.
+
+Conditions carried into implementation:
+1. Set `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false` at cluster bootstrap. Ship `access.yaml` and `admission.yaml` with every enabled cluster.
+2. The Console reports a revocation as complete only after Kubernetes confirms it. It writes revocation intent and audit to PostgreSQL first, then deletes the anchor or ServiceAccount (UID-pinned, idempotent), then confirms with a probe. Allow ~10 s for the authentication cache and ~60 s of expiry leeway in user-facing text.
+3. Already-open watches survive revocation for both roles. State this, and keep Developer watch scope limited to their own namespace.
+4. Super Admin AMR max age: 600 s means re-authentication about every 10 minutes. The owner decides the production value.
+5. Restart system workloads once after enabling the flags, never `cilium` and `kube-proxy` together, or configure Cilium with a direct API endpoint.
 
 ## Decision gate
 
