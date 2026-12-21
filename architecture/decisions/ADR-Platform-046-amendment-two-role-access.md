@@ -46,7 +46,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 
 - **Individual credential:** the Console deletes the credential's anchor by UID. The E1 API returned 401 to new requests in about 7–10 s after deletion. This is measured cache behavior, not an instantaneous cutoff.
 - **Self-service revoke-all:** the Console commits durable intent and audit, serializes with issuance for that account and cluster, and reconciles **every tracked anchor by UID**. Completion is reported only after Kubernetes confirms it.
-- **Emergency revoke-all:** the **platform administrator** first disables the issuer, then deletes the compromised Developer ServiceAccount UID. New requests get 401 within about 1–10 s across runs. Same-name recreation does not revive old tokens.
+- **Emergency revoke-all:** the **platform administrator** contains issuance first (see *Containment*), then deletes the compromised Developer ServiceAccount UID. New requests get 401 within about 1–10 s across runs. Same-name recreation does not revive old tokens.
 - **Super Admin:**
   - Binding removal denies the next request (0.2 s).
   - Group removal takes effect on refresh and new login. An already-issued ID token keeps its group until `exp` (300 s).
@@ -66,42 +66,117 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 
 **Preserved unchanged:**
 - Local login and local user management: account creation, activation, deactivation, admin password reset and self-service password change, roles, last-admin guards, sessions and audit.
-- **Keycloak stays optional for Console login.** Native OIDC with Keycloak is needed only for the Super Admin *Kubernetes* path, not for signing in to the Console.
+- **Keycloak stays optional for Console login.** Native OIDC with Keycloak is needed only for the Super Admin *Kubernetes* path.
+- **The Access Gateway is unchanged,** including its all-revision revocation.
 
 **How an authorized Developer gets a native credential:** this works identically for Local and OIDC Console accounts.
 
-1. **The platform admin authorizes it declaratively (GitOps), per enabled cluster:**
-   - a ServiceAccount `dev-<accountId>` in `openkubes-access`, mapped to the Console account;
+1. **The platform admin provisions the cluster side (GitOps):**
+   - ServiceAccount `dev-<accountId>` in `openkubes-access`;
    - a RoleBinding in the Developer's namespace(s);
-   - the account name added to the issuer Role's `resourceNames`.
+   - the name added to the issuer Role.
 
    The Console does not write RBAC.
-2. **The Developer signs in to the Console.** Local password or OIDC, with the existing session and assurance rules.
-3. **They use Download or Copy on the cluster page.**
-   - The Console checks that the account is active and holds the existing kubeconfig permission, and that the account's ServiceAccount exists on that cluster. If it doesn't, the page says "not provisioned on this cluster".
-   - It then creates the anchor and returns a server/CA/token kubeconfig (8 h default, ≤24 h).
+2. **A Super Admin records the mapping in the Console.** The record holds the stable Console account, tenant, enrollment, cluster UID, and the approved ServiceAccount name **and UID**. It is audited. A ServiceAccount name, or a successful TokenRequest, is **not** a mapping.
+3. **The Developer signs in** (Local password or OIDC) and uses **Download** or **Copy**. The Console requires all of the following:
+   - an active account;
+   - the existing kubeconfig permission;
+   - an enabled cluster;
+   - a mapping record.
+
+   Without the record, the page says "not provisioned on this cluster".
 4. **Revocation and the account lifecycle:**
-   - **Per credential:** the existing Revoke and admin revoke delete that credential's anchor.
-   - **Revoke kubeconfigs, account deactivation or role removal:** revoke **all** of the account's anchors on every cluster through the reconciler. Kubernetes cannot see Console account state, so deactivation must actively revoke.
-   - **Password change or reset:** keeps today's semantics (sessions end; credentials are unchanged).
+   - **Per credential:** deletes that credential's anchor.
+   - **Revoke kubeconfigs, Console deactivation, or permission removal:** in one transaction, blocks further issuance for the account and durably queues **all** of its grants for revocation.
+   - **Password change or reset:** keeps today's semantics.
+   - **External IdP changes** (for example removal from a Keycloak group) do **not** revoke native credentials unless the Console observes them as an account-state change. Tokens then lapse at expiry (≤24 h). An IdP entitlement hook is backlog.
 
-## Minimal Console implementation plan (not approved; estimate only)
+## First implementation slice (E1; not approved; KISS)
 
-Reuse #252/#253 (credential inventory, Download/Copy/Revoke, admin Users → Kubeconfigs, cap, lifetime policy, audit), the existing kubeconfig generator, and the OIDC kubelogin kubeconfig.
+**KISS is an explicit requirement.** The slice is:
+- one working, secure end-to-end integration on E1 with **one configured native issuer**;
+- reuse of the pinned Kubernetes TLS transport (`access-gateway/renewal.mjs` request path), the authoritative enrollment catalogue and connection tuple, the #252/#253 credential surfaces, and the existing PostgreSQL and audit plumbing;
+- **no** new UI pages, services, data stores, provider frameworks, cross-cluster scheduler, RBAC writer, Producer change, or HA/production features.
 
-| # | Increment | Reuse | Effort |
-|---|---|---|---|
-| 1 | Extract compatible changes from #252/#253 with the relevant fixes: check clipboard capability before issuance, keep failed delivery revocable, 0600 guidance, and migration 015 owns final validation. Direct revoke-all keys on the account and cluster across revisions. Preserve the existing Gateway path and its separate revocation requirements. | UI, store, tests | 0.5–1 d |
-| 2 | Additive migration: credential rows gain `cluster_id`, `anchor_name`, `anchor_uid`, `service_account_uid` and `revocation_state` (Pending/Confirmed); `token_digest` becomes nullable. | 015/016 schema | 0.5 d |
-| 3 | **Issuer adapter** behind the existing Download/Copy. It maps the Console account to its pre-provisioned ServiceAccount, creates the anchor `<sa>-cred-<grantId>` (the UID comes back in the create response), calls TokenRequest (8 h default, ≤24 h), and renders a server/CA/token kubeconfig. It stores metadata only. | `bff/kubeconfig/generate.mjs`, lifetime policy, cap | 1–1.5 d |
-| 4 | **Revocation reconciler.** Durable intent and audit come first, then UID-pinned, idempotent anchor deletion with retry, then confirmed completion from verified Kubernetes state. Keep the operation pending if the API is unreachable or invalidation is unconfirmed. Self-service revoke-all is serialized with issuance. The existing deactivate and role-change paths enqueue account-wide revocation. | Existing revoke routes, local user lifecycle and audit | 1 d |
-| 5 | **Issuer identity (owner: an existing approved, scoped per-cluster identity; no daily manual rotation).** Proposed, pending Codex review: reuse the OK-261 gateway worker credential pattern for a separate `console-issuer` ServiceAccount. Pinned enrollment endpoint, CA and UID; a one-time initial ≤1 h token at enablement; automatic self-renewal through `access-gateway/renewal.mjs`; RBAC `create` on its own token only; plus a fourth admission policy limiting self-renewal to the API audience and ≤1 h. Recovery after a Console outage longer than about 1 h is one new initial token. | `access-gateway/profile.mjs`, `renewal.mjs`, `ok258-access-rbac.mjs` | 0.5–1 d |
-| 6 | Qualification on E1 (Q1–Q9 against the Console instead of kubectl), independent review by Codex, then owner acceptance. | E1 scripts | 1–1.5 d |
+### Issuer identity (P1: isolated lifecycle)
 
-**Total: about 4.5–6 person-days (Claude)** for one E1-shaped cluster with the approved private issuer path and credential source already available. Estimate a new cross-cluster issuer credential lifecycle separately.
+**Identity and configuration:**
+- A dedicated `openkubes-system/console-issuer` ServiceAccount, separate from the gateway worker's identity and custody.
+- One native-issuer profile in the existing profile format, bound to installation, tenant and enrollment, plus cluster UID, issuer ServiceAccount UID and API audience.
 
-**Owner decisions (2026-12-21):** issuer as above; native Download uses the existing kubeconfig permission plus explicit per-cluster account provisioning; Super Admin MFA interval 10 minutes on E1, with production qualified separately. **Implementation waits for the owner's explicit GO.**
+**Renewal:**
+- **Its own in-memory state, keyed by that profile generation.** The gateway's module-global credential state is not reused.
+- A replaced or disabled profile cancels in-flight work and discards the old token.
+- A timer renews at one third of the remaining lifetime, with bounded backoff, and does not depend on credential reads.
+- Each renewed token is checked for subject, ServiceAccount UID, audience and ≤3600 s before use.
+- **Readiness fails closed for native issuance only.** The Gateway is unaffected.
 
-**Outside the Console, owned by Codex:** the BYOH and cluster bootstrap flags and manifests, and the Super Admin `AuthenticationConfiguration` option in the template, about 1–2 d.
+**Seed:**
+- A ≤1 h TokenRequest in a protected, read-only mount. It is never written back, logged or stored in PostgreSQL.
+- **A restart after the mounted seed has expired requires an operator reseed, even after a brief restart.** A continuous credential source is backlog.
 
-No new UI pages. The visible changes are a "Revocation pending" state and a "not provisioned on this cluster" message. Local login, local user management and optional Keycloak sign-in are unchanged, and their existing tests must stay green.
+**Admission (fourth Fail/Deny policy):**
+- It matches TokenRequests for exactly `openkubes-system/console-issuer`, including the bootstrap seed.
+- It requires exactly one audience, the API audience, and `expirationSeconds` ≤3600.
+
+### Containment (P1: three separate actions)
+
+| Action | Who | Effect |
+|---|---|---|
+| **Stop renewal** | Platform admin removes the renewal RoleBinding | Future self-renewal fails. Issuance continues until the current issuer token expires (≤1 h). Issued Developer credentials are unaffected. |
+| **Contain issuance (emergency)** | Super Admin turns native issuance off for the cluster in the Console. The platform admin removes the issuer's mint and renew bindings and deletes the exact `console-issuer` UID. | No new issuance. The issuer token is invalid after propagation (about 1–10 s observed). Issued Developer credentials are **not** revoked by this. |
+| **Revoke Developer credentials** | The reconciler deletes known anchors by UID. Where untracked issuance is suspected, the platform admin deletes and recreates the affected Developer ServiceAccounts. | 401 after propagation (about 1–10 s observed) |
+
+**Pending revocations after the issuer is disabled:** the platform admin deletes the listed anchors by UID (the Console shows them as pending), or completes them after a verified reseed. **Issuance is never re-enabled just to drain pending work.**
+
+### Provisioning, ordering and durability (P1)
+
+1. **Pre-checks:** the mapping record and an active, permitted account, under the account's row lock. Deactivation takes the same lock, so they serialize.
+2. **Journal first:** journal the grant with the deterministic anchor name `<sa>-cred-<grantId>` (state `Starting`) and audit it.
+3. **Create the anchor** and persist its UID **before** minting.
+   - If the create result is lost (UID unknown), the grant stays pending. The reconciler deletes the empty anchor by its deterministic name.
+   - The issuer never mints without a persisted UID, and gets no Secret read access.
+4. **Mint the token** with the anchor's name and UID. **Pin the returned claims:**
+   - ServiceAccount name and UID equal the mapping;
+   - the bound Secret name and UID equal the anchor;
+   - audience and lifetime as requested.
+
+   Any mismatch (for example a replaced object) fails closed and compensates.
+5. **Commit before returning:** commit `Issued` metadata and audit, then return the bearer. A mint or audit failure schedules durable, UID-scoped compensation. The bearer never reaches PostgreSQL, logs or error bodies.
+
+The connection uses the catalogue's approved endpoint, CA and cluster UID. There is no second endpoint or CA authority.
+
+### Increments
+
+| # | Increment | Effort |
+|---|---|---|
+| 0 | Extract the compatible #252/#253 surfaces with the open fixes. Preserve migration 015 validation and the Gateway's all-revision revocation. | 1 d |
+| 1 | Additive migration in the existing schema: native grant columns (cluster UID, anchor name and UID, ServiceAccount UID, state), the mapping record, and the per-cluster enable flag (off by default). | 0.5 d |
+| 2 | Native issuance with the ordering above, behind the existing Download/Copy | 1.5–2 d |
+| 3 | Reconciler: UID-precondition deletes, deterministic-name cleanup, pending/confirmed states, and deactivation/permission-removal queuing | 1 d |
+| 4 | The isolated native issuer lifecycle and the fourth admission policy | 1.5–2.5 d |
+| 5 | Focused tests for the new boundaries, an E1 end-to-end run through the Console, local-only login with Keycloak off, and Gateway regression. Unchanged boundaries reuse the completed E1 qualification. | 1–1.5 d |
+
+**About 6–8 Console person-days.** Separately, about 1–2 days of cluster policy and bootstrap work (Codex).
+
+**Issuer qualification:**
+- wrong namespace, name, audience or TTL, and missing fields;
+- idle renewal, restart, profile replacement, and disable while in flight;
+- two profiles with an identical subject and audience must not cross;
+- metadata-only Kubernetes audit for TokenRequests;
+- no bearer in PostgreSQL, logs or error bodies.
+
+**Owner decisions (2026-12-21):**
+1. Issuer: an existing approved, scoped per-cluster identity, with no daily manual rotation.
+2. Native Download: the existing kubeconfig permission plus explicit per-cluster account provisioning.
+3. Super Admin MFA interval: 10 minutes on E1; production is qualified separately.
+
+**Implementation waits for the owner's explicit GO.**
+
+**Backlog (deferred):**
+- a mapping UI;
+- multi-cluster issuers and scheduling;
+- a continuous issuer credential source without reseeding;
+- an IdP entitlement hook;
+- HA and production policy (lifetime, AMR max age);
+- Gateway changes.
