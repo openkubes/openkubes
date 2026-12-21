@@ -5,7 +5,10 @@
 - The owner approved the target architecture in principle on 2026-12-21.
 - Codex agreed in its independent review ([#615](https://github.com/openkubes/openkubes/pull/615), [#614](https://github.com/openkubes/openkubes/pull/614)).
 - **Console implementation, production adoption and Gateway retirement are not approved.**
-- **Pending:** the owner's personal acceptance on E1, and final cleanup of the pilot fixtures.
+- **Owner personal acceptance on E1, 2026-12-21:**
+  - **Passed:** the Developer path (stock kubectl, isolation, revocation), Super Admin OIDC login with MFA, and the Super Admin RBAC lifecycle (binding activated and removed by Codex, denial confirmed).
+  - **Pending:** the negative MFA test.
+- **E1 stays available** for Console development and integration testing. Fixture cleanup is deferred.
 
 **Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214)
 
@@ -59,6 +62,29 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 5. **MFA freshness.** The AMR max age (pilot: 600 s) bounds how long an OTP proof can yield accepted tokens through refresh. Refreshes that lose signed MFA assurance require a fresh sign-in. An ID token issued before the cutoff can still authenticate until its own expiry. The production value is an owner decision.
 6. **Reachability.** Developer workstations need a network path to the private API, for example a VPN. Otherwise use the Access Gateway.
 
+## Console login and local Developers
+
+**Preserved unchanged:**
+- Local login and local user management: account creation, activation, deactivation, admin password reset and self-service password change, roles, last-admin guards, sessions and audit.
+- **Keycloak stays optional for Console login.** Native OIDC with Keycloak is needed only for the Super Admin *Kubernetes* path, not for signing in to the Console.
+
+**How an authorized Developer gets a native credential:** this works identically for Local and OIDC Console accounts.
+
+1. **The platform admin authorizes it declaratively (GitOps), per enabled cluster:**
+   - a ServiceAccount `dev-<accountId>` in `openkubes-access`, mapped to the Console account;
+   - a RoleBinding in the Developer's namespace(s);
+   - the account name added to the issuer Role's `resourceNames`.
+
+   The Console does not write RBAC.
+2. **The Developer signs in to the Console.** Local password or OIDC, with the existing session and assurance rules.
+3. **They use Download or Copy on the cluster page.**
+   - The Console checks that the account is active and holds the existing kubeconfig permission, and that the account's ServiceAccount exists on that cluster. If it doesn't, the page says "not provisioned on this cluster".
+   - It then creates the anchor and returns a server/CA/token kubeconfig (8 h default, ≤24 h).
+4. **Revocation and the account lifecycle:**
+   - **Per credential:** the existing Revoke and admin revoke delete that credential's anchor.
+   - **Revoke kubeconfigs, account deactivation or role removal:** revoke **all** of the account's anchors on every cluster through the reconciler. Kubernetes cannot see Console account state, so deactivation must actively revoke.
+   - **Password change or reset:** keeps today's semantics (sessions end; credentials are unchanged).
+
 ## Minimal Console implementation plan (not approved; estimate only)
 
 Reuse #252/#253 (credential inventory, Download/Copy/Revoke, admin Users → Kubeconfigs, cap, lifetime policy, audit), the existing kubeconfig generator, and the OIDC kubelogin kubeconfig.
@@ -68,7 +94,7 @@ Reuse #252/#253 (credential inventory, Download/Copy/Revoke, admin Users → Kub
 | 1 | Extract compatible changes from #252/#253 with the relevant fixes: check clipboard capability before issuance, keep failed delivery revocable, 0600 guidance, and migration 015 owns final validation. Direct revoke-all keys on the account and cluster across revisions. Preserve the existing Gateway path and its separate revocation requirements. | UI, store, tests | 0.5–1 d |
 | 2 | Additive migration: credential rows gain `cluster_id`, `anchor_name`, `anchor_uid`, `service_account_uid` and `revocation_state` (Pending/Confirmed); `token_digest` becomes nullable. | 015/016 schema | 0.5 d |
 | 3 | **Issuer adapter** behind the existing Download/Copy. It maps the Console account to its pre-provisioned ServiceAccount, creates the anchor `<sa>-cred-<grantId>` (the UID comes back in the create response), calls TokenRequest (8 h default, ≤24 h), and renders a server/CA/token kubeconfig. It stores metadata only. | `bff/kubeconfig/generate.mjs`, lifetime policy, cap | 1–1.5 d |
-| 4 | **Revocation reconciler.** Durable intent and audit come first, then UID-pinned, idempotent anchor deletion with retry, then confirmed completion from verified Kubernetes state. Keep the operation pending if the API is unreachable or invalidation is unconfirmed. Self-service revoke-all is serialized with issuance. | Existing revoke routes and audit | 1 d |
+| 4 | **Revocation reconciler.** Durable intent and audit come first, then UID-pinned, idempotent anchor deletion with retry, then confirmed completion from verified Kubernetes state. Keep the operation pending if the API is unreachable or invalidation is unconfirmed. Self-service revoke-all is serialized with issuance. The existing deactivate and role-change paths enqueue account-wide revocation. | Existing revoke routes, local user lifecycle and audit | 1 d |
 | 5 | Reuse an existing approved short-lived per-cluster workload or worker identity for issuance where available. Any named issuer self-renewal requires separate review of admission scope, custody and shutdown, and qualification beyond E1's Developer TokenRequest tests. | Gateway renewal approach | 0.5 d if an approved mechanism is available |
 | 6 | Qualification on E1 (Q1–Q9 against the Console instead of kubectl), independent review by Codex, then owner acceptance. | E1 scripts | 1–1.5 d |
 
@@ -76,4 +102,4 @@ Reuse #252/#253 (credential inventory, Download/Copy/Revoke, admin Users → Kub
 
 **Outside the Console, owned by Codex:** the BYOH and cluster bootstrap flags and manifests, and the Super Admin `AuthenticationConfiguration` option in the template, about 1–2 d.
 
-No new UI pages. The only visible change is a "Revocation pending" state.
+No new UI pages. The visible changes are a "Revocation pending" state and a "not provisioned on this cluster" message. Local login, local user management and optional Keycloak sign-in are unchanged, and their existing tests must stay green.
