@@ -33,7 +33,7 @@
 
 ### Environment: one dedicated OpenKubes VM + BYOH pilot
 
-Use the E1 cluster defined in [#614](https://github.com/openkubes/openkubes/pull/614): Hetzner, released OK CLI v1.2.0, one control plane and one worker, no HA. Codex owns E1 infrastructure. Claude owns the two qualification tracks. Provisioning is contingent on successful preflight, independent review and an agreed change window. Use native OIDC with MFA for Super Admin on this same pilot API. Reserve the kubeadm certificate for controlled bootstrap and recovery. No qualification on ok-mgmt.
+Use the E1 cluster defined in [#614](https://github.com/openkubes/openkubes/pull/614): Hetzner, released OK CLI v1.2.0, one control plane and one worker, no HA. Codex owns E1 infrastructure. Claude owns the two qualification tracks. E1 provisioning passed preflight and independent review. The owner waived a formal change window for the agreed E1 DEV scope. Use native OIDC with MFA for Super Admin on this same pilot API. Reserve the kubeadm certificate for controlled bootstrap and recovery. No qualification on ok-mgmt.
 
 The dedicated pilot API server uses `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false`. The latter disables the legacy projected-token extension that can otherwise exceed the configured maximum. The proposed Developer issuance default is 8 hours. Compare TokenRequest status with signed `iat` and `exp`. Verify system pods can start, renew projected credentials and continue authenticated API calls with the new token. Do not apply these settings to existing clusters.
 
@@ -94,7 +94,7 @@ Every check records timestamps. Latency loops issue one request every 250 ms wit
 |---|---|---|
 | UI: Download, Copy, Revoke kubeconfigs; admin Users → Kubeconfigs; cap; lifetime policy | Reused as is | Reused as is |
 | Credential table (015/016): grant, account, issued, expires, revoked, label, `last_used_at` | Reused | Reused with a different meaning: grant = anchor Secret, plus a cluster column. `token_digest` is no longer needed (column nullable, additive). `last_used_at` is not available natively; drop it or take it from audit logs. |
-| **P1a** revoke-all across profile revisions | **Required fix** (Codex) | **Mostly moot:** no profile revision binds the token. Revoke-all blocks issuance and invalidates the old ServiceAccount UID. |
+| **P1a** revoke-all across profile revisions | **Required fix** (Codex) | Track and reconcile every anchor for the account and cluster across revisions. Self-service leaves the ServiceAccount intact. |
 | **P1b** revocation gated by durable audit | **Required fix** | **Required fix:** commit revocation intent and its audit in PostgreSQL before idempotent, UID-pinned Kubernetes reconciliation. Report pending until Kubernetes invalidation is confirmed. Retry safely after partial failure and record confirmed completion separately. |
 | Clipboard issuance (Codex, #253) | Required: check capability before issuing; failed delivery stays revocable | Same |
 | 0600 file guidance (Codex, #253) | Required | Same |
@@ -106,7 +106,7 @@ Every check records timestamps. Latency loops issue one request every 250 ms wit
 
 | Step | Effort | Gate |
 |---|---|---|
-| E1: Hetzner OK-VM + BYOH v1.2.0 pilot cluster (first Hetzner BYOH run) | 1–2 d, with risk on a first run | Successful preflight, independent review and agreed change window per #614 |
+| E1: Hetzner OK-VM + BYOH v1.2.0 pilot cluster (first Hetzner BYOH run) | 1–2 d, with risk on a first run | Preflight and independent review passed. The owner waived a formal change window for this E1 DEV pilot. |
 | Native qualification Q1–Q9, C1 | 0.5 d | E1 |
 | Joint decision write-up (Claude and Codex) | 0.25 d | Q results |
 | *Later, not now:* implement the chosen path, including the #252/#253 P1 fixes | A: about 6–8 d (gateway generalization + P1). B: about 4–6 d (issuer adapter + P1b + schema). | Decision |
@@ -130,7 +130,9 @@ Measured on E1 (Kubernetes v1.36.6, Cilium, Keycloak 26.6.4) at #614 `4aeb494` a
 | Issuance guard (Q6c) | Unbound, no UID, cross-Developer anchor, foreign audience, >24 h and wrong UID are denied before issuance | n/a |
 | Workload guard (Q6d) | Developer pods must be token-free, use the default ServiceAccount and the reviewed image | n/a |
 | Network (Q9) | Cilium enforces default-deny; the API, node, kubelet and outside endpoints are blocked from Developer pods | n/a |
-| System workloads (S1) | The pre-restart samples still held old **1-year** extended projected tokens. Healthy **3607 s** replacement credentials were verified after restart. **Natural same-Pod renewal observed** at 17:12Z: all 7 system pods, same names, 0 restarts. Each received a new 3607 s token about 48 min after the previous one (80 % of its lifetime), and all stayed Ready. Bootstrap flags avoid retaining extended tokens. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
+| System workloads (S1) | The pre-restart samples still held old **1-year** extended projected tokens. Healthy **3607 s** replacement credentials were verified after restart. Natural renewal observed on all seven original system Pod UIDs across both nodes, with identical container IDs and restart counts. Each received a new 3607 s token after about 48–49 min, and all remained Ready. Bootstrap flags avoid retaining extended tokens. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
+
+The parent `ok-infra` baseline comparison found that `longhorn-static` had been replaced before E1 access qualification. Managed fields are consistent with Longhorn reconciliation. The original deletion trigger is unknown. No current PV, PVC or E1 root volume references the class. The restricted baseline comparison is in Engineering Evidence.
 
 ## Decision (owner approved in principle 2026-12-21; Codex agreed)
 
@@ -139,12 +141,12 @@ Recorded as [ADR-046 amendment: two-role access](ADR-Platform-046-amendment-two-
 **Adopt B, native Secret-bound ServiceAccount tokens, for plugin-free Developer access. Keep native OIDC with API-server-enforced signed MFA for Super Admins.** Keep the Access Gateway unchanged and not retired, as the existing path for clusters the Developer workstation cannot reach directly.
 
 Why B:
-- It met every requirement natively on E1: stock kubectl, bounded lifetime, individual revocation within about 10 s, revoke-all within about 1 s, per-Developer isolation, per-credential audit.
-- The Console stays out of the request path. Its cluster privilege is bounded by RBAC and three admission policies, so its compromise radius is the union of Developer namespaces for at most 24 h, with no RBAC or ServiceAccount lifecycle.
+- It met every requirement natively on E1: stock kubectl, bounded lifetime, individual anchor revocation within about 10 s, emergency ServiceAccount revocation in about 1–10 s, per-Developer isolation, and per-credential audit. The proposed Console reconcile loop still needs implementation and testing.
+- The Console stays out of the request path. RBAC and issuer admission bound a compromise to the approved Developer identities. An active compromised issuer can keep minting until containment. Each issued token has a signed maximum lifetime of 24 h. The issuer cannot change RBAC or manage ServiceAccounts.
 - A needs the gateway generalized, plus its P1 fixes, and keeps the Console in the data path.
 
 Conditions carried into implementation:
-1. Set `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false` at cluster bootstrap. Ship `access.yaml` and `admission.yaml` with every enabled cluster.
+1. Set `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false` at cluster bootstrap. The platform administrator installs the equivalent reviewed controls per enabled cluster. The E1 manifests are qualification fixtures.
 2. **ServiceAccount deletion stays with the platform administrator.**
    - **Console self-service revoke-all:** commits durable intent and audit, serializes with issuance for the account and cluster, and reconciles every tracked anchor by UID. It reports completion only after Kubernetes confirms it.
    - **Platform emergency revoke-all:** disables the issuer before deleting the compromised account UID.
@@ -152,8 +154,8 @@ Conditions carried into implementation:
    - **Issuer compromise:** permits new issuance until it is contained.
 3. **Open watches** can continue to receive data after new requests are denied, for both roles. No guaranteed maximum stream lifetime was measured. Choose this path only for capabilities where that is acceptable. A use case that needs immediate stream termination needs separate evidence of that control.
 4. Super Admin AMR max age: 600 s means re-authentication about every 10 minutes. The owner decides the production value.
-5. Restart system workloads once after enabling the flags, never `cilium` and `kube-proxy` together, or configure Cilium with a direct API endpoint.
+5. For an existing cluster, account for previously issued projected tokens and verify replacement or rotation. Avoid restarting `cilium` and `kube-proxy` together, or configure Cilium with a direct API endpoint.
 
 ## Decision gate
 
-Review the shared E1 qualification evidence before selecting the Developer architecture. Compare measured revocation and expiry, isolation, issuer privileges, system-workload compatibility and operational cost. Keep the existing Access Gateway, RC.48 and existing clusters unchanged. No Console implementation is authorized by E1.
+The owner approved the target architecture in principle after independent review of the shared E1 evidence. Personal acceptance and separate implementation approval remain pending. Keep the existing Access Gateway, RC.48 and existing clusters unchanged. No Console implementation is authorized by E1.
