@@ -1,0 +1,6 @@
+# Apply ONLY after the MFA gate (ADR-Platform-046 pilot §4, M1–M4) has passed.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: openkubes-pilot-platform-admins, labels: { access.openkubes.io/pilot: byoh-two-role } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
+subjects: [{ apiGroup: rbac.authorization.k8s.io, kind: Group, name: "oidc:openkubes-platform-admins" }]
