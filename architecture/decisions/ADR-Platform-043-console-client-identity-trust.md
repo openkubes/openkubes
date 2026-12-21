@@ -217,10 +217,10 @@ Producer Service hostname. The CA key is held in a Kubernetes Secret in
 `openkubes-console`. A holder of that key can impersonate the Producer to the
 Console, but the key does not confer Console client identity.
 
-Remote enrolled Producers retain their 31-day self-signed, leaf-pinned
-certificates and must re-enroll before expiry until automated enrollment
-rotation is available. Console client identity is unchanged. This amendment
-does not authorize a live change.
+Remote enrolled Producers retain their 30-day self-signed, leaf-pinned
+certificates (enrollment accepts at most 31 days remaining) and must re-enroll
+before expiry until automated enrollment rotation is available. Console client
+identity is unchanged. This amendment does not authorize a live change.
 
 ## Scope of this record
 
