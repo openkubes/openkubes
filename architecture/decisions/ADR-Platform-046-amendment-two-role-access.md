@@ -6,8 +6,8 @@
 - Codex agreed in its independent review ([#615](https://github.com/openkubes/openkubes/pull/615), [#614](https://github.com/openkubes/openkubes/pull/614)).
 - **Console implementation, production adoption and Gateway retirement are not approved.**
 - **Owner personal acceptance on E1, 2026-12-21:**
-  - **Passed:** the Developer path (stock kubectl, isolation, revocation), Super Admin OIDC login with MFA, and the Super Admin RBAC lifecycle (binding activated and removed by Codex, denial confirmed).
-  - **Pending:** the negative MFA test.
+  - **Complete and passed:** the Developer path (stock kubectl, isolation, revocation), Super Admin OIDC login with MFA, and the Super Admin RBAC lifecycle (binding activated and removed by Codex, denial confirmed).
+  - **Negative MFA:** invalid and empty OTP submissions were rejected. A fresh password + OTP login then returned the expected identity and group, and `get nodes` was Forbidden without a binding.
 - **E1 stays available** for Console development and integration testing. Fixture cleanup is deferred.
 
 **Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214)
