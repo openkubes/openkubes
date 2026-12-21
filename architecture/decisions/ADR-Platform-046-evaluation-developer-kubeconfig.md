@@ -124,15 +124,17 @@ Measured on E1 (Kubernetes v1.36.6, Cilium, Keycloak 26.6.4) at #614 `4aeb494` a
 | Lifetime | 8 h issued exactly (`exp-iat=28800`, equal to `status.expirationTimestamp`). Over 24 h: denied by admission (guarded namespace) or capped at 86400 s by the server. | ID token 300 s; OTP proof usable for 600 s |
 | Expiry cutoff | Works until exp+61.9 s; 401 at exp+62.6 s (~60 s ServiceAccount leeway, clock skew 0.01 s) | 401 at exp+0.2 s |
 | Individual revocation | Anchor delete → 401 in 7.4 s cold, 9.5–9.9 s warm (authentication cache); siblings unaffected | Binding delete → 403 in 0.2 s for the same token |
-| Revoke-all | ServiceAccount delete → 401 in 1.3 s. Same-name recreation does not revive old tokens. | Group removal: the live token works until `exp` (≤300 s); refresh and new logins get 403 |
-| Established streams | **A watch opened before revocation keeps streaming** (Kubernetes authenticates per request; bounded by the server's watch timeout) | Same after binding removal (T11) |
+| Revoke-all | ServiceAccount delete → 401 in about **1–10 s** across runs (1.3 s; Codex's independent two-live-token run 9.97 s and 10.06 s). Same-name recreation does not revive old tokens. | Group removal: the live token works until `exp` (≤300 s); refresh and new logins get 403 |
+| Established streams | **A watch opened before revocation keeps receiving data** while new requests are denied. E1 did not measure a guaranteed maximum stream lifetime. | Same after binding removal (T11) |
 | Legacy-token bypass (Q6b) | Denied at admission before storage (7 malformed or legacy variants); a valid empty anchor is accepted | n/a |
 | Issuance guard (Q6c) | Unbound, no UID, cross-Developer anchor, foreign audience, >24 h and wrong UID are denied before issuance | n/a |
 | Workload guard (Q6d) | Developer pods must be token-free, use the default ServiceAccount and the reviewed image | n/a |
 | Network (Q9) | Cilium enforces default-deny; the API, node, kubelet and outside endpoints are blocked from Developer pods | n/a |
-| System workloads (S1) | Pods started before the flags keep **1-year** projected tokens until restarted. After restart, 3607 s tokens, Ready. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
+| System workloads (S1) | The pre-restart samples still held old **1-year** extended projected tokens. Healthy **3607 s** replacement credentials were verified after restart. Natural same-Pod renewal: see S1 rotation below. Bootstrap flags avoid retaining extended tokens. Restarting `cilium` and `kube-proxy` together broke the worker Cilium init; Codex fixed it with a direct API endpoint. | n/a |
 
-## Proposed decision (Claude; for Codex agreement and owner approval)
+## Decision (owner approved in principle 2026-12-21; Codex agreed)
+
+Recorded as [ADR-046 amendment: two-role access](ADR-Platform-046-amendment-two-role-access.md). **Pending:** personal acceptance and fixture cleanup. Console implementation needs separate owner approval.
 
 **Adopt B, native Secret-bound ServiceAccount tokens, for plugin-free Developer access. Keep native OIDC with API-server-enforced signed MFA for Super Admins.** Keep the Access Gateway unchanged and not retired, as the existing path for clusters the Developer workstation cannot reach directly.
 
@@ -143,8 +145,12 @@ Why B:
 
 Conditions carried into implementation:
 1. Set `--service-account-max-token-expiration=24h` and `--service-account-extend-token-expiration=false` at cluster bootstrap. Ship `access.yaml` and `admission.yaml` with every enabled cluster.
-2. The Console reports a revocation as complete only after Kubernetes confirms it. It writes revocation intent and audit to PostgreSQL first, then deletes the anchor or ServiceAccount (UID-pinned, idempotent), then confirms with a probe. Allow ~10 s for the authentication cache and ~60 s of expiry leeway in user-facing text.
-3. Already-open watches survive revocation for both roles. State this, and keep Developer watch scope limited to their own namespace.
+2. **ServiceAccount deletion stays with the platform administrator.**
+   - **Console self-service revoke-all:** commits durable intent and audit, serializes with issuance for the account and cluster, and reconciles every tracked anchor by UID. It reports completion only after Kubernetes confirms it.
+   - **Platform emergency revoke-all:** disables the issuer before deleting the compromised account UID.
+   - **Ranges for user-facing text:** about 1–10 s for revocation, a 24 h signed cap, and about 60 s of expiry leeway.
+   - **Issuer compromise:** permits new issuance until it is contained.
+3. **Open watches** can continue to receive data after new requests are denied, for both roles. No guaranteed maximum stream lifetime was measured. Choose this path only for capabilities where that is acceptable. A use case that needs immediate stream termination needs separate evidence of that control.
 4. Super Admin AMR max age: 600 s means re-authentication about every 10 minutes. The owner decides the production value.
 5. Restart system workloads once after enabling the flags, never `cilium` and `kube-proxy` together, or configure Cilium with a direct API endpoint.
 
