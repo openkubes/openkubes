@@ -1,0 +1,102 @@
+# Two-role access pilot: native admission guards (ValidatingAdmissionPolicy, no webhook). Platform administrator only.
+# Namespaces are matched by kubernetes.io/metadata.name, which the API server sets and callers cannot change.
+#
+# 1. Anchor guard (Q6b): openkubes-access holds only empty Opaque revocation anchors. A legacy
+#    kubernetes.io/service-account-token Secret is denied before storage, so no non-expiring token can exist.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: openkubes-access-anchor-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [openkubes-access] }]
+    resourceRules:
+    - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [secrets] }
+  validations:
+  - expression: "object.type == 'Opaque'"
+    message: "only Opaque credential anchors are allowed (no kubernetes.io/service-account-token)"
+  - expression: "!has(object.data) || size(object.data) == 0"
+    message: "credential anchors must be empty"
+  - expression: "!has(object.metadata.annotations) || object.metadata.annotations.all(k, !k.startsWith('kubernetes.io/service-account'))"
+    message: "service-account annotations are not allowed on anchors"
+  - expression: "!has(object.metadata.finalizers) || size(object.metadata.finalizers) == 0"
+    message: "finalizers would delay revocation"
+  - expression: "object.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?-cred-[a-z0-9]{1,40}$')"
+    message: "anchor name must be <serviceaccount>-cred-<id>"
+  - expression: >-
+      has(object.metadata.labels) && 'openkubes.io/credential-anchor' in object.metadata.labels &&
+      object.metadata.name.startsWith(object.metadata.labels['openkubes.io/credential-anchor'] + '-cred-')
+    message: "openkubes.io/credential-anchor label must name the anchor's ServiceAccount"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: openkubes-access-anchor-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { policyName: openkubes-access-anchor-guard, validationActions: [Deny] }
+---
+# 2. TokenRequest guard: every token minted in openkubes-access is bound to that Developer's own anchor
+#    (by name and UID), carries only the API audience and is at most 24 h. Checked before a token is issued.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: openkubes-access-tokenrequest-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [openkubes-access] }]
+    resourceRules:
+    - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [serviceaccounts/token] }
+  validations:
+  - expression: "has(object.spec.boundObjectRef) && has(object.spec.boundObjectRef.kind) && object.spec.boundObjectRef.kind == 'Secret'"
+    message: "token must be bound to a credential anchor Secret"
+  - expression: "has(object.spec.boundObjectRef) && has(object.spec.boundObjectRef.uid) && size(object.spec.boundObjectRef.uid) > 0"
+    message: "anchor UID is required"
+  - expression: "has(object.spec.boundObjectRef) && has(object.spec.boundObjectRef.name) && object.spec.boundObjectRef.name.startsWith(request.name + '-cred-')"
+    message: "anchor must belong to the requested ServiceAccount"
+  - expression: "!has(object.spec.audiences) || size(object.spec.audiences) == 0 || object.spec.audiences == ['https://kubernetes.default.svc.cluster.local']"
+    message: "only the API audience is allowed"
+  - expression: "has(object.spec.expirationSeconds) && object.spec.expirationSeconds <= 86400"
+    message: "at most 24 h"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: openkubes-access-tokenrequest-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { policyName: openkubes-access-tokenrequest-guard, validationActions: [Deny] }
+---
+# 3. Developer workload guard (pilot fixtures): token-free pods on the namespace default ServiceAccount, and only the
+#    reviewed, pre-loaded fixture image, so workloads cannot select an identity or trigger node-side pulls.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: openkubes-developer-workload-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [app-a, app-b] }]
+    resourceRules:
+    - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+    - { apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments, replicasets] }
+  variables:
+  - name: spec
+    expression: "object.kind == 'Pod' ? object.spec : object.spec.template.spec"
+  - name: images
+    expression: >-
+      variables.spec.containers.map(c, c.image) +
+      (has(variables.spec.initContainers) ? variables.spec.initContainers.map(c, c.image) : []) +
+      (has(variables.spec.ephemeralContainers) ? variables.spec.ephemeralContainers.map(c, c.image) : [])
+  validations:
+  - expression: "has(variables.spec.automountServiceAccountToken) && variables.spec.automountServiceAccountToken == false"
+    message: "automountServiceAccountToken must be false"
+  - expression: "!has(variables.spec.serviceAccountName) || variables.spec.serviceAccountName == 'default'"
+    message: "only the namespace default ServiceAccount is allowed"
+  - expression: >-
+      !has(variables.spec.volumes) || variables.spec.volumes.all(v, !has(v.projected) || !has(v.projected.sources) ||
+      v.projected.sources.all(s, !has(s.serviceAccountToken)))
+    message: "projected ServiceAccount tokens are not allowed"
+  - expression: "variables.images.all(i, i == 'registry.k8s.io/e2e-test-images/agnhost@sha256:352a050380078cb2a1c246357a0dfa2fcf243ee416b92ff28b44a01d1b4b0294')"
+    message: "only the reviewed pre-loaded fixture image is allowed"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: openkubes-developer-workload-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { policyName: openkubes-developer-workload-guard, validationActions: [Deny] }

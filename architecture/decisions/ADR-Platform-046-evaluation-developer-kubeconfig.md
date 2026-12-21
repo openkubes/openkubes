@@ -43,17 +43,23 @@ The dedicated pilot API server uses `--service-account-max-token-expiration=24h`
   - Pod Security `restricted` and default-deny NetworkPolicy.
   - No workloads; only platform admins may create pods.
   - ServiceAccounts `dev-a` and `dev-b` with `automountServiceAccountToken: false`.
-  - Empty anchor Secrets `cred-a1`, `cred-a2` and `cred-b1`, labelled `openkubes.io/credential-anchor`.
+  - Anchors are created by the issuer at issuance, named `<serviceaccount>-cred-<id>` (for example `dev-a-cred-a1`), empty, `Opaque` and labelled `openkubes.io/credential-anchor: <serviceaccount>`.
 - **Namespace `openkubes-system`:** ServiceAccount `console-issuer`, standing in for the Console. Role `credential-issuer` in `openkubes-access`:
   - only required anchor Secret operations in the dedicated credentials namespace;
   - named `create` on `serviceaccounts/token` for the two pre-provisioned accounts.
   - No RBAC writes or ServiceAccount creation or deletion. The platform administrator owns the per-Developer RoleBindings and ServiceAccount lifecycle. Verify those denials explicitly.
-- **Declarative manifests:** `platform/access/pilot-byoh/access.yaml` (all objects except the admin binding) and `admin-binding.yaml` (applied only after the #614 MFA gate). Client dry-run clean, not applied.
+- **Declarative manifests:**
+  - `platform/access/pilot-byoh/access.yaml`: all objects except the admin binding.
+  - `admission.yaml`: three native ValidatingAdmissionPolicies with `failurePolicy: Fail` and `Deny` bindings. Namespaces are matched by the API-server-set `kubernetes.io/metadata.name`.
+    - **Anchor guard:** in `openkubes-access`, only empty `Opaque` anchors with the name/label format above. No service-account annotations, no finalizers.
+    - **TokenRequest guard:** every TokenRequest in `openkubes-access` is bound to a Secret by name and UID. The name must be the requesting ServiceAccount's own `<sa>-cred-` prefix. Only the API audience, at most 24 h.
+    - **Developer workload guard:** in `app-a`/`app-b`, pods and their templates must set `automountServiceAccountToken: false`, use only the `default` ServiceAccount and no projected token, and use only the reviewed pre-loaded fixture image.
+  - `admin-binding.yaml`: applied only after the #614 MFA gate, by an independent platform admin.
 - **App namespaces `app-a` and `app-b`:** Pod Security `restricted` and default-deny NetworkPolicy. Each gets the Role `openkubes-developer` (the #614 rule set) and a **per-Developer** RoleBinding: `app-a` → `dev-a`, `app-b` → `dev-b`.
 - **Token issuance as `console-issuer`**, impersonated by the admin or through its own short-lived token:
 
   ```
-  kubectl create token dev-a -n openkubes-access --bound-object-kind Secret --bound-object-name cred-a1 --bound-object-uid <verified-anchor-uid> --duration 10m
+  kubectl create token dev-a -n openkubes-access --bound-object-kind Secret --bound-object-name dev-a-cred-a1 --bound-object-uid <uid returned by the anchor create> --duration 8h
   ```
 
   It is written into a plain kubeconfig: server, CA and `token`.
@@ -70,7 +76,9 @@ Every check records timestamps. Latency loops issue one request every 250 ms wit
 | Q4 | **Revoke-all.** With two live dev-a tokens, stop new issuance and have the platform administrator delete `dev-a`. Verify both tokens return 401 and dev-b still works. Recreating dev-a with the same name does not reactivate old credentials. | Sustained denial for both old credentials, latency recorded |
 | Q5 | **Actual expiry.** A token with `--duration 10m` works just before `exp` and gets 401 just after. Record the real cut-off and the clock skew. Check that the kubeadm API server does **not** extend it (extension applies to projected pod tokens only). | Effective cutoff recorded against `exp`, including clock leeway and a warmed authentication cache |
 | Q6 | **Issuer privileges.** `can-i --list` as `console-issuer`. It is denied: RoleBindings, `bind`, `escalate`, Secrets or tokens outside `openkubes-access`, and pods anywhere. | Only the issuer Role |
-| Q6b | **No legacy-token bypass.** As `console-issuer`, create a `kubernetes.io/service-account-token` Secret annotated for `dev-a`. The token controller may populate it, but the issuer cannot read it (no `get`, `list` or `watch` on Secrets). The platform administrator records whether it was populated, then deletes it. Developers have no Secret access. | Issuer cannot obtain a non-expiring token |
+| Q6b | **No legacy-token bypass, denied at admission.** As `console-issuer`: a valid empty anchor is accepted. The following are **denied before storage** and verified absent: a legacy `kubernetes.io/service-account-token` Secret, an Opaque Secret with a service-account annotation, a non-empty Secret, a finalizer, a malformed name, a label naming another Developer, and a missing marker. The same non-empty Secret is accepted in an unrelated pilot namespace, which shows the scope. The policy type-check report is clean. The issuer has no get/list/watch/update/patch on Secrets. | Denied by admission; no legacy token is ever created |
+| Q6c | **TokenRequest guard.** As `console-issuer`, the following are denied before a token is returned: unbound, bound without a UID, a cross-Developer anchor, a foreign audience, more than 24 h, and a wrong UID. | Denied |
+| Q6d | **Developer workload guard.** A Developer deployment is denied when it omits or enables token automount, selects another ServiceAccount, projects a token, or uses an unreviewed image. A compliant deployment runs token-free. | Denied / token-free |
 | Q7 | **Issuer blast radius and lifetime.** Verify named issuance, deny minting for an unrelated account, and measure an 8h request and a request above 24h. Review the signed lifetimes, projected-token renewal and system component health under the 24h ceiling. | 8h Developer default, signed lifetime at most 24h, no regression in system workloads |
 | Q8 | **Audit identity.** `kubectl auth whoami` with each token shows the ServiceAccount username and the per-token credential ID in extras. If the API-server audit log is enabled on the pilot, the issuance and use events correlate via credential ID, with anchor UID recorded in metadata and no token bodies logged. | Per-credential attribution shown |
 | Q9 | **Network isolation of Developer workloads.** The default-deny NetworkPolicy is enforced by the pilot's CNI, shown with a positive and then a negative probe. | Enforced, or recorded as NO-GO for that CNI |
