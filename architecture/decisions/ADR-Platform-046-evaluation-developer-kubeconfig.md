@@ -136,7 +136,7 @@ The parent `ok-infra` baseline comparison found that `longhorn-static` had been 
 
 ## Decision (owner approved in principle 2026-12-21; Codex agreed)
 
-Recorded as [ADR-046 amendment: two-role access](ADR-Platform-046-amendment-two-role-access.md). **Pending:** personal acceptance and fixture cleanup. Console implementation needs separate owner approval.
+Recorded as [ADR-046 amendment: two-role access](ADR-Platform-046-amendment-two-role-access.md). Personal acceptance passed. E1 and its fixtures are retained for development and acceptance. Console implementation needs separate owner approval.
 
 **Adopt B, native Secret-bound ServiceAccount tokens, for plugin-free Developer access. Keep native OIDC with API-server-enforced signed MFA for Super Admins.** Keep the Access Gateway unchanged and not retired, as the existing path for clusters the Developer workstation cannot reach directly.
 
@@ -158,4 +158,4 @@ Conditions carried into implementation:
 
 ## Decision gate
 
-The owner approved the target architecture in principle after independent review of the shared E1 evidence. Personal acceptance and separate implementation approval remain pending. Keep the existing Access Gateway, RC.48 and existing clusters unchanged. No Console implementation is authorized by E1.
+The owner approved the target architecture in principle after independent review of the shared E1 evidence. Personal acceptance passed. Implementation approval remains pending. Keep the existing Access Gateway, RC.48 and existing clusters unchanged. No Console implementation is authorized by E1.

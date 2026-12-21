@@ -67,7 +67,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 **Preserved unchanged:**
 - Local login and local user management: account creation, activation, deactivation, admin password reset and self-service password change, roles, last-admin guards, sessions and audit.
 - **Keycloak stays optional for Console login.** Native OIDC with Keycloak is needed only for the Super Admin *Kubernetes* path.
-- **The Access Gateway is unchanged,** including its all-revision revocation.
+- **The existing Access Gateway path is preserved.** Reused #252/#253 revocation work must cover all Gateway profile revisions.
 
 **How an authorized Developer gets a native credential:** this works identically for Local and OIDC Console accounts.
 
@@ -77,7 +77,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
    - the name added to the issuer Role.
 
    The Console does not write RBAC.
-2. **A Super Admin records the mapping in the Console.** The record holds the stable Console account, tenant, enrollment, cluster UID, and the approved ServiceAccount name **and UID**. It is audited. A ServiceAccount name, or a successful TokenRequest, is **not** a mapping.
+2. **The platform administrator supplies the mapping in owner-controlled configuration attached to the existing enrollment.** The record holds the stable Console account, tenant, enrollment, cluster UID, and the approved ServiceAccount name **and UID**. It is audited. A ServiceAccount name, or a successful TokenRequest, is **not** a mapping.
 3. **The Developer signs in** (Local password or OIDC) and uses **Download** or **Copy**. The Console requires all of the following:
    - an active account;
    - the existing kubeconfig permission;
@@ -87,7 +87,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
    Without the record, the page says "not provisioned on this cluster".
 4. **Revocation and the account lifecycle:**
    - **Per credential:** deletes that credential's anchor.
-   - **Revoke kubeconfigs, Console deactivation, or permission removal:** in one transaction, blocks further issuance for the account and durably queues **all** of its grants for revocation.
+   - **Revoke kubeconfigs:** fences in-flight issuance and durably queues all affected account grants in one transaction. A still-authorized user can request a new credential after reconciliation. **Console deactivation or permission removal:** denies new issuance and durably queues all affected grants across clusters in the same transaction.
    - **Password change or reset:** keeps today's semantics.
    - **External IdP changes** (for example removal from a Keycloak group) do **not** revoke native credentials unless the Console observes them as an account-state change. Tokens then lapse at expiry (≤24 h). An IdP entitlement hook is backlog.
 
@@ -102,12 +102,12 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 
 **Identity and configuration:**
 - A dedicated `openkubes-system/console-issuer` ServiceAccount, separate from the gateway worker's identity and custody.
-- One native-issuer profile in the existing profile format, bound to installation, tenant and enrollment, plus cluster UID, issuer ServiceAccount UID and API audience.
+- One native-issuer profile reuses the existing trusted connection fields and is bound to installation, tenant, enrollment, cluster UID, issuer ServiceAccount UID and API audience.
 
 **Renewal:**
 - **Its own in-memory state, keyed by that profile generation.** The gateway's module-global credential state is not reused.
 - A replaced or disabled profile cancels in-flight work and discards the old token.
-- A timer renews at one third of the remaining lifetime, with bounded backoff, and does not depend on credential reads.
+- A timer renews when one third of the issued lifetime remains, with bounded backoff, and does not depend on credential reads.
 - Each renewed token is checked for subject, ServiceAccount UID, audience and ≤3600 s before use.
 - **Readiness fails closed for native issuance only.** The Gateway is unaffected.
 
@@ -117,14 +117,14 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 
 **Admission (fourth Fail/Deny policy):**
 - It matches TokenRequests for exactly `openkubes-system/console-issuer`, including the bootstrap seed.
-- It requires exactly one audience, the API audience, and `expirationSeconds` ≤3600.
+- It requires exactly one audience, the approved API audience, and an effective `expirationSeconds` of at most 3600 after Kubernetes defaulting. Console requests the lifetime explicitly and verifies the returned lifetime.
 
 ### Containment (P1: three separate actions)
 
 | Action | Who | Effect |
 |---|---|---|
 | **Stop renewal** | Platform admin removes the renewal RoleBinding | Future self-renewal fails. Issuance continues until the current issuer token expires (≤1 h). Issued Developer credentials are unaffected. |
-| **Contain issuance (emergency)** | Super Admin turns native issuance off for the cluster in the Console. The platform admin removes the issuer's mint and renew bindings and deletes the exact `console-issuer` UID. | No new issuance. The issuer token is invalid after propagation (about 1–10 s observed). Issued Developer credentials are **not** revoked by this. |
+| **Contain issuance (emergency)** | The owner turns native issuance off in the existing enrollment configuration. The platform admin removes the issuer's mint and renew bindings and deletes the exact `console-issuer` UID. | No new issuance. The issuer token is invalid after propagation (about 1–10 s observed). Issued Developer credentials are **not** revoked by this. |
 | **Revoke Developer credentials** | The reconciler deletes known anchors by UID. Where untracked issuance is suspected, the platform admin deletes and recreates the affected Developer ServiceAccounts. | 401 after propagation (about 1–10 s observed) |
 
 **Pending revocations after the issuer is disabled:** the platform admin deletes the listed anchors by UID (the Console shows them as pending), or completes them after a verified reseed. **Issuance is never re-enabled just to drain pending work.**
@@ -134,7 +134,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 1. **Pre-checks:** the mapping record and an active, permitted account, under the account's row lock. Deactivation takes the same lock, so they serialize.
 2. **Journal first:** journal the grant with the deterministic anchor name `<sa>-cred-<grantId>` (state `Starting`) and audit it.
 3. **Create the anchor** and persist its UID **before** minting.
-   - If the create result is lost (UID unknown), the grant stays pending. The reconciler deletes the empty anchor by its deterministic name.
+   - If the create result is lost, the grant stays pending and no token is minted. The platform administrator uses the journaled name to verify ownership and delete the empty anchor with its UID precondition.
    - The issuer never mints without a persisted UID, and gets no Secret read access.
 4. **Mint the token** with the anchor's name and UID. **Pin the returned claims:**
    - ServiceAccount name and UID equal the mapping;
@@ -142,7 +142,7 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
    - audience and lifetime as requested.
 
    Any mismatch (for example a replaced object) fails closed and compensates.
-5. **Commit before returning:** commit `Issued` metadata and audit, then return the bearer. A mint or audit failure schedules durable, UID-scoped compensation. The bearer never reaches PostgreSQL, logs or error bodies.
+5. **Commit before returning:** under the same authorization fence used by revoke-all and account changes, recheck the account and permission, grant state, provisioning and enrollment/profile generation. Commit `Issued` metadata and audit before releasing the bearer. An intervening change cancels delivery and leaves the grant for reconciliation. A mint or audit failure schedules durable, UID-scoped compensation. The bearer never reaches PostgreSQL, logs or error bodies.
 
 The connection uses the catalogue's approved endpoint, CA and cluster UID. There is no second endpoint or CA authority.
 
@@ -151,18 +151,18 @@ The connection uses the catalogue's approved endpoint, CA and cluster UID. There
 | # | Increment | Effort |
 |---|---|---|
 | 0 | Extract the compatible #252/#253 surfaces with the open fixes. Preserve migration 015 validation and the Gateway's all-revision revocation. | 1 d |
-| 1 | Additive migration in the existing schema: native grant columns (cluster UID, anchor name and UID, ServiceAccount UID, state), the mapping record, and the per-cluster enable flag (off by default). | 0.5 d |
+| 1 | Additive migration in the existing schema: native grant columns (cluster UID, anchor name and UID, ServiceAccount UID, state), with per-cluster enablement and the mapping supplied by owner-controlled enrollment configuration (off by default). | 0.5 d |
 | 2 | Native issuance with the ordering above, behind the existing Download/Copy | 1.5–2 d |
-| 3 | Reconciler: UID-precondition deletes, deterministic-name cleanup, pending/confirmed states, and deactivation/permission-removal queuing | 1 d |
+| 3 | Reconciler: UID-precondition deletes, pending administrator cleanup for unknown UIDs, pending/confirmed states, and deactivation/permission-removal queuing | 1 d |
 | 4 | The isolated native issuer lifecycle and the fourth admission policy | 1.5–2.5 d |
 | 5 | Focused tests for the new boundaries, an E1 end-to-end run through the Console, local-only login with Keycloak off, and Gateway regression. Unchanged boundaries reuse the completed E1 qualification. | 1–1.5 d |
 
 **About 6–8 Console person-days.** Separately, about 1–2 days of cluster policy and bootstrap work (Codex).
 
 **Issuer qualification:**
-- wrong namespace, name, audience or TTL, and missing fields;
+- wrong namespace, name, audience or TTL, plus omitted fields to verify that defaulting still enforces the bound;
 - idle renewal, restart, profile replacement, and disable while in flight;
-- two profiles with an identical subject and audience must not cross;
+- a focused test that a late response from a replaced profile with the same subject and audience is discarded;
 - metadata-only Kubernetes audit for TokenRequests;
 - no bearer in PostgreSQL, logs or error bodies.
 
