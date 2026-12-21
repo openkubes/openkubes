@@ -1,6 +1,6 @@
 # ADR-Platform-046 pilot exception · Two-role OIDC access (disposable DEV)
 
-**Date:** 2026-12-21 (revision 2, after independent review)
+**Date:** 2026-12-21 (revision 3: owner's isolation clarifications added to revision 2)
 **Status:** Proposed. Approved in principle by the owner. Implementation waits for the independent re-review.
 **Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214)
 **Scope:** one disposable kind cluster, one disposable Keycloak, one namespace. Test identities and synthetic data only. There is no connectivity to production, Shared DEV or other local environments, and no credentials or data from them. Everything is removed after qualification.
@@ -46,9 +46,14 @@ Whether ADR-046 is simplified permanently is a separate decision, made after qua
 - Keycloak is published with `-p 127.0.0.1:8443:8443` only. Its management port is not published.
 - **Check I1:** `docker port` lists exactly these two endpoints, both on `127.0.0.1`.
 
+Isolation has two separate layers, verified separately:
+- **The control plane** (the kind node and its API server) must reach Keycloak for OIDC discovery and JWKS retrieval.
+- **Developer workloads** (pods in `app-dev`) must reach nothing.
+
 **Kubernetes:**
-- `app-dev` has a default-deny NetworkPolicy for both ingress and egress, enforced by kindnet's NetworkPolicy support in kind v0.33.
+- `app-dev` has a default-deny NetworkPolicy for both ingress and egress. It applies to pods only; the API server runs on the node's host network and is not affected.
 - Developers can't change NetworkPolicies, because the Role grants no verbs on them.
+- The CNI is kind's default kindnet, from the pinned node image (`kindnetd:v20250512-df8de77b` on the current okdev clusters; its ClusterRole includes `networkpolicies`). That it actually enforces policies is **proven by I2a**, not assumed.
 - The test workload image is loaded into the node beforehand (`kind load`, pinned digest), so nothing needs to be pulled.
 
 **No foreign credentials:**
@@ -56,15 +61,18 @@ Whether ADR-046 is simplified permanently is a separate decision, made after qua
 - It never reads or writes `~/.kube/config` and never uses another kube context.
 - It refuses to run if `docker context` is not the local default.
 
-**Check I2, run before the Developer RoleBinding is applied:**
-- **Probe pod.** A synthetic probe pod in `app-dev` runs as the admin with a `restricted`-compliant spec. It must fail to connect to:
-  - the Keycloak alias and the API server's service IP;
-  - `host.docker.internal:8787` (Console 8787);
-  - an `ok-local-*` node address on the `kind` network;
-  - a public address.
-- **Pilot node.** The pilot node must fail to reach the `ok-local-*` node addresses.
+**Checks before the Developer RoleBinding is applied.** All probes are run by the admin and connect by IP address, so a DNS failure can't be mistaken for isolation.
 
-If any probe connects, the script stops before Developer access is enabled, then tears everything down. Developer access is never enabled without a passing I2.
+| # | Check | Expected |
+|---|---|---|
+| I2a | **The CNI enforces NetworkPolicies.** A synthetic echo pod and a probe pod run in `app-dev`, both with `restricted`-compliant specs. Before the policy: the probe reaches the echo pod and the Keycloak container IP (positive control). After the default-deny policy: the same probes fail. | Reachable before, blocked after. If the positive control fails, or anything stays reachable after the policy, it's a **NO-GO**. The CNI is not changed within the pilot. |
+| I2b | **Developer workloads are isolated.** With the policy in place, the probe pod fails to connect to the Keycloak container IP, the API server (service IP and node IP), the Docker host gateway (`host.docker.internal`, Console 8787), an `ok-local-*` node address and a public IP. | Every connection fails. |
+| I2c | **The control plane keeps OIDC connectivity.** From the pilot node: `curl --cacert <pilot CA>` against `https://keycloak.localtest.me:8443/realms/pilot/.well-known/openid-configuration` and its `jwks_uri` both return 200. The API server log shows no OIDC provider errors after start. T1 later proves end-to-end token validation. | Discovery and JWKS succeed. |
+| I2d | **The control plane is separated from other local environments.** From the pilot node, connections to the `ok-local-*` node addresses on the `kind` network fail, because Docker isolates the two bridge networks. | Connections fail. |
+
+If any check fails, the script stops before Developer access is enabled, then tears everything down. Developer access is never enabled unless I2a–I2d pass.
+
+**Not restricted, and stated as a limitation:** the pilot node itself may reach the Docker host and the internet. Docker Desktop provides this by default, and the control plane needs only Keycloak. Neither the node nor Keycloak holds any credential or data from outside the pilot.
 
 ## 2. Minimal configuration
 
@@ -156,7 +164,7 @@ Tokens are fetched for each test user, then decoded locally. Their claims are re
 | T12 | The generated user kubeconfig contains only a kubelogin `exec` block, with `--token-cache-dir` inside `.pilot-state/`. It has no token, password, client secret or client certificate. |
 | T13 | **Cache cleanup.** Tokens and kubelogin caches exist only under `.pilot-state/` at mode 0600 or 0700. After `down` (C1), none remain, and nothing was written to `~/.kube/cache`. |
 | **Isolation and lifecycle** | |
-| I1, I2, C1 | As defined in §1 and §3. |
+| I1, I2a–I2d, C1 | As defined in §1 and §3. |
 
 ## 5. Known limitations
 
@@ -169,10 +177,11 @@ Tokens are fetched for each test user, then decoded locally. Their claims are re
 4. **Admin mistakes are caught by review only:** no admission policies.
 5. **One namespace, no team separation.** Developer rights are deliberately minimal.
 6. **kind only.** Talos and RKE2 are not qualified, Outbound-only clusters are not supported, and there is no Console integration.
-7. **Public DNS for `localtest.me`.** It is needed only for an optional manual kubelogin sign-in from the host. The scripted checks don't use public DNS.
+7. **The pilot node is not egress-restricted** (Docker Desktop default). Only Developer workloads are isolated by NetworkPolicy, and that enforcement is proven by I2a.
+8. **Public DNS for `localtest.me`.** It is needed only for an optional manual kubelogin sign-in from the host. The scripted checks don't use public DNS.
 
 ## Exit
 
-- **GO** requires every check (I1, I2, T1–T13, C1) to pass, recorded evidence, and no open high finding from the independent reviewer.
-- **NO-GO** on any failed isolation, denial or cleanup check (I1, I2, T2, T5–T7, T13, C1). The pilot is torn down and nothing is carried forward.
+- **GO** requires every check (I1, I2a–I2d, T1–T13, C1) to pass, recorded evidence, and no open high finding from the independent reviewer.
+- **NO-GO** on any failed isolation, denial or cleanup check (I1, I2a–I2d, T2, T5–T7, T13, C1). The pilot is torn down and nothing is carried forward.
 - After GO, the long-term ADR-046 simplification is proposed separately.
