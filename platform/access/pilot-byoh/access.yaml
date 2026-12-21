@@ -1,0 +1,196 @@
+# Two-role access pilot (ADR-Platform-046 pilot, BYOH on Hetzner). Applied by the platform administrator only.
+# Developers: native ServiceAccount tokens bound to per-credential anchor Secrets; per-Developer RoleBindings.
+# Not applied anywhere yet. Label every object for ownership-scoped cleanup.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openkubes-access
+  labels:
+    access.openkubes.io/pilot: byoh-two-role
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openkubes-system
+  labels:
+    access.openkubes.io/pilot: byoh-two-role
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app-a
+  labels:
+    access.openkubes.io/pilot: byoh-two-role
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app-b
+  labels:
+    access.openkubes.io/pilot: byoh-two-role
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# Developer identities: one ServiceAccount per Developer, lifecycle owned by the platform administrator.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dev-a, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role } }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dev-b, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role } }
+automountServiceAccountToken: false
+---
+# Per-credential revocation anchors: deleting one invalidates exactly the tokens bound to it.
+apiVersion: v1
+kind: Secret
+metadata: { name: cred-a1, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role, openkubes.io/credential-anchor: dev-a } }
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: cred-a2, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role, openkubes.io/credential-anchor: dev-a } }
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: cred-b1, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role, openkubes.io/credential-anchor: dev-b } }
+type: Opaque
+---
+# Stand-in for the Console issuer: may only create/delete anchors and mint tokens for named Developers.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: console-issuer, namespace: openkubes-system, labels: { access.openkubes.io/pilot: byoh-two-role } }
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: credential-issuer, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role } }
+rules:
+# Anchors only: create and delete. No get/list/watch, so the issuer can never read a legacy
+# kubernetes.io/service-account-token Secret that the token controller would populate (Q6b).
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [create, delete]
+# Named issuance for the pre-provisioned Developers only. No ServiceAccount lifecycle, no RBAC verbs.
+- apiGroups: [""]
+  resources: [serviceaccounts/token]
+  resourceNames: [dev-a, dev-b]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: credential-issuer, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: credential-issuer }
+subjects: [{ kind: ServiceAccount, name: console-issuer, namespace: openkubes-system }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: app-a, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: default, namespace: app-a }
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: openkubes-developer, namespace: app-a, labels: { access.openkubes.io/pilot: byoh-two-role } }
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [apps]
+  resources: [deployments/scale]
+  verbs: [get, update, patch]
+- apiGroups: [apps]
+  resources: [replicasets]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [pods/log]
+  verbs: [get]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [""]
+  resources: [services, events]
+  verbs: [get, list, watch]
+---
+# Per-Developer binding, declarative and owned by the platform administrator.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: openkubes-developer-dev-a, namespace: app-a, labels: { access.openkubes.io/pilot: byoh-two-role } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: openkubes-developer }
+subjects: [{ kind: ServiceAccount, name: dev-a, namespace: openkubes-access }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: app-b, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: default, namespace: app-b }
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: openkubes-developer, namespace: app-b, labels: { access.openkubes.io/pilot: byoh-two-role } }
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [apps]
+  resources: [deployments/scale]
+  verbs: [get, update, patch]
+- apiGroups: [apps]
+  resources: [replicasets]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [pods/log]
+  verbs: [get]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [""]
+  resources: [services, events]
+  verbs: [get, list, watch]
+---
+# Per-Developer binding, declarative and owned by the platform administrator.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: openkubes-developer-dev-b, namespace: app-b, labels: { access.openkubes.io/pilot: byoh-two-role } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: openkubes-developer }
+subjects: [{ kind: ServiceAccount, name: dev-b, namespace: openkubes-access }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: openkubes-access, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: openkubes-system, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
