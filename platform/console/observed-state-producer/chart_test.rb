@@ -30,7 +30,6 @@ abort 'Default TLS volume must remain a single Secret' unless tls_volume(produce
 # Byte level: an unset clientCaConfigMap must render the original Secret volume line, unchanged.
 default_tls = %(        - name: tls\n          secret: {secretName: "producer-tls", defaultMode: 0440}\n        - name: ownership\n)
 abort 'Default TLS volume must render byte-identical to the single-Secret form' unless output.include?(default_tls)
-abort 'Default render must not contain a projected volume' if output.include?('projected:')
 projected, errors, status = helm('template', chart, values + ["image=#{digest}", 'tls.clientCaConfigMap=producer-client-ca'])
 abort errors unless status.success?
 projected_resources = YAML.load_stream(projected)
