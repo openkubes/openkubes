@@ -2,8 +2,8 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-27
-- **Date updated:** 2026-11-13
-- **Decision scope:** Console client identity to the observed-state producer; design only
+- **Date updated:** 2026-12-21
+- **Decision scope:** Console client identity to the observed-state producer and ok-shared primary Producer serving trust; design only
 - **Tracking:** https://kubernauts.atlassian.net/browse/OK-210
 - **Related:** ADR-Platform-025, ADR-Platform-037
 
@@ -136,7 +136,7 @@ Pods while preserving approved rollouts; the trust boundary above still applies.
 | Direction | Source declaration | Required change |
 |:---|:---|:---|
 | Producer validates Console client | ok-console repository: `deploy/kubernetes/overlays/ok-shared-live/producer-deployment.yaml` | Replace the leaf Secret ca.crt projection with the client-trust ConfigMap: existing public CA, bounded old+new, then new-only. |
-| Console validates producer server | ok-console repository: `deploy/kubernetes/overlays/ok-shared-live/kustomization.yaml` | Split the coupled CA/cert/key projection. Keep existing server CA in the server-trust ConfigMap at OK_CONSOLE_OBSERVED_STATE_CA_FILE; change only client cert/key delivery. |
+| Console validates producer server | ok-console repository: `deploy/kubernetes/overlays/ok-shared-live/kustomization.yaml` | Split the coupled CA/cert/key projection. Keep server trust separate from client cert/key delivery; see the Producer serving trust amendment. |
 | Producer reload | `openkubes/platform/console/observed-state-producer/app.py` | Trust context is created at startup. Prove reload or automatic guarded rollout with consistent generations. |
 | Console reload | ok-console repository: `bff/adapters/mtlsFetch.mjs` | Trust context is created at source construction. Secret/CSI replacement alone is insufficient; prove consistent cert/key/trust loading. |
 
@@ -208,12 +208,26 @@ HTTPS, Vault HTTPS and webhook injection; coordinate [management OIDC](../../doc
 Defer only after new-only and explicit review of administrative reach; never restore
 server-root trust for Console client authentication. Old-root holders retain identity during overlap.
 
+## Producer serving trust amendment (OK-210, 2026-12-21)
+
+For the ok-shared primary Producer, a namespaced cert-manager Issuer backed by
+a dedicated serving CA issues and renews the serving leaf. The Console trusts
+the CA's public certificate instead of pinning the leaf and still verifies the
+Producer Service hostname. The CA key is held in a Kubernetes Secret in
+`openkubes-console`. A holder of that key can impersonate the Producer to the
+Console, but the key does not confer Console client identity.
+
+Remote enrolled Producers retain their 30-day self-signed, leaf-pinned
+certificates (enrollment accepts at most 31 days remaining) and must re-enroll
+before expiry until automated enrollment rotation is available. Console client
+identity is unchanged. This amendment does not authorize a live change.
+
 ## Scope of this record
 
 **Applies to:** Proposed design and repository declarations only; no cluster observation
 or live change for this revision. Installed authority/enforcement require the gates above.
 Each implementation requires review against the trust boundary, selected host and versions.
-Console→producer server trust stays on the old shared CA pending the separate follow-up.
+The Producer serving trust amendment applies only to the ok-shared primary source.
 Under CSI, transit Vault is needed per replica per renewal AND at every Pod start/reschedule.
 The producer accepts the URI among SANs; signing enforces exactness.
 

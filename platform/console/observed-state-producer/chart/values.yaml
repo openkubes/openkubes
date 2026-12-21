@@ -4,6 +4,8 @@ environmentId: ""
 tenantId: ""
 tls:
   existingSecret: ""
+  # Optional: a public ConfigMap containing client-ca.crt. Leave unset to use the Secret.
+  # clientCaConfigMap: producer-client-ca
 ingress:
   from: []
 outbound: null
