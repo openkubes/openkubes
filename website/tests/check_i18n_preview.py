@@ -135,6 +135,15 @@ def check(site, baseline):
     assert homes[1].find("meta", property="og:locale", content="de_DE")
     assert homes[1].find("meta", property="og:url", content=ORIGIN + "/de/")
     assert homes[1].find("video", poster="/media/openkubes-hero-light-poster.webp")
+    for home in homes:
+        assert len(home.find("details", **{"class": "ok-console-tour"})) == 1
+        assert home.find("source", media="(prefers-reduced-motion: no-preference)",
+                         srcset="/assets/images/console/openkubes-console-tour.gif")
+        still = home.find("img", src="/assets/images/console/openkubes-console-tour-still.png")
+        assert len(still) == 1 and still[0]["alt"]
+
+    german_console = Page(route_file(site, "/de/console/"))
+    assert sum(attrs.get("id") == "installer-option" for _, attrs in german_console.tags) == 1
 
     en_index = check_index(site, "", "en")
     de_index = check_index(site, "de", "de")

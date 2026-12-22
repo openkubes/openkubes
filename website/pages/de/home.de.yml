@@ -104,7 +104,9 @@ copy:
   Explore the architecture →: Architektur erkunden →
   Explore the platform: Die Plattform erkunden
   Meet the OpenKubes Console: Die OpenKubes Console kennenlernen
-  OpenKubes Console prototype — cluster inventory: Prototyp der OpenKubes Console mit Clusterinventar
+  Show or hide the walkthrough: Rundgang ein- oder ausblenden
+  OpenKubes Console development preview. The fleet overview shows cluster health and lifecycle states.: Entwicklungsvorschau der OpenKubes Console. Die Flottenübersicht zeigt den Zustand und die Lebenszyklusphase der Cluster.
+  Open the fleet overview as a still image: Flottenübersicht als Standbild öffnen
   Platform visibility, diagnostics and rehearsals of guarded operations.: Plattformzustand einsehen, Diagnosen durchführen und abgesicherte Betriebsabläufe erproben.
   Development preview · Local fixture-based evaluation available.: Entwicklungsvorschau · Lokal mit Testdaten evaluierbar.
   Explore Console: Console erkunden

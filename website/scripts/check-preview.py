@@ -108,13 +108,21 @@ def main():
     for retired in (".console-launch", ".demo-preview", ".chain", ".principle", ".repo-list", "ol.steps"):
         if retired in inline_css:
             raise SystemExit(f"Retired homepage CSS remains: {retired}")
-    # Homepage V2 retains the animated hero and one real Console screenshot.
+    # The homepage retains its animated hero and one Console walkthrough.
     if html.count('class="platform-hero"') != 1:
         raise SystemExit("Expected exactly one animated homepage hero")
     if html.count('id="ok-home-console-en"') != 1:
         raise SystemExit("Expected exactly one compact Console section")
-    if 'src="assets/images/console/ok-console-cluster-inventory.webp"' not in html:
-        raise SystemExit("Homepage Console screenshot missing")
+    showcase = html.split('<div id="ok-home-console-en"', 1)[1].split("</section>", 1)[0]
+    if '<details class="ok-console-tour" open>' not in showcase:
+        raise SystemExit("Homepage Console walkthrough control missing")
+    for filename, attribute in (
+        ("openkubes-console-tour.gif", 'media="(prefers-reduced-motion: no-preference)" srcset'),
+        ("openkubes-console-tour-still.png", "src"),
+    ):
+        asset = f"assets/images/console/{filename}"
+        if f'{attribute}="/{asset}"' not in showcase or not (SITE / asset).is_file():
+            raise SystemExit(f"Homepage Console walkthrough missing source or asset: {filename}")
     if "curl -fsSL https://get.openkubes.ai | sh" in html:
         raise SystemExit("Installer command belongs on the dedicated evaluation page")
     for anchor in ("about", "demos", "universe", "governance", "writing", "repos", "contribute", "supporters", "community"):

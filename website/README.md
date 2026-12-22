@@ -80,9 +80,9 @@ and the full non-deploying build command above for staging, placement, assets,
 legacy routes and production candidate checks. Browser QA also covers native
 modal focus/Escape behavior and responsive layouts.
 
-## Console page walkthrough
+## Console walkthrough
 
-The English and German Console pages share the original
+The English and German homepages and Console pages share the original
 [OpenKubes Console tour GIF](https://github.com/openkubes/ok-console/blob/efda9336a12811930c34e75f3c71cfcea8a3c4de/docs/images/openkubes-console-tour.gif)
 from upstream commit `efda9336a12811930c34e75f3c71cfcea8a3c4de`.
 The vendored file is [`openkubes-console-tour.gif`](assets/images/console/openkubes-console-tour.gif)
