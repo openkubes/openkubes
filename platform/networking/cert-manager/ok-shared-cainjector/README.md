@@ -74,13 +74,20 @@ E
   ) && { echo 'CHECK FAILED: accepted' >&2; return 1; }
   grep -F 'admission webhook "webhook.cert-manager.io" denied the request' <<< "$answer" || { echo "CHECK FAILED: $answer" >&2; return 1; }
 }
-injector() {   # rollout, lease holder, Pods and a log without "forbidden"
-  local log
+injector() {   # the only cainjector Pod leads and works, and its log has no "forbidden"; it lists Secrets only once it leads
+  local pod holder log end
   kubectl -n cert-manager rollout status deployment/cert-manager-cainjector --timeout=3m || return 1
-  kubectl -n kube-system get lease cert-manager-cainjector-leader-election -o jsonpath='{.spec.holderIdentity}{"\n"}' || return 1
-  kubectl -n cert-manager get pods -o custom-columns=NAME:.metadata.name,UID:.metadata.uid || return 1
-  log=$(kubectl -n cert-manager logs deployment/cert-manager-cainjector) && [ -n "$log" ] || { echo 'CHECK FAILED: no log' >&2; return 1; }
-  ! grep -i forbidden <<< "$log"
+  end=$((SECONDS + 180))
+  until pod=$(kubectl -n cert-manager get pods -l app.kubernetes.io/component=cainjector -o json |
+        jq -er '[.items[].metadata | select(.deletionTimestamp == null) | .name] | if length == 1 then .[0] else empty end') &&
+      holder=$(kubectl -n kube-system get lease cert-manager-cainjector-leader-election -o json | jq -er .spec.holderIdentity) &&
+      [[ $holder == "${pod}_"* ]] && log=$(kubectl -n cert-manager logs "$pod") && grep -q 'Starting workers' <<< "$log"; do
+    [ "$SECONDS" -lt "$end" ] || { echo "CHECK FAILED: no single, leading and working cainjector Pod (Pod: ${pod:-none}, lease: ${holder:-none})" >&2; return 1; }
+    sleep 5
+  done
+  if grep -i forbidden <<< "$log"; then echo 'CHECK FAILED: forbidden' >&2; return 1; fi
+  echo "leader: $holder"
+  kubectl -n cert-manager get pods -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
 }
 ```
 
@@ -119,9 +126,9 @@ Expected, besides the last line:
 
 - one grant only: `RoleBinding/cert-manager-cainjector-source-secrets` in `cert-manager`;
 - `yes` for `cert-manager` and `no` everywhere else, also for the named Secret in `vault`. A generic `no` cannot rule out a grant for single names; the list of grants does;
-- the lease names the new Pod, and only the cainjector Pod has a new UID.
+- only the cainjector Pod has a new UID. `injector` waits up to three minutes until it leads.
 
-Roll back if the cainjector is not ready in three minutes or any result differs. Do not widen the Role by hand.
+Roll back if a check fails or any result differs. Do not widen the Role by hand.
 
 ## Rollback
 
