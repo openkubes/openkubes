@@ -1,7 +1,7 @@
 {
   "$schema": "./inventory.schema.json",
   "version": 1,
-  "inventoryAsOf": "2026-12-20T21:40:59Z",
+  "inventoryAsOf": "2026-12-22T10:06:07Z",
   "releases": [
     {
       "id": "ok-cluster/v0.7.0",
@@ -6531,6 +6531,70 @@
       "evidenceIds": [
         "ee-occ-rc47-shared-dev"
       ]
+    },
+    {
+      "id": "ok-console/dev-breakglass-v0.1.0-rc.48",
+      "component": "console",
+      "repository": "openkubes/ok-console",
+      "version": "dev-breakglass-v0.1.0-rc.48",
+      "commit": "3055c347c9a57f0d5c0e67c17172e75282fb2303",
+      "merge": "on-main",
+      "includedPRs": [
+        251,
+        254,
+        255,
+        256,
+        257,
+        258,
+        259,
+        260,
+        261,
+        262,
+        263,
+        264,
+        265,
+        266,
+        267,
+        268,
+        269,
+        270,
+        271,
+        272
+      ],
+      "publication": {
+        "status": "published",
+        "signature": "verified",
+        "registryManifest": "reachable",
+        "workflows": [
+          {
+            "url": "https://github.com/openkubes/ok-console/actions/runs/51023823792",
+            "conclusion": "success"
+          }
+        ]
+      },
+      "qualification": {
+        "status": "passed",
+        "scope": "Exact-source Linux and macOS CI, signature and attestations, database restore and migration qualification, and canonical Shared DEV smoke passed on the controlled retry."
+      },
+      "tag": "dev-breakglass-v0.1.0-rc.48",
+      "comparedWith": "dev-breakglass-v0.1.0-rc.47",
+      "artifacts": [
+        {
+          "name": "OCI index",
+          "digest": "sha256:afaae22209be33918453f34ea79fb95a411f1e29bb95d3e9721f1165f09dda6f",
+          "ref": "ghcr.io/openkubes/ok-console:dev-breakglass-v0.1.0-rc.48",
+          "platformDigests": {
+            "linux/amd64": "sha256:889dd0dc7d841180d126bfa8271ecb3483d4a0b1e6f744fd00ef94956f0ed9ac",
+            "linux/arm64": "sha256:ca50582c03b1add321576a16d5c0241bd42b72b0b7bd50e1bc5e02286c812f60"
+          }
+        }
+      ],
+      "limitations": [
+        "Native issuance is disabled on Shared DEV. Independent certificate reload verification for Console PR #272 is pending and tracked separately from owner acceptance."
+      ],
+      "evidenceIds": [
+        "ee-occ-rc48-shared-dev-baseline"
+      ]
     }
   ],
   "deployments": [
@@ -7040,7 +7104,7 @@
       "id": "shared-dev-ok-console-87",
       "environment": "shared-dev",
       "workload": "ok-console",
-      "status": "current",
+      "status": "historical",
       "releases": [
         "ok-console/dev-breakglass-v0.1.0-rc.47"
       ],
@@ -7073,7 +7137,7 @@
       "id": "shared-dev-openkubes-observer-12",
       "environment": "shared-dev",
       "workload": "openkubes-observer",
-      "status": "current",
+      "status": "historical",
       "releases": [
         "openkubes/console-observer-dev-v0.1.0-rc.34"
       ],
@@ -7088,6 +7152,61 @@
           "evidenceId": "ee-shared-dev-rc47-catalog-correction"
         }
       ]
+    },
+    {
+      "id": "shared-dev-ok-console-89",
+      "environment": "shared-dev",
+      "workload": "ok-console",
+      "status": "historical",
+      "releases": [
+        "ok-console/dev-breakglass-v0.1.0-rc.47"
+      ],
+      "revision": 89,
+      "image": "ghcr.io/openkubes/ok-console@sha256:7d005af48e6be70020bcebcc3f95c14142538d3fbb133090b553d4301ff42944"
+    },
+    {
+      "id": "shared-dev-ok-console-90",
+      "environment": "shared-dev",
+      "workload": "ok-console",
+      "status": "rolled-back",
+      "releases": [
+        "ok-console/dev-breakglass-v0.1.0-rc.48"
+      ],
+      "revision": 90,
+      "image": "ghcr.io/openkubes/ok-console@sha256:889dd0dc7d841180d126bfa8271ecb3483d4a0b1e6f744fd00ef94956f0ed9ac"
+    },
+    {
+      "id": "shared-dev-ok-console-91",
+      "environment": "shared-dev",
+      "workload": "ok-console",
+      "status": "historical",
+      "releases": [
+        "ok-console/dev-breakglass-v0.1.0-rc.47"
+      ],
+      "revision": 91,
+      "image": "ghcr.io/openkubes/ok-console@sha256:7d005af48e6be70020bcebcc3f95c14142538d3fbb133090b553d4301ff42944"
+    },
+    {
+      "id": "shared-dev-ok-console-92",
+      "environment": "shared-dev",
+      "workload": "ok-console",
+      "status": "current",
+      "releases": [
+        "ok-console/dev-breakglass-v0.1.0-rc.48"
+      ],
+      "revision": 92,
+      "image": "ghcr.io/openkubes/ok-console@sha256:889dd0dc7d841180d126bfa8271ecb3483d4a0b1e6f744fd00ef94956f0ed9ac"
+    },
+    {
+      "id": "shared-dev-openkubes-observer-13",
+      "environment": "shared-dev",
+      "workload": "openkubes-observer",
+      "status": "current",
+      "releases": [
+        "openkubes/console-observer-dev-v0.1.0-rc.34"
+      ],
+      "revision": 13,
+      "image": "ghcr.io/openkubes/observed-state-producer@sha256:2c593487eb461858951222972a4e6aa73414d307c7776b01aad664e22c479a3d"
     }
   ],
   "acceptance": [
@@ -7154,6 +7273,21 @@
       ],
       "evidenceId": "ee-occ-rc47-personal-live-acceptance",
       "recordedAt": "2026-12-20T21:40:59Z"
+    },
+    {
+      "id": "shared-dev-rc48-personal-acceptance",
+      "status": "accepted",
+      "scope": "Owner confirmed Console revision 92 as the frozen Shared DEV baseline. Keycloak with OTP, Local Login, Platform Overview, VM Inventory, and namespace-scoped Gateway kubeconfig access passed. Producer revision 13 and Gateway worker revision 2 were unchanged.",
+      "deploymentIds": [
+        "shared-dev-ok-console-92",
+        "shared-dev-openkubes-observer-13",
+        "shared-dev-ok258-target-worker-2"
+      ],
+      "releaseIds": [
+        "ok-console/dev-breakglass-v0.1.0-rc.48"
+      ],
+      "evidenceId": "ee-occ-rc48-shared-dev-baseline",
+      "recordedAt": "2026-12-22T10:06:07Z"
     }
   ]
 }
