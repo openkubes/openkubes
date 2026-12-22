@@ -1,6 +1,6 @@
 # ADR-Platform-021: Read-Only Platform Diagnostics Contract
 
-**Status:** Draft, revision 4 — **review-ready**. Revision 3 carried the three-way review resolutions of 2026-07-17. Revision 4 records the decisions that were taken at spec level while OK-90 was implemented (2026-08-06 … 2026-08-14) and that revision 3 did not yet describe. Pending final three-way sign-off; see *Open for the final review*.
+**Status:** Draft, revision 4 — **review-ready**. Revision 3 carried the three-way review resolutions of 2026-07-17. Revision 4 records the decisions that were taken at spec level while OK-90 was implemented (2026-08-06 … 2026-08-14) and that revision 3 did not yet describe. The Phase 1 caller-authentication model has owner approval. Final three-way sign-off is pending.
 **Extends:** ADR-Platform-015 (Agentic AI)
 **Related:** OK-14 (evaluation), OK-76 (`ok` CLI — future consumer)
 **Deciders:** Arash / Claude / GPT (three-way review), implementation: Daniel
@@ -127,6 +127,8 @@ provider_capabilities:
   node_shell: false        # e.g. Talos
 ```
 
+Phase 1 qualification consists of measured Talos and static RKE2 contract and RBAC coverage. A running RKE2 Profile A deployment is outside this scope ([OK-89 scope decision](https://kubernauts.atlassian.net/browse/OK-89?focusedCommentId=14044)).
+
 Consumers receive the identical API contract everywhere; unavailable evidence is reported explicitly via `EvidenceRef.status: unavailable` with a reason (e.g. "node shell access is not part of this provider profile") — never by silently returning less data.
 
 ### Explicitly out of scope (Phase 1)
@@ -136,11 +138,10 @@ Consumers receive the identical API contract everywhere; unavailable evidence is
 
 ### Authorization model
 
-- **Consumers authenticate with a consumer identity**, carried as a bearer token (`bearerAuth`, applied globally). That identity denotes the calling consumer — an assistant, a CLI, a controller, a test suite — and is **never a Kubernetes credential**. Issuer, audience, and claim mapping are provider profile values, not part of this contract.
-- Consumers hold no Kubernetes credentials. They call the contract endpoint only.
-- Providers enforce Kubernetes RBAC per cluster / namespace / agent / tool inside the cluster.
-- Phase 1 provider service accounts are verifiably read-only (get/list/watch); this is a contract test.
-- Declaring `401`/`403` without defining how a consumer authenticates would leave the authorization model untestable, which is why the scheme is part of the normative surface rather than a deployment detail.
+- Every live call requires an authenticated consumer and an explicit grant for the requested operation and target cluster and, for workload operations, namespace. The provider denies the request before invoking the agent or tools if any requested target is outside the grant. Read-only diagnostics can still disclose operational data.
+- The provider validates a short-lived access token intended for diagnostics over a private HTTPS boundary. The first reference issuer is Keycloak, subject to Platform IAM confirmation. The issuer, audience, claim mapping, key rotation and lifecycle are provider-profile values. Customer-owned deployments may supply their own compatible issuer and explicit grants.
+- The consumer uses only its diagnostics identity. Kubernetes credentials remain inside the provider tool boundary, with least-privilege get/list/watch access and no access to Secrets. The MCP adapter remains a consumer of the same HTTP contract. Console UAM keeps its own identity, issuance and rollout decisions.
+- The normative bearer interface distinguishes missing or invalid credentials (401) from an authenticated caller outside its grant (403), and preserves the bearer challenge and invocation correlation. The invocation audit records the verified caller, decision and operation using the ID fields below. Offline fixture identities stay in the conformance harness.
 
 ### Audit and data separation
 
@@ -240,9 +241,6 @@ Taken at spec level during OK-90 and recorded here so that this document and the
 
 ## Open for the final review
 
-Revision 4 is review-ready, not accepted. The three-way review still owes:
-
-1. **Sign-off on the revision-4 resolutions above.** They were taken while implementing OK-90 and have not been through a three-way round.
-2. **Acceptance of the status transition** Draft → Accepted. After acceptance, add the editorial back-reference `Extended by: ADR-Platform-021` to ADR-Platform-015 (which is itself still `Proposed`, so the dependency order deserves one explicit sentence in the review).
-3. **Confirmation that Phase 1 runs unauthenticated in practice**, or a decision on which identity provider issues consumer tokens for the first deployment. The contract now requires an identity; the first provider profile does not yet enforce one, and that gap should be a recorded decision rather than an oversight.
-4. **RKE2 evidence.** The capability delta is declared for RKE2 but not yet measured on a running RKE2 provider (OK-95). Until it is, the Talos/RKE2 matrix rests on an assumption, and a wrong assumption would keep the tests green.
+1. Complete three-way sign-off on revision 4 and explicitly approve the transition from Draft to Accepted. After acceptance, add the editorial back-reference to the existing ADR-015.
+2. Keep conformance PR #104 queued behind ADR-021 acceptance. Confirm measured Talos evidence and static RKE2 coverage for OK-89 and [OKAI #2](https://github.com/openkubes/ok-ai/issues/2) within the agreed qualification scope.
+3. Before live activation, Platform IAM must confirm issuer, audience, per-caller grants, token renewal and revocation, and key custody and rotation. Obtain security acceptance for the private ingress, provider target binding and tool RBAC, attribution and evidence separation, authenticated and denied paths, and historical credential disposition in OK-105. An offline pass does not authorize live use.

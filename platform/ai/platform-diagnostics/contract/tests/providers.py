@@ -32,15 +32,15 @@ from dataclasses import dataclass, field
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+
+import httpx
 
 
 DIAGNOSTICS_ROOT = Path(__file__).resolve().parents[2]
 STUB_ROOT = DIAGNOSTICS_ROOT / "profiles" / "stub"
 FACADE_ROOT = DIAGNOSTICS_ROOT / "profiles" / "kagent" / "facade"
 
-BEARER_TOKEN = os.getenv("DIAGNOSTICS_BEARER_TOKEN", "contract-suite-consumer")
 
 Response = tuple[int, dict[str, str], bytes]
 
@@ -57,20 +57,17 @@ class Transport:
 
 class HttpTransport(Transport):
     def __init__(self, base_url: str) -> None:
-        self.base_url = base_url.rstrip("/")
+        self.client = httpx.Client(
+            base_url=base_url.rstrip("/"), timeout=10,
+            follow_redirects=False, trust_env=False,
+        )
 
     def send(self, path: str, body: dict[str, Any], headers: dict[str, str]) -> Response:
-        request = Request(
-            self.base_url + path,
-            data=json.dumps(body).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
-        try:
-            with urlopen(request, timeout=10) as response:
-                return response.status, dict(response.headers.items()), response.read()
-        except HTTPError as exc:
-            return exc.code, dict(exc.headers.items()), exc.read()
+        response = self.client.post(path, json=body, headers=headers)
+        return response.status_code, dict(response.headers), response.content
+
+    def close(self) -> None:
+        self.client.close()
 
 
 class LoopbackTransport(HttpTransport):
@@ -84,6 +81,7 @@ class LoopbackTransport(HttpTransport):
         super().__init__(f"http://{host}:{port}")
 
     def close(self) -> None:
+        super().close()
         self._httpd.shutdown()
         self._httpd.server_close()
         self._thread.join(timeout=5)
@@ -115,6 +113,7 @@ class Provider:
     description: str
     rbac_path: Path
     start: Callable[[], Transport]
+    bearer_token: str
     metadata: dict[str, str] = field(default_factory=dict)
 
 
@@ -126,7 +125,7 @@ def _start_profile_b() -> Transport:
     return LoopbackTransport(ProfileBHandler)
 
 
-def _start_profile_a() -> Transport:
+def _start_profile_a(auth: Any) -> Transport:
     """Start the facade with its cluster and model calls replaced.
 
     The doubles stand in for the *cluster*, not for the contract: routing,
@@ -136,7 +135,6 @@ def _start_profile_a() -> Transport:
     tests; here the deterministic inventory path is used so that the same
     requests can be replayed against every provider.
     """
-    os.environ.setdefault("DIAGNOSTICS_BEARER_TOKEN", BEARER_TOKEN)
     if str(FACADE_ROOT) not in sys.path:
         sys.path.insert(0, str(FACADE_ROOT))
 
@@ -165,6 +163,7 @@ def _start_profile_a() -> Transport:
     )
 
     resources = ExitStack()
+    resources.enter_context(patch.object(facade.app.state, "consumer_auth", auth))
     resources.enter_context(
         patch.object(facade, "invoke_agent", AsyncMock(return_value=health_reply))
     )
@@ -183,23 +182,38 @@ def _start_profile_a() -> Transport:
 
 def registry() -> list[Provider]:
     """Every provider this run will exercise, in a deterministic order."""
+    for directory in (STUB_ROOT, FACADE_ROOT, FACADE_ROOT / "tests"):
+        if str(directory) not in sys.path:
+            sys.path.insert(0, str(directory))
+    from server import FIXTURE_BEARER_TOKEN
+    from consumer_fixture import fixture_auth, fixture_token
+
+    auth = fixture_auth("contract-test", "fixtures")
     providers = [
         Provider(
             key="profile-b",
             description="deterministic conformance stub over loopback HTTP",
             rbac_path=STUB_ROOT / "rbac.yaml",
             start=_start_profile_b,
+            bearer_token=FIXTURE_BEARER_TOKEN,
         ),
         Provider(
             key="profile-a",
             description="kagent facade over in-process ASGI, cluster calls doubled",
             rbac_path=DIAGNOSTICS_ROOT / "profiles" / "kagent" / "rbac.yaml",
-            start=_start_profile_a,
+            start=lambda: _start_profile_a(auth),
+            bearer_token=fixture_token(),
         ),
     ]
 
     external_url = os.getenv("DIAGNOSTICS_BASE_URL")
     if external_url:
+        target = urlsplit(external_url)
+        if target.scheme != "https" or not target.hostname or target.username is not None:
+            raise ValueError("the external diagnostics provider requires an HTTPS URL")
+        external_token = os.getenv("DIAGNOSTICS_BEARER_TOKEN")
+        if not external_token or external_token == FIXTURE_BEARER_TOKEN:
+            raise ValueError("the external diagnostics provider requires its own access token")
         rbac_path = os.getenv("DIAGNOSTICS_RBAC_PATH")
         providers.append(
             Provider(
@@ -207,6 +221,7 @@ def registry() -> list[Provider]:
                 description=f"external provider at {external_url}",
                 rbac_path=Path(rbac_path) if rbac_path else STUB_ROOT / "rbac.yaml",
                 start=lambda: HttpTransport(external_url),
+                bearer_token=external_token,
             )
         )
     return providers

@@ -61,25 +61,16 @@ through the same `ProviderClient`:
   implementation. Hypothesis-bearing investigation paths need a live agent and
   are covered by the facade's own tests.
 
-To add a deployed provider to the same run:
+The local providers use isolated fixture identities. To include a separately
+approved deployed provider, set `DIAGNOSTICS_BASE_URL` to its HTTPS endpoint,
+`DIAGNOSTICS_RBAC_PATH` to its RBAC evidence, and supply its own access token
+through `DIAGNOSTICS_BEARER_TOKEN` using the approved credential source. The
+suite uses it only for that provider and does not follow redirects.
 
-```bash
-DIAGNOSTICS_BASE_URL=http://127.0.0.1:8080 \
-DIAGNOSTICS_RBAC_PATH=profiles/kagent/rbac.yaml \
-DIAGNOSTICS_BEARER_TOKEN=<consumer-token> \
-make verify
-```
-
-The in-process providers use a synthetic consumer token. External runs must
-provide the provider's consumer bearer token; it is sent only to the configured
-diagnostics endpoint and is never printed by the suite.
-
-`make verify` also runs the Profile A facade conformance tests. Those tests
-exercise all three FastAPI routes against the same normative response schemas,
-including bearer rejection, `X-Invocation-Id` correlation, `unknown` cluster
-health, self-describing workload/evidence results, stable Evidence IDs, the
-rejection of unknown and missing request fields in the normative `Error` shape,
-and the consumer-Secret/no-Kubernetes-token deployment guard.
+`make verify` also checks generated bearer and denial declarations, runtime
+challenge headers, authorization and caller isolation, audit attribution, and
+denial before tool use in the in-process Profile A tests. Live approval and
+qualification stay with [ADR-021](../../../../../architecture/decisions/ADR-Platform-021-read-only-platform-diagnostics-contract.md).
 
 `OPENAPI_SPEC` may point at another checkout of the normative specification;
 this is useful while a contract change and its conformance implementation are

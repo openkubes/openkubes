@@ -26,9 +26,6 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
-
-os.environ.setdefault("DIAGNOSTICS_BEARER_TOKEN", "profile-a-contract-test")
-
 from app import app  # noqa: E402
 
 
@@ -273,6 +270,37 @@ class GeneratedSpecConformanceTests(unittest.TestCase):
                         shape(self.generated, generated),
                     )
 
+    def test_security_and_denial_responses_match_the_normative_contract(self) -> None:
+        normative_scheme = NORMATIVE["components"]["securitySchemes"]["bearerAuth"]
+        generated_scheme = self.generated["components"]["securitySchemes"]["bearerAuth"]
+        for key in ("type", "scheme", "bearerFormat"):
+            self.assertEqual(normative_scheme[key], generated_scheme[key])
+
+        for path in OPERATIONS:
+            expected = NORMATIVE["paths"][path]["post"]
+            generated = self.generated["paths"][path]["post"]
+            with self.subTest(path=path):
+                self.assertEqual(
+                    expected.get("security", NORMATIVE["security"]),
+                    generated.get("security", self.generated.get("security")),
+                )
+                for status in ("401", "403"):
+                    expected_response = _resolve(NORMATIVE, expected["responses"][status])
+                    actual = generated["responses"][status]
+                    self.assertEqual(expected_response["description"], actual["description"])
+                    self.assertEqual(set(expected_response["headers"]), set(actual["headers"]))
+                    for name, definition in expected_response["headers"].items():
+                        header = _resolve(NORMATIVE, definition)
+                        self.assertEqual(header["required"], actual["headers"][name]["required"])
+                        self.assertEqual(
+                            shape(NORMATIVE, header["schema"]),
+                            shape(self.generated, actual["headers"][name]["schema"]),
+                        )
+                    self.assertEqual(
+                        shape(NORMATIVE, expected_response["content"]["application/json"]["schema"]),
+                        shape(self.generated, actual["content"]["application/json"]["schema"]),
+                    )
+
     def test_no_contract_required_field_is_nullable_in_the_provider(self) -> None:
         for path in OPERATIONS:
             with self.subTest(path=path):
@@ -317,11 +345,18 @@ class ClosedSurfaceRuntimeTests(unittest.TestCase):
     """
 
     def setUp(self) -> None:
+        from unittest.mock import patch
         from fastapi.testclient import TestClient
 
+        from consumer_fixture import fixture_auth, fixture_token
+
+        auth = patch.object(app.state, "consumer_auth", fixture_auth("ok-ai", "payments"))
+        auth.start()
+        self.addCleanup(auth.stop)
         self.client = TestClient(app)
+        self.addCleanup(self.client.close)
         self.headers = {
-            "Authorization": "Bearer profile-a-contract-test",
+            "Authorization": f"Bearer {fixture_token()}",
             "X-Request-Id": "closed-surface-test",
         }
 

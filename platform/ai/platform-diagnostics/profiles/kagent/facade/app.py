@@ -19,11 +19,9 @@ actions; nothing is executed.
 from __future__ import annotations
 
 import json
-import hashlib
 import logging
 import os
 import re
-import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -31,13 +29,17 @@ from typing import Any, ClassVar, Optional
 from urllib.parse import quote
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+import jwt
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import GetJsonSchemaHandler
+
+from consumer_auth import ConsumerAuth, Operation
 
 # ── config (Provider Values via env; see README) ─────────────────────────────
 KAGENT_BASE_URL = os.getenv("KAGENT_BASE_URL", "http://kagent-controller.kagent.svc.cluster.local:8083")
@@ -49,9 +51,7 @@ KAGENT_TOOLS_URL = os.getenv(
     "http://platform-diagnostics-tools.platform-diagnostics.svc.cluster.local:8084/mcp",
 )
 PROVIDER_NAME = os.getenv("PROVIDER_NAME", "kagent")
-DEFAULT_CLUSTER = os.getenv("DEFAULT_CLUSTER", "ok-ai")
 AGENT_TIMEOUT = float(os.getenv("AGENT_TIMEOUT_SECONDS", "300"))
-DIAGNOSTICS_BEARER_TOKEN = os.getenv("DIAGNOSTICS_BEARER_TOKEN", "").strip()
 LOGGER = logging.getLogger("platform-diagnostics.invocation")
 
 # Provider capability declaration (ADR-021). Talos defaults (no host shell/journal).
@@ -68,12 +68,54 @@ app = FastAPI(
 )
 
 
-def _error_response(request: Request, status: int, code: str, message: str) -> JSONResponse:
+auth_profile_path = os.getenv("DIAGNOSTICS_AUTH_PROFILE")
+try:
+    app.state.consumer_auth = (
+        ConsumerAuth.from_file(auth_profile_path) if auth_profile_path else None
+    )
+except (ValueError, OSError, jwt.PyJWTError):
+    raise RuntimeError("invalid diagnostics consumer auth profile") from None
+
+bearer = HTTPBearer(scheme_name="bearerAuth", bearerFormat="JWT", auto_error=False)
+invocation_id_schema = {"type": "string", "minLength": 1, "maxLength": 128}
+auth_error_schema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["code", "message"],
+    "properties": {
+        "code": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1},
+        "invocation_id": invocation_id_schema,
+    },
+}
+auth_responses = {
+    status: {
+        "description": description,
+        "headers": {
+            "X-Invocation-Id": {"required": True, "schema": invocation_id_schema},
+            "WWW-Authenticate": {"required": True, "schema": {"type": "string"}},
+        },
+        "content": {"application/json": {"schema": auth_error_schema}},
+    }
+    for status, description in (
+        (401, "Consumer authentication is missing or invalid."),
+        (403, "The authenticated consumer lacks permission for this operation or target."),
+    )
+}
+
+
+def _error_response(
+    request: Request,
+    status: int,
+    code: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
     invocation_id = getattr(request.state, "invocation_id", None)
     payload = {"code": code, "message": message}
     if invocation_id:
         payload["invocation_id"] = invocation_id
-    return JSONResponse(status_code=status, content=payload)
+    return JSONResponse(status_code=status, content=payload, headers=headers)
 
 
 @app.middleware("http")
@@ -92,6 +134,7 @@ async def contract_http_error(request: Request, exc: HTTPException) -> JSONRespo
         exc.status_code,
         str(detail.get("code", "request_failed")),
         str(detail.get("message", exc.detail)),
+        headers=exc.headers,
     )
 
 
@@ -108,17 +151,33 @@ async def contract_validation_error(
     )
 
 
+def audit_consumer(request: Request, decision: str) -> None:
+    route = request.scope.get("route")
+    LOGGER.info(
+        "diagnostics invocation %s",
+        json.dumps({
+            "invocation_id": request.state.invocation_id,
+            "operation": getattr(route, "operation_id", None),
+            "issuer": getattr(request.state, "consumer_issuer", None),
+            "consumer_id": getattr(request.state, "consumer_id", None),
+            "request_id": getattr(request.state, "request_id", None),
+            "timestamp": _now().isoformat(),
+            "decision": decision,
+        }),
+    )
+
+
 async def require_consumer_identity(
     request: Request,
-    authorization: Optional[str] = Header(default=None, alias="Authorization"),
-    request_id: Optional[str] = Header(
-        default=None,
-        alias="X-Request-Id",
-        min_length=1,
-        max_length=128,
+    credentials: HTTPAuthorizationCredentials | None = Security(bearer),
+    request_id: str | None = Header(
+        default=None, alias="X-Request-Id", min_length=1, max_length=128
     ),
 ) -> None:
-    if not DIAGNOSTICS_BEARER_TOKEN:
+    request.state.request_id = request_id
+    auth = request.app.state.consumer_auth
+    if auth is None:
+        audit_consumer(request, "unavailable")
         raise HTTPException(
             status_code=503,
             detail={
@@ -126,35 +185,45 @@ async def require_consumer_identity(
                 "message": "consumer authentication is not configured",
             },
         )
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token or not secrets.compare_digest(
-        token, DIAGNOSTICS_BEARER_TOKEN
-    ):
-        LOGGER.warning(
-            "diagnostics invocation rejected invocation_id=%s operation=%s "
-            "request_id=%s",
-            request.state.invocation_id,
-            request.url.path,
-            request_id or "-",
-        )
+
+    try:
+        if credentials is None:
+            raise jwt.InvalidTokenError("missing bearer identity")
+        subject = auth.authenticate(credentials.credentials)
+    except jwt.InvalidTokenError:
+        audit_consumer(request, "unauthenticated")
         raise HTTPException(
             status_code=401,
             detail={
                 "code": "unauthorized",
                 "message": "a valid consumer bearer identity is required",
             },
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    consumer_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
-    LOGGER.info(
-        "diagnostics invocation accepted invocation_id=%s operation=%s "
-        "consumer_id=%s request_id=%s timestamp=%s",
-        request.state.invocation_id,
-        request.url.path,
-        consumer_id,
-        request_id or "-",
-        _now().isoformat(),
+            headers={
+                "WWW-Authenticate": 'Bearer error="invalid_token"' if credentials else "Bearer"
+            },
+        ) from None
+    request.state.consumer_issuer = auth.issuer
+    request.state.consumer_id = subject
+
+
+def authorize_consumer(
+    request: Request, operation: Operation, clusters: list[str], namespace: str | None = None
+) -> None:
+    auth = request.app.state.consumer_auth
+    allowed = all(
+        auth.permits(request.state.consumer_id, operation, cluster, namespace)
+        for cluster in clusters
     )
+    audit_consumer(request, "allowed" if allowed else "forbidden")
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "forbidden",
+                "message": "consumer is not authorized for this operation or target",
+            },
+            headers={"WWW-Authenticate": 'Bearer error="insufficient_scope"'},
+        )
 
 
 # ── schema (mirrors contract/openapi.yaml) ───────────────────────────────────
@@ -1124,14 +1193,16 @@ _SHAPE_EVIDENCE = (
     response_model_exclude_none=True,
     operation_id="get_platform_health",
     dependencies=[Depends(require_consumer_identity)],
+    responses=auth_responses,
 )
 async def get_platform_health(
     body: GetPlatformHealthInput,
     request: Request,
 ) -> PlatformHealth:
-    clusters = body.clusters or [DEFAULT_CLUSTER]
+    clusters = body.clusters or [request.app.state.consumer_auth.cluster]
+    authorize_consumer(request, "get_platform_health", clusters)
     try:
-        text = await invoke_agent(_instruct("get_platform_health", body.model_dump(), _SHAPE_HEALTH))
+        text = await invoke_agent(_instruct("get_platform_health", {"clusters": clusters}, _SHAPE_HEALTH))
     except AgentError as e:
         return PlatformHealth(
             invocation_id=request.state.invocation_id,
@@ -1200,11 +1271,13 @@ async def get_platform_health(
     response_model_exclude_none=True,
     operation_id="investigate_workload",
     dependencies=[Depends(require_consumer_identity)],
+    responses=auth_responses,
 )
 async def investigate_workload(
     body: InvestigateWorkloadInput,
     request: Request,
 ) -> WorkloadInvestigation:
+    authorize_consumer(request, "investigate_workload", [body.cluster], body.namespace)
     context = _investigation_context(request, body)
     try:
         pods = await _get_workload_pods(body)
@@ -1294,11 +1367,13 @@ async def investigate_workload(
     response_model_exclude_none=True,
     operation_id="collect_diagnostic_evidence",
     dependencies=[Depends(require_consumer_identity)],
+    responses=auth_responses,
 )
 async def collect_diagnostic_evidence(
     body: CollectDiagnosticEvidenceInput,
     request: Request,
 ) -> EvidenceBundle:
+    authorize_consumer(request, "collect_diagnostic_evidence", [body.cluster], body.namespace)
     requested = set(body.evidence_types) or {"events", "logs", "describe"}
     collected_at = _now()
     context = {
@@ -1378,5 +1453,9 @@ async def healthz() -> dict:
 
 
 @app.get("/readyz")
-async def readyz() -> dict:
-    return {"status": "ok", "kagent": KAGENT_BASE_URL, "agent": KAGENT_AGENT}
+async def readyz(request: Request) -> JSONResponse:
+    ready = request.app.state.consumer_auth is not None
+    return JSONResponse(
+        {"status": "ok" if ready else "unavailable"},
+        status_code=200 if ready else 503,
+    )

@@ -36,16 +36,14 @@ $(DEPS_STAMP): $(TEST_REQUIREMENTS) profiles/kagent/facade/requirements.txt | ch
 
 verify: $(DEPS_STAMP)
 	@$(VENV_PYTHON) -m unittest discover -s contract/tests -p 'test_*.py' -v
-	@DIAGNOSTICS_BEARER_TOKEN=profile-a-contract-test \
-		PYTHONPATH=profiles/kagent/facade \
+	@PYTHONPATH=profiles/kagent/facade \
 		$(VENV_PYTHON) -m unittest discover \
 		-s profiles/kagent/facade/tests -p 'test_*.py' -v
 
 contract-test: verify
 
 facade-test: $(DEPS_STAMP)
-	@DIAGNOSTICS_BEARER_TOKEN=profile-a-contract-test \
-		PYTHONPATH=profiles/kagent/facade \
+	@PYTHONPATH=profiles/kagent/facade \
 		$(VENV_PYTHON) -m unittest discover \
 		-s profiles/kagent/facade/tests -p 'test_*.py' -v
 

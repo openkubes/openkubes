@@ -213,7 +213,7 @@ def load_spec() -> dict[str, Any]:
 def exercise(provider: providers.Provider) -> tuple[ProviderClient, dict[str, Any]]:
     """Run the identical request set through one provider."""
     transport = provider.start()
-    client = ProviderClient(transport, providers.BEARER_TOKEN)
+    client = ProviderClient(transport, provider.bearer_token)
     responses = {
         operation: client.call(operation, payload)
         for operation, payload in REQUESTS.items()
@@ -281,16 +281,15 @@ class ContractInvariants:
                 self.client.response_headers[operation]["X-Invocation-Id"],
             )
 
-        status, headers, error = self.client.call_without_identity(
-            "get_platform_health",
-            REQUESTS["get_platform_health"],
-        )
-        self.assertEqual(401, status)
         unauthorized_schema = self.spec["components"]["responses"]["Unauthorized"][
             "content"
         ]["application/json"]["schema"]
-        _assert_schema(self, self.spec, unauthorized_schema, error)
-        self.assertEqual(error["invocation_id"], headers["X-Invocation-Id"])
+        for operation, payload in REQUESTS.items():
+            status, headers, error = self.client.call_without_identity(operation, payload)
+            self.assertEqual(401, status)
+            self.assertTrue(headers["Www-Authenticate"].startswith("Bearer"))
+            _assert_schema(self, self.spec, unauthorized_schema, error)
+            self.assertEqual(error["invocation_id"], headers["X-Invocation-Id"])
 
         investigation = self.responses["investigate_workload"]
         evidence_bundle = self.responses["collect_diagnostic_evidence"]
