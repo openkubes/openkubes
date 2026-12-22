@@ -34,7 +34,7 @@
 <body>
 <div id="hud">
   <h1>OpenKubes Wissensgrafik</h1>
-  <p>Eine abgeleitete Projektion von Git — ADRs, Komponenten, Fähigkeiten, Jira-Probleme, Commits. Rebuild jederzeit: <code>okgraph.py build</code></p>
+  <p>Eine abgeleitete Projektion von Git — ADRs, Komponenten und Funktionen. Rebuild jederzeit: <code>okgraph.py build</code></p>
   <p id="stats"></p>
   <div class="legend" id="legend"></div>
   <p style="margin-top:8px">Knoten ziehen · zum Zoomen scrollen · für Details klicken · zum Isolaten bewegen</p>
@@ -44,9 +44,8 @@
 <svg></svg>
 <script>
 const data = /*__GRAPH_DATA__*/;
-const COLORS = {adr:"#58a6ff",component:"#3fb950",capability:"#d29922",
-                issue:"#f778ba",commit:"#8b949e","cluster-state":"#a371f7"};
-const R = {adr:11,capability:13,component:7,issue:8,commit:5,"cluster-state":6};
+const COLORS = {adr:"#58a6ff",component:"#3fb950",capability:"#d29922"};
+const R = {adr:11,capability:13,component:7};
 
 const nodes = data.nodes, links = data.links.map(d=>({...d}));
 document.getElementById("stats").textContent =

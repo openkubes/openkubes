@@ -4,24 +4,24 @@ hide:
   - toc
 ---
 
-# OpenKubes Diagramm Lebendes Wissen
+# Lebendiger Wissensgraph von OpenKubes
 
 **Memory lebt in Git. Wissen entsteht aus Beziehungen.**
 
-Erfahren Sie, wie sich die OpenKubes-Architektur entwickelt hat, warum Entscheidungen getroffen wurden und wie Architekturentscheidungen, Funktionen, Komponenten und Engineering History miteinander verbunden sind.
+Erfahren Sie, wie sich die OpenKubes-Architektur entwickelt hat, warum Entscheidungen getroffen wurden und wie Architekturentscheidungen, Funktionen und Komponenten miteinander verbunden sind.
 
 <div class="ok-knowledge-explorer">
-  <p><a class="md-button md-button--primary" href="/knowledge-graph/viewer.html">Ganzseitige Explorer öffnen</a></p>
+  <p><a class="md-button md-button--primary" href="/knowledge-graph/viewer.html">Explorer im Vollbild öffnen</a></p>
   <iframe src="/knowledge-graph/viewer.html" title="OpenKubes interaktives lebendes Wissen Diagramm" loading="lazy" allowfullscreen style="display:block;width:100%;height:clamp(720px,85vh,1000px);border:1px solid #d9e3ef;border-radius:12px"></iframe>
 </div>
 
-## Wie zu erkunden
+## So erkunden Sie den Graphen
 
-Starten Sie mit **Agentic AI & Governance**, **Kubernetes Lebenszyklus**, **Security & Trust** oder einem anderen geführten Thema. Suchen Sie nach einem ADR, einer Komponente oder einem Ausgabeschlüssel; verwenden Sie die Filter, um den Graphen zu verengen. Wählen Sie einen Knoten, um seine Beziehungen zu überprüfen und öffnen Sie seine ursprüngliche Quelle.
+Beginnen Sie mit **Agentische KI und Governance**, **Kubernetes-Lebenszyklus**, **Sicherheit und Vertrauen** oder einem anderen geführten Thema. Suchen Sie nach einem ADR, einer Komponente oder einer Funktion. Wählen Sie einen Knoten aus, um seine Beziehungen zu sehen. Die Strukturansicht zeigt die Beziehungen in einem kraftbasierten Layout.
 
 ## Was dieses Diagramm darstellt
 
-Dies ist eine abgeleitete Projektion des öffentlichen OpenKubes Git-Repositorys, nicht ein Live-Cluster-Inventar oder eine zertifizierte semantische Ontologie. Edges spiegeln textbasierte Extraktion wider; sie stellen keine Laufzeitabhängigkeiten, Autorisierungen oder Implementationsnachweise fest. Die öffentliche Ansicht schließt Commit-Nachrichten und Cluster-State-Nodes bewusst aus bis zu einer speziellen Publikationsprüfung. Jira-Schlüssel sind Referenzen, nicht importierte Jira-Datensätze.
+Der Graph leitet seine Beziehungen aus Texten im öffentlichen OpenKubes-Repository ab. Sie belegen weder Laufzeitabhängigkeiten noch Autorisierung oder Implementierung. Die öffentliche Ansicht zeigt Architekturentscheidungen, Komponenten und Funktionen. Wählen Sie eine Architekturentscheidung aus, um den veröffentlichten ADR zu öffnen.
 
 Der Graph wird während des Webseitenaufbaus von Git wieder aufgebaut. Seine Quelle bleibt das [OpenKubes Repository](https://github.com/openkubes/openkubes), nicht die Visualisierung.
 

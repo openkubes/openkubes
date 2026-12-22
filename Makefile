@@ -16,7 +16,7 @@ graph: graph-json graph-html ## Rebuild the knowledge graph (JSON + standalone H
 	@echo ""
 	@echo "✅ Knowledge graph rebuilt."
 	@echo "   Preview : make graph-serve"
-	@echo "   Publish : commit $(JSON) + $(STANDALONE), upload standalone HTML to kubernauts.de"
+	@echo "   Review  : commit $(JSON) + $(STANDALONE) for the website build"
 
 VENV   := .venv
 PYTHON := $(VENV)/bin/python3
@@ -26,7 +26,7 @@ $(VENV): ## Create local venv with graph dependencies
 	@$(PYTHON) -m pip install -q networkx
 	@echo "  ✔ venv ready ($(VENV))"
 
-graph-json: $(VENV) ## Extract graph from Git (ADRs, commits, issues) → knowledge-graph.json
+graph-json: $(VENV) ## Extract public ADR, component and capability relationships → knowledge-graph.json
 	@$(PYTHON) -c "import networkx" 2>/dev/null || $(PYTHON) -m pip install networkx
 	@cd $(DOCS) && ../$(PYTHON) okgraph.py build ..
 
