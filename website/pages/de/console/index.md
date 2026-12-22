@@ -98,8 +98,6 @@ Das Repository dokumentiert außerdem die
 [lokale Kind-Verifikation (EN)](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-169)
 und die [Diagnose bei der Verifikation (EN)](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-200).
 
-<span id="installer-option"></span>
-
 ### Alternative mit Installer
 
 Der [Console-Installer (EN)](https://get.openkubes.ai) bietet einen weiteren
