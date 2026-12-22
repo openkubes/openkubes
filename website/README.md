@@ -79,3 +79,18 @@ Run `node --test website/tests/test_*.cjs` for typewriter and gallery behavior,
 and the full non-deploying build command above for staging, placement, assets,
 legacy routes and production candidate checks. Browser QA also covers native
 modal focus/Escape behavior and responsive layouts.
+
+## Console page walkthrough
+
+The English and German Console pages share the original
+[OpenKubes Console tour GIF](https://github.com/openkubes/ok-console/blob/efda9336a12811930c34e75f3c71cfcea8a3c4de/docs/images/openkubes-console-tour.gif)
+from upstream commit `efda9336a12811930c34e75f3c71cfcea8a3c4de`.
+The vendored file is [`openkubes-console-tour.gif`](assets/images/console/openkubes-console-tour.gif)
+under the upstream [Apache 2.0 license](https://github.com/openkubes/ok-console/blob/efda9336a12811930c34e75f3c71cfcea8a3c4de/LICENSE).
+The original bytes retain all eight frames and their timing at 1249 × 911 pixels.
+
+SHA-256 `136a9d96fc6b582e134808d61a39f12f543db9b217114db4a091c74984d77b1a`
+
+The [still image](assets/images/console/openkubes-console-tour-still.png) is a
+lossless export of the fleet overview from frame 7 (index 6). It retains the
+same dimensions and loads by default when the browser requests reduced motion.
