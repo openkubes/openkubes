@@ -18,6 +18,7 @@ a string, and result fields the provider never learned about.
 
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from pathlib import Path
@@ -27,6 +28,7 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
 from app import app  # noqa: E402
+from consumer_fixture import SUBJECT, fixture_auth, fixture_token
 
 
 FACADE_DIR = Path(__file__).resolve().parents[1]
@@ -348,8 +350,6 @@ class ClosedSurfaceRuntimeTests(unittest.TestCase):
         from unittest.mock import patch
         from fastapi.testclient import TestClient
 
-        from consumer_fixture import fixture_auth, fixture_token
-
         auth = patch.object(app.state, "consumer_auth", fixture_auth("ok-ai", "payments"))
         auth.start()
         self.addCleanup(auth.stop)
@@ -387,18 +387,23 @@ class ClosedSurfaceRuntimeTests(unittest.TestCase):
         return payload
 
     def test_unknown_request_field_is_refused(self) -> None:
-        response = self.client.post(
-            "/v1/investigate_workload",
-            headers=self.headers,
-            json={
-                "cluster": "ok-ai",
-                "namespace": "payments",
-                "workload": "checkout-api",
-                "tenant": "acme",
-            },
-        )
+        with self.assertLogs("platform-diagnostics.invocation", level="INFO") as audit:
+            response = self.client.post(
+                "/v1/investigate_workload",
+                headers=self.headers,
+                json={
+                    "cluster": "ok-ai",
+                    "namespace": "payments",
+                    "workload": "checkout-api",
+                    "tenant": "acme",
+                },
+            )
         payload = self.assert_contract_error(response, 422)
         self.assertEqual("invalid_request", payload["code"])
+        event = json.loads(audit.records[-1].getMessage().removeprefix("diagnostics invocation "))
+        self.assertEqual(SUBJECT, event["consumer_id"])
+        self.assertEqual(payload["invocation_id"], event["invocation_id"])
+        self.assertEqual("invalid_request", event["decision"])
 
     def test_missing_required_field_is_refused(self) -> None:
         response = self.client.post(

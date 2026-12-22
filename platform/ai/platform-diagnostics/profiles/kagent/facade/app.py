@@ -143,6 +143,7 @@ async def contract_validation_error(
     request: Request,
     exc: RequestValidationError,
 ) -> JSONResponse:
+    audit_consumer(request, "invalid_request")
     return _error_response(
         request,
         422,
