@@ -1,34 +1,55 @@
-# OK Konsole
+<span id="ok-konsole"></span>
 
-Die OpenKubes Platform Console ist die kontraktorientierte, evidenzgestützte UI für
-Sichtplattform Zustand und Proben bewachten Operationen. Das Projektarchiv ist
-erhältlich bei [openkubes/ok-console](https://github.com/openkubes/ok-console).
+# OK Console
+
+Die OpenKubes Platform Console bietet einen Überblick über Kubernetes-Flotten.
+Sie können Workloads und Audit-Nachweise einsehen und abgesicherte
+Betriebsabläufe erproben. [Console-Repository (EN)](https://github.com/openkubes/ok-console)
+
+<span id="entdecken-sie-die-vorschau-der-konsole"></span>
+
+## Rundgang durch die Console
+
+Der Rundgang zeigt Entwicklungsansichten für Cluster, virtuelle Maschinen,
+Workloads und Audit-Nachweise. Die Freigabe für den Produktivbetrieb erfolgt
+separat.
+
+<details class="ok-console-tour" open>
+  <summary>Rundgang ein- oder ausblenden</summary>
+  <figure>
+    <picture>
+      <source media="(prefers-reduced-motion: no-preference)" srcset="/assets/images/console/openkubes-console-tour.gif">
+      <img src="/assets/images/console/openkubes-console-tour-still.png" width="1249" height="911" alt="Entwicklungsvorschau der OpenKubes Console. Die Flottenübersicht zeigt den Zustand und die Lebenszyklusphase der Cluster.">
+    </picture>
+    <figcaption><a href="/assets/images/console/openkubes-console-tour-still.png">Flottenübersicht als Standbild öffnen</a></figcaption>
+  </figure>
+</details>
 
 ## Lokale Kind-Installation
 
-Dies ist eine Entwicklungs- und Evaluierungsinstallation. Es erstellt ein Einweg
-[Kind](https://kind.sigs.k8s.io/) Cluster auf Ihrer Workstation; es ist kein
-Produktionsbereitstellung und verbindet sich nicht mit `ok-shared`.
+Mit [Kind](https://kind.sigs.k8s.io/) können Sie die Console mit Testdaten in einem
+temporären Kubernetes-Cluster auf Ihrem Rechner erproben.
 
 ### Voraussetzungen
 
-- Docker
-- Art
-- Kubektl
-- Knoten 20 oder neuer
-- pnpm 9 oder neuer
+- Docker, Kind und kubectl
+- Bash ab Version 4.4
+- Node.js ab Version 20 und pnpm ab Version 9
 
-Prüfen Sie, ob die Werkzeuge verfügbar sind:
+Prüfen Sie die installierten Werkzeuge.
 
 ```bash
 docker --version
 kind version
 kubectl version --client
+bash --version
 node --version
 pnpm --version
 ```
 
-### Führen Sie den vollständigen lokalen Beweis aus
+<span id="fuhren-sie-den-vollstandigen-lokalen-beweis-aus"></span>
+
+### Lokale Verifikation ausführen
 
 ```bash
 git clone https://github.com/openkubes/ok-console.git
@@ -37,17 +58,15 @@ pnpm install
 pnpm verify:kind
 ```
 
-Der Prüfer baut die aktuelle Revision auf, erzeugt das gebundene
-`ok-console-ok169` Cluster, lädt das Bild, wendet die lokale nur Overlay,
-überprüft die sicheren Laufzeit- und Gesundheitsendpunkte und entfernt den Cluster, wenn
-der Beweis endet. Es weigert sich, einen vorhandenen Cluster mit dem gleichen zu ändern
-Name.
+Die Prüfung baut den aktuellen Stand, lädt das Image in den Cluster
+`ok-console-ok169` und prüft den Rollout, die Laufzeiteinstellungen, die
+Health-Endpunkte und die Console-Routen. Sie erstellt einen eigenen
+Testcluster und entfernt ihn nach Abschluss. Falls bereits ein Cluster mit
+diesem Namen existiert, bricht die Prüfung vor jeder Änderung ab.
 
-Das lokale Overlay verwendet bewusst deterministische Fixierungsdaten und Prototypen
-Authentifizierung. Es enthält keine Produktionsinformationen, OIDC, PostgreSQL,
-oder eine live beobachtete Zustandsverbindung.
+<span id="halten-sie-den-cluster-fur-visuelle-inspektion"></span>
 
-### Halten Sie den Cluster für visuelle Inspektion
+### Cluster zur Ansicht behalten
 
 ```bash
 OK_CONSOLE_KEEP_CLUSTER=true pnpm verify:kind
@@ -56,38 +75,33 @@ kubectl --context kind-ok-console-ok169 \
   port-forward service/ok-console 8787:8787
 ```
 
-Öffnen Sie [http://127.0.0.1:8787](http://127.0.0.1:8787) in Ihrem Browser.
-
-Entfernen Sie beim Fertigstellen den erhaltenen Cluster explizit:
+Öffnen Sie [http://127.0.0.1:8787](http://127.0.0.1:8787). Beenden Sie danach
+die Portweiterleitung und löschen Sie den Testcluster.
 
 ```bash
 kind delete cluster --name ok-console-ok169
 ```
 
-### Was das beweist — und was es nicht tut
+<span id="was-das-beweist-und-was-es-nicht-tut"></span>
 
-Der Nachweis bestätigt das lokale Bild, Kubernetes Rollout, nicht-root/read-only
-Laufzeiteinstellungen, Liveness/Readiness, Current-Pod Port Forwarding und die
-Console Routen. Es ist eine evidenzgestützte Entwicklung Gate, nicht eine Produktion
-Bereitschaft Genehmigung. Produktion und geteilte-Cluster Einsatz erfordern die
-überprüfte Overlays, Geheimnisse, Netzwerkrichtlinien, Identitätsanbieter und Freigabe
-Nachweise, die im Projektarchiv beschrieben werden
-[Kubernetes Bereitstellungs-Runbook](https://github.com/openkubes/ok-console/blob/main/deploy/kubernetes/README.md).
+### Umfang der lokalen Verifikation
 
-Weitere Einzelheiten zur Umsetzung und die sich entwickelnden Daten finden Sie in der
-[OK-169 lokaler Nachweis](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-169)
-und [OK-200-Verifikationsnachweis](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-200).
+Die Prüfung umfasst das lokale Image, die Ausführung ohne Root-Rechte, das
+schreibgeschützte Dateisystem, die Kubernetes-Probes, die Portweiterleitung
+zum aktuellen Pod und die Console-Routen. Sie verwendet deterministische
+Testdaten und eine prototypische Authentifizierung.
 
-## Entdecken Sie die Vorschau der Konsole
+Das [Kubernetes-Runbook für die Bereitstellung (EN)](https://github.com/openkubes/ok-console/blob/main/deploy/kubernetes/README.md)
+beschreibt die Anforderungen für den Produktivbetrieb. Dazu zählen geprüfte
+Overlays, Secrets, Netzwerkrichtlinien, Identität und Freigabenachweise.
+Das Repository dokumentiert außerdem die
+[lokale Kind-Verifikation (EN)](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-169)
+und die [Diagnose bei der Verifikation (EN)](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-200).
 
-Dies sind Prototypen-Screenshots, nicht Live-Betriebsstatus. Die oben beschriebene lokale Auswertung verwendet Fixture-Daten und einen Einweg-Cluster.
+<span id="installer-option"></span>
 
-[![AI Agent Catalog](/assets/images/console/ok-console-agent-catalog.webp)](/assets/images/console/ok-console-agent-catalog.webp)
+### Alternative mit Installer
 
-[![Cluster Inventory](/assets/images/console/ok-console-cluster-inventory.webp)](/assets/images/console/ok-console-cluster-inventory.webp)
-
-[![Nur lesen AI-Diagnostik Vorschau](/assets/images/console/ok-console-ai-diagnostics-preview.webp)](/assets/images/console/ok-console-ai-diagnostics-preview.webp)
-
-### Installer-Option
-
-Der separat gewartete [Console Installer](https://get.openkubes.ai) bietet einen weiteren lokalen Evaluationspfad. Prüfen Sie das heruntergeladene Skript, bevor Sie es ausführen, und überprüfen Sie die aktuellen Voraussetzungen und den Umfang. Behandeln Sie den Installer nicht als Produktionsgenehmigung.
+Der [Console-Installer (EN)](https://get.openkubes.ai) bietet einen weiteren
+Weg zur lokalen Evaluierung. Prüfen Sie die Voraussetzungen und lesen Sie
+das Skript, bevor Sie es ausführen.
