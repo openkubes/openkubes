@@ -149,6 +149,23 @@ See each ADR for its current status and scope.
 
 </details>
 
+## KISS Engineering Manifesto
+
+We build OpenKubes step by step. These principles apply to everyone who
+contributes, people and AI assistants alike.
+
+- Start small. Solve one real problem at a time, with working software over speculative architecture.
+- Add abstractions, dependencies, documents and processes only when a real need justifies them.
+- Keep security, correctness and evidence non-negotiable.
+- Keep issues and pull requests small and clear: one objective, with Goal, Scope and Acceptance Criteria in about 15 lines. Link specifications, ADRs and evidence instead of repeating them.
+- Review for simplicity as well as correctness. Ask: can it be shorter, can it be clearer, do we need it now?
+- Challenge unnecessary complexity, including complexity introduced by AI assistants.
+
+We do not need to be perfect from day one. We need to be useful, trustworthy
+and capable of evolving.
+
+**Think big. Start small. Learn fast. Build step by step.**
+
 ## Community
 
 Ask questions, report reproducible issues, or contribute to the repository
