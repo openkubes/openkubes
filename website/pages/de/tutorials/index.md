@@ -5,6 +5,12 @@ mit OpenKubes.
 
 ## Erste Schritte
 
+## Lernen und OK CLI v1.2.0 installieren
+
+[OpenKubes Trainer](https://trainer.openkubes.org/) · [BYOH Quickstart](https://github.com/openkubes/ok-cluster#quickstart--bring-your-own-hosts-byoh) · [Installationsanleitung](https://github.com/openkubes/ok-cluster/blob/v1.2.0/docs/byoh-installation.md) · [Release und Prüfsummen](https://github.com/openkubes/ok-cluster/releases/tag/v1.2.0)
+
+Prüfen Sie Voraussetzungen, Artefakt-Attestierung und Berechtigungen vor Live-Operationen. Das Tutorial zu v1.0.1 bleibt eine historische Referenz.
+
 ### Erste Schritte mit OpenKubes OK CLI v1.0.1
 
 Installieren Sie den OK CLI, erkunden Sie seine Befehle, konfigurieren Sie einen bestehenden kompatiblen Management-Cluster und gehen Sie durch den unterstützten Workload-Cluster-Lebenszyklus Talos/KubeVirt.

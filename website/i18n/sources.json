@@ -569,7 +569,7 @@
   },
   "staged/getting-started/index.md": {
     "german": "getting-started/index.md",
-    "source_sha256": "6541fa0c35bb19c21bdfc8be7eec20792234ab96713270829a746d9494d81ec4"
+    "source_sha256": "370aa42efaae764fbf50da8154f8a81a2d6128701cae4cb289dfaa6cedf90ac9"
   },
   "staged/if-we-built-kubernetes-today.md": {
     "german": "if-we-built-kubernetes-today.md",
@@ -577,7 +577,7 @@
   },
   "staged/index.md": {
     "german": "home.de.yml",
-    "source_sha256": "2cd8371dcff2afa8bba4ea9a67014b20057fedb91f718cd1e94c1e4caec3dc14"
+    "source_sha256": "745e1e5e464fe517d08ce9f0cdab4fb44daacec89dfbb8cc57d6dd29f927a984"
   },
   "staged/infrastructure/lifecycle-engine/index.md": {
     "german": "infrastructure/lifecycle-engine/index.md",
@@ -681,7 +681,7 @@
   },
   "staged/tutorials/index.md": {
     "german": "tutorials/index.md",
-    "source_sha256": "8eba33fef9f5923d8720e811f1aefab2dbf4f042504d2e190f276e5fede33ba6"
+    "source_sha256": "755128ea0e3b8019d2ee25638e96001d90f60264d61755d0c26c6e78b3d5d4ff"
   },
   "staged/tutorials/ok-cli-v1.0.1-getting-started.md": {
     "german": "tutorials/ok-cli-v1.0.1-getting-started.md",
