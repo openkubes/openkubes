@@ -5,6 +5,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+import yaml
+
 HERE = Path(__file__).resolve().parent
 SECRET_RULE = """  - apiGroups: [""]
     resources: ["secrets"]
@@ -92,6 +94,32 @@ SERVICE_ACCOUNT = "{kind: ServiceAccount, name: cert-manager-cainjector, namespa
 FIRST_RULE = '  - apiGroups: ["cert-manager.io"]\n'
 SCOPED = "cert-manager-cainjector-source-secrets"
 
+ADDED = f"""---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {SCOPED}
+  namespace: cert-manager
+  labels: {{app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector, app.kubernetes.io/managed-by: Helm}}
+rules:
+  - {{apiGroups: [""], resources: [secrets], verbs: [get, list, watch]}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {SCOPED}
+  namespace: cert-manager
+  labels: {{app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector, app.kubernetes.io/managed-by: Helm}}
+roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: Role, name: {SCOPED}}}
+subjects:
+  - {{kind: ServiceAccount, name: cert-manager-cainjector, namespace: cert-manager}}
+"""
+DEPLOYMENT = """---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cert-manager-cainjector, namespace: cert-manager}
+"""
+
 
 def rbac(kind, name, body, namespace=None):
     where = f", namespace: {namespace}" if namespace else ""
@@ -122,34 +150,26 @@ class PostRender(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, b""))
         output = result.stdout.decode()
         kept = self.replaced(SECRET_RULE + '  - apiGroups: [""]\n    resources: ["events"]', '  - apiGroups: [""]\n    resources: ["events"]')
-        self.assertTrue(output.startswith(kept))
-        self.assertEqual(output[len(kept):], f"""---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {SCOPED}
-  namespace: cert-manager
-  labels: {{app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector, app.kubernetes.io/managed-by: Helm}}
-rules:
-  - {{apiGroups: [""], resources: [secrets], verbs: [get, list, watch]}}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {SCOPED}
-  namespace: cert-manager
-  labels: {{app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector, app.kubernetes.io/managed-by: Helm}}
-roleRef: {{apiGroup: rbac.authorization.k8s.io, kind: Role, name: {SCOPED}}}
-subjects:
-  - {{kind: ServiceAccount, name: cert-manager-cainjector, namespace: cert-manager}}
-""")
+        self.assertEqual(output, ADDED + kept)
+
+    def test_gives_the_new_access_before_anything_else(self):
+        """Helm applies the output in order: a Pod started before the RoleBinding exists is forbidden to list Secrets."""
+        for name, manifest in {"separator first": MANIFEST, "no separator first": MANIFEST[len("---\n"):], "blank line first": "\n" + MANIFEST}.items():
+            with self.subTest(name):
+                result = post_render(manifest + DEPLOYMENT)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                objects = [(item["kind"], item["metadata"]["name"]) for item in yaml.safe_load_all(result.stdout) if item]
+                before = [(item["kind"], item["metadata"]["name"]) for item in yaml.safe_load_all(manifest + DEPLOYMENT) if item]
+                self.assertEqual(objects, [("Role", SCOPED), ("RoleBinding", SCOPED), *before])
+                self.assertLess(objects.index(("RoleBinding", SCOPED)), objects.index(("ClusterRole", "cert-manager-cainjector")))
+                self.assertLess(objects.index(("RoleBinding", SCOPED)), objects.index(("Deployment", "cert-manager-cainjector")))
 
     def test_accepts_the_rule_at_the_end_and_a_manifest_without_a_final_newline(self):
         events = '  - apiGroups: [""]\n    resources: ["events"]\n    verbs: ["get", "create", "update", "patch"]\n'
-        expected = self.replaced(SECRET_RULE + events, events) + post_render(MANIFEST).stdout.decode()[len(MANIFEST) - len(SECRET_RULE):]
-        for manifest in (self.replaced(SECRET_RULE + events, events + SECRET_RULE), MANIFEST.rstrip("\n")):
+        kept = self.replaced(SECRET_RULE + events, events)
+        for manifest, expected in ((self.replaced(SECRET_RULE + events, events + SECRET_RULE), kept), (MANIFEST.rstrip("\n"), kept.rstrip("\n"))):
             result = post_render(manifest)
-            self.assertEqual((result.returncode, result.stdout.decode()), (0, expected), result.stderr)
+            self.assertEqual((result.returncode, result.stdout.decode()), (0, ADDED + expected), result.stderr)
 
     def test_refuses_an_unexpected_secret_rule(self):
         other = "does not have exactly the expected Secret rule"

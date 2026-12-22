@@ -125,7 +125,8 @@ def render(text):
     require(yaml.load(changed, Loader=Loader) == expected, f"the Secret rule of ClusterRole/{NAME} cannot be cut out")
     documents[position] = changed
     output = "".join(documents)
-    return output + ("" if output.endswith("\n") else "\n") + ADDED
+    # Helm applies the output in this order. The new grant comes first, so that the cainjector never runs without one.
+    return ADDED + ("" if output.startswith("---") else "---\n") + output
 
 
 if __name__ == "__main__":
