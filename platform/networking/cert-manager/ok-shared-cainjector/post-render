@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Helm post-renderer: limit cert-manager-cainjector to the Secrets of its own namespace.
+
+Replaces the cluster-wide Secret rule of ClusterRole/cert-manager-cainjector with a Role and a RoleBinding in
+cert-manager. Every other document stays byte-identical. Anything unexpected is refused without output.
+"""
+import re
+import sys
+
+import yaml
+
+NAMESPACE = "cert-manager"
+NAME = "cert-manager-cainjector"
+SCOPED = "cert-manager-cainjector-source-secrets"
+RBAC = "rbac.authorization.k8s.io"
+RULE = {"apiGroups": [""], "resources": ["secrets"], "verbs": ["get", "list", "watch"]}
+GROUPS = {"system:authenticated", "system:serviceaccounts", f"system:serviceaccounts:{NAMESPACE}"}
+ADDED = f"""---
+apiVersion: {RBAC}/v1
+kind: Role
+metadata:
+  name: {SCOPED}
+  namespace: {NAMESPACE}
+  labels: {{app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector, app.kubernetes.io/managed-by: Helm}}
+rules:
+  - {{apiGroups: [""], resources: [secrets], verbs: [get, list, watch]}}
+---
+apiVersion: {RBAC}/v1
+kind: RoleBinding
+metadata:
+  name: {SCOPED}
+  namespace: {NAMESPACE}
+  labels: {{app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector, app.kubernetes.io/managed-by: Helm}}
+roleRef: {{apiGroup: {RBAC}, kind: Role, name: {SCOPED}}}
+subjects:
+  - {{kind: ServiceAccount, name: {NAME}, namespace: {NAMESPACE}}}
+"""
+Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+class Refusal(Exception):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise Refusal(message)
+
+
+def covers_secrets(rule):
+    return bool({"", "*"} & set(rule.get("apiGroups") or []) and {"secrets", "*"} & set(rule.get("resources") or []))
+
+
+def is_cainjector(subject):
+    kind, name = subject.get("kind"), subject.get("name")
+    return (
+        (kind == "ServiceAccount" and name == NAME and subject.get("namespace") == NAMESPACE)
+        or (kind == "User" and name == f"system:serviceaccount:{NAMESPACE}:{NAME}")
+        or (kind == "Group" and name in GROUPS)
+    )
+
+
+def without_rule(text, index):
+    """Cut one item of the block list `rules` out of the document text."""
+    root = yaml.compose(text, Loader=Loader)
+    rules = next(value for key, value in root.value if key.value == "rules")
+    lines = text.split("\n")
+    first = rules.value[index].start_mark.line
+    last = rules.value[index + 1].start_mark.line if index + 1 < len(rules.value) else rules.end_mark.line
+    return "\n".join(lines[:first] + lines[last:])
+
+
+def render(text):
+    documents = re.split(r"(?m)^(?=---(?:\s|$))", text)
+    parsed = [yaml.load(document, Loader=Loader) for document in documents]
+    objects = [item for item in parsed if item is not None]
+    require(objects, "the manifest is empty")
+    for item in objects:
+        require(isinstance(item, dict) and item.get("kind") and isinstance(item.get("metadata"), dict), "a document is not a Kubernetes object")
+        require(not item["kind"].endswith("List"), f"unexpected {item['kind']}, which can hide a role")
+
+    roles, bindings = {}, []
+    for position, item in enumerate(parsed):
+        if item is None or not str(item.get("apiVersion")).startswith(f"{RBAC}/"):
+            continue
+        kind, name, namespace = item["kind"], item["metadata"].get("name"), item["metadata"].get("namespace") or NAMESPACE
+        require(kind in ("Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"), f"unexpected {kind}")
+        require(name != SCOPED, f"{kind}/{SCOPED} is already in the manifest")
+        if kind.endswith("Binding"):
+            bindings.append((namespace, item))
+        else:
+            key = (kind, namespace if kind == "Role" else None, name)
+            require(key not in roles, f"{kind}/{name} exists twice")
+            roles[key] = position, item
+
+    require(("ClusterRole", None, NAME) in roles, f"ClusterRole/{NAME} is missing")
+    position, role = roles["ClusterRole", None, NAME]
+    require("aggregationRule" not in role, f"ClusterRole/{NAME} is aggregated")
+    rules = role.get("rules") or []
+    secret_rules = [index for index, rule in enumerate(rules) if covers_secrets(rule)]
+    require(len(secret_rules) == 1 and rules[secret_rules[0]] == RULE, f"ClusterRole/{NAME} does not have exactly the expected Secret rule")
+
+    for namespace, binding in bindings:
+        if not any(is_cainjector(subject) for subject in binding.get("subjects") or []):
+            continue
+        reference = binding["roleRef"]
+        key = (reference["kind"], namespace if reference["kind"] == "Role" else None, reference["name"])
+        require(key in roles, f"{reference['kind']}/{reference['name']} is bound to the cainjector but not in the manifest")
+        if key != ("ClusterRole", None, NAME):
+            other = roles[key][1]
+            require("aggregationRule" not in other and not any(map(covers_secrets, other.get("rules") or [])),
+                    f"{reference['kind']}/{reference['name']} also gives the cainjector Secrets")
+
+    changed = without_rule(documents[position], secret_rules[0])
+    expected = {**role, "rules": [rule for rule in rules if rule != RULE]}
+    require(yaml.load(changed, Loader=Loader) == expected, f"the Secret rule of ClusterRole/{NAME} cannot be cut out")
+    documents[position] = changed
+    output = "".join(documents)
+    return output + ("" if output.endswith("\n") else "\n") + ADDED
+
+
+if __name__ == "__main__":
+    try:
+        result = render(sys.stdin.buffer.read().decode("utf-8"))
+    except (Refusal, yaml.YAMLError, AttributeError, KeyError, TypeError, UnicodeDecodeError) as error:
+        # Only the reason: parser messages can quote the manifest.
+        sys.exit(f"post-render: {error if isinstance(error, Refusal) else 'the manifest is malformed'}")
+    sys.stdout.buffer.write(result.encode("utf-8"))
