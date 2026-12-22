@@ -22,22 +22,78 @@ echo '9f8eaada785a870112c7b1874952b7e8776fd066608361c83ecee859314393ad  cert-man
 
 The digest matches the chart's provenance file and the copy in the `quay.io/jetstack/charts/cert-manager` registry.
 
+## Define the checks
+
+Run everything in one Bash shell from this directory, with the ok-shared context selected. No check reads or prints Secret data. Each one returns an error if a lookup fails.
+
+```bash
+set -o pipefail
+SA=system:serviceaccount:cert-manager:cert-manager-cainjector
+grants() {   # every binding that gives the cainjector core Secrets, also through its user name, its groups or resourceNames
+  kubectl get clusterroles,roles,clusterrolebindings,rolebindings -A -o json | jq -c --arg user "$SA" '
+    def mine($namespace): (.kind == "ServiceAccount" and "system:serviceaccount:\(.namespace // $namespace):\(.name)" == $user) or (.kind == "User" and .name == $user) or
+      (.kind == "Group" and (.name == "system:authenticated" or .name == "system:serviceaccounts" or .name == "system:serviceaccounts:cert-manager"));
+    def secrets: any(.apiGroups[]?; . == "" or . == "*") and any(.resources[]?; . == "secrets" or . == "*");
+    def key($kind; $namespace; $name): "\($kind) \(if $kind == "Role" then $namespace else "" end) \($name)";
+    (reduce (.items[] | select(.kind == "Role" or .kind == "ClusterRole")) as $r ({}; .[key($r.kind; $r.metadata.namespace; $r.metadata.name)] = $r.rules)) as $roles |
+    .items[] | select(.kind | endswith("Binding")) | . as $b | select(any(.subjects[]?; mine($b.metadata.namespace))) |
+    $roles[key(.roleRef.kind; .metadata.namespace; .roleRef.name)][]? | select(secrets) |
+    ["\($b.kind)/\($b.metadata.name)", $b.metadata.namespace // "all namespaces", (.verbs | join(",")), .resourceNames // "all names"]'
+}
+can() {   # verb, object, namespace: prints yes or no; anything else is an error
+  local word code=0
+  word=$(kubectl auth can-i "$1" "$2" -n "$3" --as="$SA" --as-group=system:serviceaccounts \
+    --as-group=system:serviceaccounts:cert-manager --as-group=system:authenticated) || code=$?
+  case "$word:$code" in yes:0 | no:1) echo "$3 $1 $2: $word" ;; *) echo "$3 $1 $2: CHECK FAILED" >&2; return 1 ;; esac
+}
+access() {
+  local namespaces namespace verb
+  grants || return 1
+  namespaces=$(kubectl get namespaces -o json | jq -er '.items[].metadata.name') || return 1
+  for namespace in $namespaces; do
+    for verb in get list watch; do can "$verb" secrets "$namespace" || return 1; done
+  done
+  can get secret/ok-shared-internal-ca vault
+}
+bundles() {   # hashes of the CA bundles in cert-manager's two webhooks; a missing or empty bundle is an error
+  local kind bundle
+  for kind in validating mutating; do
+    bundle=$(kubectl get "${kind}webhookconfiguration" cert-manager-webhook -o json |
+      jq -er '[.webhooks[].clientConfig.caBundle // ""] | if length > 0 and all(. != "") then join(" ") else error("empty CA bundle") end') || return 1
+    echo "$kind $(sha256sum <<< "$bundle")"
+  done
+}
+admission() {   # the webhook itself must deny an invalid Certificate; nothing is stored
+  local answer
+  answer=$(kubectl create --dry-run=server -f - 2>&1 <<'E'
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: invalid, namespace: default}
+spec: {secretName: invalid, dnsNames: [invalid.example.test], issuerRef: {name: none}, duration: 1h, renewBefore: 2h}
+E
+  ) && { echo 'CHECK FAILED: accepted' >&2; return 1; }
+  grep -F 'admission webhook "webhook.cert-manager.io" denied the request' <<< "$answer" || { echo "CHECK FAILED: $answer" >&2; return 1; }
+}
+injector() {   # rollout, lease holder, Pods and a log without "forbidden"
+  local log
+  kubectl -n cert-manager rollout status deployment/cert-manager-cainjector --timeout=3m || return 1
+  kubectl -n kube-system get lease cert-manager-cainjector-leader-election -o jsonpath='{.spec.holderIdentity}{"\n"}' || return 1
+  kubectl -n cert-manager get pods -o custom-columns=NAME:.metadata.name,UID:.metadata.uid || return 1
+  log=$(kubectl -n cert-manager logs deployment/cert-manager-cainjector) && [ -n "$log" ] || { echo 'CHECK FAILED: no log' >&2; return 1; }
+  ! grep -i forbidden <<< "$log"
+}
+```
+
 ## Before the upgrade
 
-Run everything in one Bash shell from this directory, with the ok-shared context selected. Stop if the release is not revision 1 of `cert-manager-v1.17.2`, if a user value other than `crds.enabled` is set, or if the second command names a source outside `cert-manager`.
+Stop if a command fails, if the release is not revision 1 of `cert-manager-v1.17.2`, if a user value other than `crds.enabled` is set, or if the second command names a source outside `cert-manager`.
 
 ```bash
 helm -n cert-manager history cert-manager && helm -n cert-manager get values cert-manager
 kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations,apiservices,customresourcedefinitions -o json |
   jq -r '.items[] | .kind as $kind | .metadata | .name as $name | (.annotations // {}) | to_entries[] |
     select(.key | startswith("cert-manager.io/inject-ca-from")) | "\($kind)/\($name) \(.value)"'
-bundles() {   # hashes of the CA bundles in cert-manager's two webhooks
-  for kind in validating mutating; do
-    kubectl get "${kind}webhookconfiguration" cert-manager-webhook -o json | jq -er '.webhooks[].clientConfig.caBundle' | sha256sum
-  done
-}
-BEFORE=$(bundles) && echo "$BEFORE"
-kubectl -n cert-manager get pods -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+BUNDLES=$(bundles) && ACCESS=$(access) && echo "$BUNDLES" && echo "$ACCESS" && injector && admission && echo 'ALL CHECKS RAN'
 ```
 
 Compare the live objects with the stored manifest (`helm -n cert-manager get manifest cert-manager | kubectl diff -f -` shows nothing), then preview the change:
@@ -49,49 +105,37 @@ diff <(helm -n cert-manager get manifest cert-manager) <("${UPGRADE[@]}" --dry-r
 
 Exactly four differences are allowed: the Secret rule removed from `ClusterRole/cert-manager-cainjector`, the argument `--namespace=cert-manager` added to its Deployment, and one new Role and one new RoleBinding, both named `cert-manager-cainjector-source-secrets`.
 
-## Upgrade
+## Upgrade and check
 
 ```bash
 "${UPGRADE[@]}" --wait --timeout 5m
 ```
 
-## Check
-
 ```bash
-can() {
-  kubectl auth can-i "$1" secrets -n "$2" --as=system:serviceaccount:cert-manager:cert-manager-cainjector \
-    --as-group=system:serviceaccounts --as-group=system:serviceaccounts:cert-manager --as-group=system:authenticated
-}
-for namespace in $(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}'); do
-  for verb in get list watch; do echo "$namespace $verb $(can "$verb" "$namespace")"; done
-done
-kubectl -n cert-manager rollout status deployment/cert-manager-cainjector --timeout=3m
-kubectl -n kube-system get lease cert-manager-cainjector-leader-election -o jsonpath='{.spec.holderIdentity}{"\n"}'
-kubectl -n cert-manager logs deployment/cert-manager-cainjector | grep -i forbidden
-test "$(bundles)" = "$BEFORE" && echo 'bundles unchanged'
-kubectl -n cert-manager get pods -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
-kubectl create --dry-run=server -f - <<'E'
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata: {name: invalid, namespace: default}
-spec: {secretName: invalid, dnsNames: [invalid.example.test], issuerRef: {name: none}, duration: 1h, renewBefore: 2h}
-E
+access && injector && admission && [ -n "$BUNDLES" ] && [ "$(bundles)" = "$BUNDLES" ] && echo 'ALL CHECKS RAN, bundles unchanged'
 ```
 
-Expected: `yes` only in `cert-manager`, and a `no` everywhere else (an error or an empty word is not a `no`); the lease names the new Pod; no `forbidden` line; unchanged bundles; a new UID only for the cainjector; and the last command is denied by `webhook.cert-manager.io`.
+Expected, besides the last line:
 
-Roll back if the cainjector is not ready in three minutes or any of these results differs. Do not widen the Role by hand.
+- one grant only: `RoleBinding/cert-manager-cainjector-source-secrets` in `cert-manager`;
+- `yes` for `cert-manager` and `no` everywhere else, also for the named Secret in `vault`. A generic `no` cannot rule out a grant for single names; the list of grants does;
+- the lease names the new Pod, and only the cainjector Pod has a new UID.
+
+Roll back if the cainjector is not ready in three minutes or any result differs. Do not widen the Role by hand.
 
 ## Rollback
 
-Use the revision from the history above. This restores the cluster-wide access and removes the Role and the RoleBinding.
+Use the revision from the history above. This restores the cluster-wide access and removes the Role and the RoleBinding. Helm does not undo a CA rotation.
 
 ```bash
 helm -n cert-manager rollback cert-manager 1 --wait --timeout 5m
-kubectl -n cert-manager get role,rolebinding cert-manager-cainjector-source-secrets --ignore-not-found
 ```
 
-The second command must print nothing. Then compare the bundles again. Helm does not undo a CA rotation.
+```bash
+LEFT=$(kubectl -n cert-manager get role,rolebinding cert-manager-cainjector-source-secrets --ignore-not-found -o name) && [ -z "$LEFT" ] &&
+  [ -n "$ACCESS" ] && [ "$(access)" = "$ACCESS" ] && injector && admission && [ -n "$BUNDLES" ] && [ "$(bundles)" = "$BUNDLES" ] &&
+  echo 'ALL CHECKS RAN, access and bundles as before'
+```
 
 ## Test
 

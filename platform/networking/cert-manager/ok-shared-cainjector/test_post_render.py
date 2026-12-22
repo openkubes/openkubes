@@ -184,6 +184,11 @@ subjects:
                     self.refused(MANIFEST + binding(kind, subject, namespace=namespace), "also gives the cainjector Secrets")
         named = rbac("Role", "named", 'rules: [{apiGroups: [""], resources: [secrets], verbs: [get], resourceNames: [one]}]', "vault")
         self.refused(MANIFEST + named + binding("RoleBinding", SERVICE_ACCOUNT, "Role", "named", "vault"), "also gives the cainjector Secrets")
+        # A RoleBinding subject without a namespace is a ServiceAccount of the binding's own namespace.
+        short = "{kind: ServiceAccount, name: cert-manager-cainjector}"
+        self.refused(MANIFEST + binding("RoleBinding", short, namespace="cert-manager"), "also gives the cainjector Secrets")
+        self.refused(MANIFEST + binding("RoleBinding", short), "also gives the cainjector Secrets")
+        self.assertEqual(post_render(MANIFEST + binding("RoleBinding", short, namespace="vault")).returncode, 0)
         aggregated = rbac("ClusterRole", "sum", "aggregationRule: {}\nrules: []")
         self.refused(MANIFEST + aggregated + binding("ClusterRoleBinding", SERVICE_ACCOUNT, role="sum"), "also gives the cainjector Secrets")
         self.refused(MANIFEST + binding("ClusterRoleBinding", SERVICE_ACCOUNT, role="cluster-admin"), "bound to the cainjector but not in the manifest")
@@ -205,6 +210,17 @@ subjects:
         self.refused(MANIFEST + "---\njust text\n", "not a Kubernetes object")
         self.refused(MANIFEST + "---\napiVersion: v1\nkind: List\nmetadata: {}\nitems: []\n", "unexpected List")
         self.refused(self.replaced("rules:\n" + FIRST_RULE, "rules:\n  - text\n" + FIRST_RULE), "malformed")
+
+    def test_refuses_repeated_keys(self):
+        extra = binding("ClusterRoleBinding", SERVICE_ACCOUNT)
+        for name, manifest in {
+            "subjects": MANIFEST + extra + "subjects: []\n",
+            "quoted": MANIFEST + extra + '"subjects": []\n',
+            "nested": self.replaced("  name: cert-manager-controller-issuers\nrules:", "  name: x\n  name: cert-manager-controller-issuers\nrules:"),
+            "another document": MANIFEST + "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\ndata: {a: b, a: c}\n",
+        }.items():
+            with self.subTest(name):
+                self.refused(manifest, "a mapping key is repeated")
 
     def test_refuses_a_rule_that_it_cannot_cut_out(self):
         body = self.replaced(SECRET_RULE, "").replace(FIRST_RULE + '    resources: ["certificates"]\n    verbs: ["get", "list", "watch"]\n  - apiGroups: [""]\n    resources: ["events"]\n    verbs: ["get", "create", "update", "patch"]\n',

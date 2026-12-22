@@ -35,11 +35,19 @@ roleRef: {{apiGroup: {RBAC}, kind: Role, name: {SCOPED}}}
 subjects:
   - {{kind: ServiceAccount, name: {NAME}, namespace: {NAMESPACE}}}
 """
-Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 class Refusal(Exception):
     pass
+
+
+class Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    """Refuses repeated keys, of which PyYAML would silently keep the last."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [str(self.construct_object(key, deep=True)) for key, _ in node.value]
+        require(len(keys) == len(set(keys)), "a mapping key is repeated")
+        return super().construct_mapping(node, deep)
 
 
 def require(condition, message):
@@ -51,10 +59,11 @@ def covers_secrets(rule):
     return bool({"", "*"} & set(rule.get("apiGroups") or []) and {"secrets", "*"} & set(rule.get("resources") or []))
 
 
-def is_cainjector(subject):
+def is_cainjector(subject, namespace):
+    """`namespace` is the one of a RoleBinding, the default for its ServiceAccount subjects; None for a ClusterRoleBinding."""
     kind, name = subject.get("kind"), subject.get("name")
     return (
-        (kind == "ServiceAccount" and name == NAME and subject.get("namespace") == NAMESPACE)
+        (kind == "ServiceAccount" and name == NAME and (subject.get("namespace") or namespace) == NAMESPACE)
         or (kind == "User" and name == f"system:serviceaccount:{NAMESPACE}:{NAME}")
         or (kind == "Group" and name in GROUPS)
     )
@@ -87,7 +96,7 @@ def render(text):
         require(kind in ("Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"), f"unexpected {kind}")
         require(name != SCOPED, f"{kind}/{SCOPED} is already in the manifest")
         if kind.endswith("Binding"):
-            bindings.append((namespace, item))
+            bindings.append((namespace if kind == "RoleBinding" else None, item))
         else:
             key = (kind, namespace if kind == "Role" else None, name)
             require(key not in roles, f"{kind}/{name} exists twice")
@@ -101,7 +110,7 @@ def render(text):
     require(len(secret_rules) == 1 and rules[secret_rules[0]] == RULE, f"ClusterRole/{NAME} does not have exactly the expected Secret rule")
 
     for namespace, binding in bindings:
-        if not any(is_cainjector(subject) for subject in binding.get("subjects") or []):
+        if not any(is_cainjector(subject, namespace) for subject in binding.get("subjects") or []):
             continue
         reference = binding["roleRef"]
         key = (reference["kind"], namespace if reference["kind"] == "Role" else None, reference["name"])
