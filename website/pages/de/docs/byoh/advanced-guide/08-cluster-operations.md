@@ -33,4 +33,4 @@ In ersetzungsfähigen Clustern können Skalierung und einige Template-Änderunge
 
 Dokumentieren Sie beabsichtigte Änderungen, Operator-Identität, Quellrevision, Manifest- und Skript-Checksummen, beobachtete Laufzeitartefakte, Bedingungen und Vorher/Nachher-Ressourcenidentitäten. Verbergen Sie Anmeldeinformationen. Bewahren Sie Backups unabhängig vom Wartungssystem auf. Jede fehlgeschlagene Akzeptanzschleife ist ein STOP, keine automatische Genehmigung für Wiederholung oder Ersatz.
 
-References: [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/host_lifecycle.md), [In-place runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/inplace-upgrade.md).
+References: [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/host_lifecycle.md), [In-place runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/inplace-upgrade.md).
