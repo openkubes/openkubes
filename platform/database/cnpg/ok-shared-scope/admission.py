@@ -1,5 +1,6 @@
 """Admission guards for the CloudNativePG scope transition."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 import pathlib
@@ -107,9 +108,11 @@ class Admission:
         flags = ("-n", namespace) if namespace else ()
         output = self.k.run("get", resource, *flags, "-o", "name")
         names = []
+        # RBAC names are path-segment names, not DNS names (e.g. system:discovery).
+        pattern = r"[^/%\s]+" if resource.endswith(".rbac.authorization.k8s.io") else r"[a-z0-9][a-z0-9.-]*"
         for line in output.splitlines():
             kind, sep, name = line.partition("/")
-            self.require(bool(kind and sep and re.fullmatch(r"[a-z0-9][a-z0-9.-]*", name)), f"malformed {resource} inventory")
+            self.require(bool(kind and sep and re.fullmatch(pattern, name)), f"malformed {resource} inventory")
             names.append(name)
         return names
 
@@ -183,8 +186,14 @@ class Admission:
         allowed_ca_writes = {(doc["metadata"]["name"], verb) for doc in self.pinned_webhooks.values() for verb in ("update", "patch")}
         for resource in sorted(guarded):
             add(resource, GROUP, None, write, named, skip=allowed_ca_writes if operator and resource in configs else ())
-        for user, namespace in ((USER, OPERATOR_NS),) if operator else self._database_subjects():
-            self._access_reviews(user, namespace, checks)
+        if operator:
+            self._access_reviews(USER, OPERATOR_NS, checks)
+        else:
+            subjects = list(self._database_subjects())
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                # Consume the results so any failed subject fails the audit.
+                for _ in pool.map(lambda subject: self._access_reviews(*subject, checks), subjects):
+                    pass
 
     def pod_security(self):
         for namespace in (*DATABASE_NS, OPERATOR_NS):

@@ -73,7 +73,9 @@ marked complete only after the final health check. A completed repeat verifies
 without persisting changes. An interrupted existing-install transition can
 resume with the broad role and watch environment absent or present, or with the
 narrowed role and watch environment present but no completion marker. It must
-restart and prove fresh health. An unrecognized or foreign state, including an
+restart and prove fresh health. Automatic recovery when an old installer brings
+back the broad role applies only to a scope added to an existing install, not
+one created by clean bootstrap. An unrecognized or foreign state, including an
 incomplete upstream bootstrap, stops without falling back to broad access.
 
 To roll back only the scope from a verified scoped upgrade of a previously
@@ -88,7 +90,23 @@ the broad role **before** removing the watch setting. It verifies the replacemen
 leader and reconciliation before removing its Roles and RoleBindings, then
 removes the admission policy and binding last. Identity, ownership, outside
 objects and webhook drift still block rollback; unavailable or failed admission,
-API endpoint, Pod Security and ServiceAccount probes warn instead. A rollback interrupted after
+API endpoint, Pod Security and ServiceAccount probes warn instead. If a CA bundle
+update is denied and rollback health fails, inspect the operator log and the
+admission denial to identify the policy that rejected it. If this policy was the
+cause, first verify the kube-system UID against the recorded UID, the live
+`cnpg-manager` ClusterRole rules against the pinned broad baseline. Also verify
+that the Deployment's `WATCH_NAMESPACE` and scope digest annotation are absent
+and that the policy and binding belong to this driver. Stop if any check fails.
+Only after these checks and separate approval to remove the guard, delete its
+binding first and then the policy, and retry:
+
+```sh
+kubectl --kubeconfig "$kubeconfig" delete validatingadmissionpolicybinding cnpg-manager-webhook-ca-only &&
+kubectl --kubeconfig "$kubeconfig" delete validatingadmissionpolicy cnpg-manager-webhook-ca-only &&
+bash apply.sh rollback --manifest "$manifest" --kubeconfig "$kubeconfig" --cluster-uid "$cluster_uid"
+```
+
+A rollback interrupted after
 restoring the broad role or removing the watch setting rechecks the state and
 proves fresh health before further cleanup. A clean scoped bootstrap has no broad
 state to restore. Scope rollback does not downgrade CNPG, change its CRDs, or

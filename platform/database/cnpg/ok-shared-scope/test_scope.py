@@ -8,13 +8,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from admission import Admission, AS_OPERATOR, META_MESSAGE, POLICY_NAME, USER, WEBHOOK_MESSAGE, WEBHOOK_TYPES, canonical_webhook, policy_documents
 from render import DATABASE_NS, OPERATOR, OPERATOR_NS, SCOPE_NAME, WATCH, manager, one, render, upstream
-from rollout import BINDING, COMPLETE, CONFIG, DEPLOY, ORIGIN, ROLE, Kubectl, Refusal, Scope, require
+from rollout import BINDING, COMPLETE, CONFIG, DEPLOY, ORIGIN, ROLE, Kubectl, Refusal, Scope, main, require
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
@@ -338,6 +340,20 @@ class Transition(unittest.TestCase):
                 self.assertEqual(kube.writes[0], ("patch", DEPLOY, {}))
                 self.assertEqual(scope.preflight()[0], end)
 
+    def test_old_installer_recovery_requires_prerequisites_and_watched_readback(self):
+        kube, scope = self.fixture("scoped")
+        kube.objects[None, ROLE] = obj_with_id(scope.broad)
+        binding_key = (None, f"validatingadmissionpolicybinding/{POLICY_NAME}")
+        binding = kube.objects.pop(binding_key)
+        with self.assertRaisesRegex(Refusal, "unrecognized CNPG state"):
+            scope.apply()
+        self.assertFalse(kube.writes)
+        kube.objects[binding_key] = binding
+        deploy = kube.get(DEPLOY, OPERATOR_NS)
+        with patch.object(scope, "preflight", return_value=("baseline", deploy, [], {})):
+            with self.assertRaisesRegex(Refusal, "clearing stale scope marker"):
+                scope.clear_restored_marker(deploy)
+
     def test_refuses_if_state_changes_before_reduction(self):
         kube, scope = self.fixture()
         real_preflight = scope.preflight
@@ -389,6 +405,7 @@ class Transition(unittest.TestCase):
             with self.assertRaisesRegex(Refusal, "complete a Cluster reconciliation"):
                 scope.apply()
         self.assertEqual(scope.preflight()[0], "unproved")
+        scope.guard.prove.assert_called_once_with(kube.args.timeout)
         self.assertNotIn(COMPLETE, kube.objects[OPERATOR_NS, DEPLOY]["metadata"]["annotations"])
 
     def test_reread_after_deployment_status_update_and_refuse_spec_drift(self):
@@ -479,6 +496,14 @@ class Transition(unittest.TestCase):
                 with self.assertRaises(Refusal):
                     scope.apply()
                 self.assertFalse(kube.writes)
+
+    def test_rollback_refuses_webhook_drift_after_proof_before_first_write(self):
+        kube, scope = self.fixture("scoped")
+        doc = kube.objects[None, "mutatingwebhookconfiguration/cnpg-mutating-webhook-configuration"]
+        scope.guard.prove.side_effect = lambda *_: doc["webhooks"][0].update(timeoutSeconds=30)
+        with self.assertRaisesRegex(Refusal, "live configuration differs from the pin"):
+            scope.rollback()
+        self.assertFalse(kube.writes)
 
     def test_rollback_refuses_new_outside_object(self):
         kube, scope = self.fixture("scoped")
@@ -595,6 +620,8 @@ class AdmissionChecks(unittest.TestCase):
                     "mutatingwebhookconfigurations", "validatingwebhookconfigurations",
                     "validatingadmissionpolicies", "validatingadmissionpolicybindings"))
             if args[0] == "get":
+                if args[1] in ("roles.rbac.authorization.k8s.io", "rolebindings.rbac.authorization.k8s.io"):
+                    return args[1] + "/cert-manager-webhook:dynamic-serving"
                 return {"secrets": "secret/test-ca", "serviceaccounts": "serviceaccount/app"}.get(args[1], "resource/reviewed")
             req = json.loads(stdin)
             self.assertEqual(req["kind"], "List")
@@ -624,11 +651,74 @@ class AdmissionChecks(unittest.TestCase):
         batches.clear()
         guard.service_accounts(operator=True)
         self.assertEqual(batches, [(USER, "system:serviceaccounts:cnpg-system")])
-        self.assertTrue(any(u == USER and a.get("subresource") == "exec" and a["verb"] == "create" for u, _, a in saw))
+        expected = {(ns, resource, subresource, verb) for ns in ("cert-manager", "vault")
+                    for resource, subresource, verbs in (
+                        ("secrets", None, ("get", "list", "watch")),
+                        ("pods", None, ("create",)), ("pods", "exec", ("create",)),
+                        *((r, None, ("create", "update", "patch", "delete", "deletecollection")) for r in ("roles", "rolebindings")),
+                    ) for verb in verbs}
+        for subject in (USER, "system:serviceaccount:keycloak:app", "system:serviceaccount:openkubes-console:app"):
+            observed = {(a["namespace"], a["resource"], a.get("subresource"), a["verb"])
+                        for user, _, a in saw if user == subject and "namespace" in a}
+            self.assertEqual(observed, expected, subject)
         self.assertTrue(any(u == USER and a["resource"] == "validatingwebhookconfigurations" and a["verb"] == "delete" for u, _, a in saw))
+        for resource in ("roles", "rolebindings"):
+            self.assertTrue(any(u == USER and a["resource"] == resource and a.get("name") == "cert-manager-webhook:dynamic-serving"
+                                and a["namespace"] == "cert-manager" and a["verb"] == "patch" for u, _, a in saw))
         for bad in ({"allowed": True}, {"allowed": False, "evaluationError": "indeterminate"}, {}, "missing", "wrong subject"):
             with self.assertRaises(Refusal):
                 guard.service_accounts(operator=True)
+
+    def test_subject_review_batches_run_four_at_a_time(self):
+        kube, guard, _ = self.fixture()
+        kube.run = Mock(side_effect=lambda *args: "\n".join(r + ".admissionregistration.k8s.io" for r in (
+            "mutatingwebhookconfigurations", "validatingwebhookconfigurations",
+            "validatingadmissionpolicies", "validatingadmissionpolicybindings")) if args[0] == "api-resources" else "")
+        guard._database_subjects = lambda: [(f"subject-{i}", "keycloak") for i in range(8)]
+        tracker = threading.Condition()
+        release = threading.Event()
+        active = 0
+        completed = []
+
+        def review(user, _namespace, _checks):
+            nonlocal active
+            with tracker:
+                active += 1
+                tracker.notify_all()
+            if not release.wait(5):
+                raise RuntimeError("test did not release the reviews")
+            with tracker:
+                active -= 1
+                completed.append(user)
+
+        guard._access_reviews = review
+        with ThreadPoolExecutor(max_workers=1) as harness:
+            audit = harness.submit(guard.service_accounts)
+            try:
+                with tracker:
+                    self.assertTrue(tracker.wait_for(lambda: active >= 4, timeout=2))
+                    self.assertFalse(tracker.wait_for(lambda: active > 4, timeout=0.2))
+            finally:
+                release.set()
+            audit.result(timeout=5)
+        self.assertCountEqual(completed, (f"subject-{i}" for i in range(8)))
+
+        def fail_one(user, _namespace, _checks):
+            if user == "subject-3":
+                raise Refusal("subject review failed")
+        guard._access_reviews = fail_one
+        with self.assertRaisesRegex(Refusal, "subject review failed"):
+            guard.service_accounts()
+
+    def test_access_inventory_rejects_malformed_path_segments(self):
+        kube, guard, _ = self.fixture()
+        for resource, name in (("roles.rbac.authorization.k8s.io", "contains/slash"),
+                               ("roles.rbac.authorization.k8s.io", "contains%percent"),
+                               ("roles.rbac.authorization.k8s.io", "contains space"),
+                               ("secrets", "unexpected:colon")):
+            kube.run = Mock(return_value=f"{resource}/{name}\n")
+            with self.assertRaisesRegex(Refusal, "malformed"):
+                guard._names(resource, "cert-manager")
 
     @patch("admission.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=b"BEGIN CERTIFICATE"))
     def test_type_check_and_dry_run_both_kinds_as_operator(self, _cert):
@@ -768,6 +858,14 @@ class Health(unittest.TestCase):
 
 
 class Transport(unittest.TestCase):
+    def test_missing_apply_tools_fail_before_constructing_kubernetes_driver(self):
+        argv = ["rollout.py", "apply", "--kubeconfig", str(MANIFEST), "--manifest", str(MANIFEST), "--cluster-uid", UID]
+        for missing in ("kubectl", "openssl"):
+            with self.subTest(missing=missing), patch("sys.argv", argv), patch("sys.stderr"), patch("rollout.Scope") as scope, \
+                 patch("rollout.shutil.which", side_effect=lambda tool: None if tool == missing else "fixture"):
+                self.assertEqual(main(), 1)
+                scope.assert_not_called()
+
     @patch("subprocess.run")
     def test_patch_refuses_missing_resource_version_before_subprocess(self, run):
         kube = Kubectl(SimpleNamespace(kubectl="stub", kubeconfig="fixture"))
@@ -778,9 +876,13 @@ class Transport(unittest.TestCase):
         run.assert_not_called()
 
     @patch("subprocess.run")
-    def test_invalid_webhook_probe_needs_a_named_webhook_denial(self, run):
+    def test_invalid_webhook_probe_accepts_cnpgs_native_denial(self, run):
         kube = Kubectl(SimpleNamespace(kubectl="stub", kubeconfig="fixture"))
-        for rc, error in ((0, ""), (1, "generic admission error"),
+        denial = ('The Cluster "x" is invalid: spec.imageName: Invalid value: '
+                  '"ghcr.io/cloudnative-pg/postgresql:latest": Can\'t use \'latest\' as image tag as we can\'t detect upgrades')
+        run.return_value = SimpleNamespace(returncode=1, stdout="", stderr=denial)
+        self.assertEqual(kube.run("create", "--dry-run=server", expect_webhook_rejection=True), "")
+        for rc, error in ((0, denial), (1, "generic admission error"),
                           (1, 'admission webhook "vcluster.cnpg.io" denied the request: unrelated')):
             run.return_value = SimpleNamespace(returncode=rc, stdout="", stderr=error)
             with self.assertRaisesRegex(Refusal, "not rejected"):

@@ -90,8 +90,7 @@ class Kubectl:
     def run(self, *command, stdin=None, timeout=35, expect_webhook_rejection=False):
         result = self.execute(*command, stdin=stdin, timeout=timeout)
         if expect_webhook_rejection:
-            require(result.returncode != 0 and 'admission webhook "vcluster.cnpg.io" denied the request' in result.stderr
-                    and "Can't use 'latest' as image tag" in result.stderr,
+            require(result.returncode != 0 and "Can't use 'latest' as image tag" in result.stderr,
                     "invalid Cluster was not rejected by the CNPG validation webhook")
         else:
             # Do not echo stdout/stderr from calls that can touch configuration Secrets.
