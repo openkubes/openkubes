@@ -41,6 +41,9 @@ ROOT = Path("/run/okai-wp04b")
 IDENTITY = Path("/run/okai-collector")
 CORE = Path("/run/okai-reasoning-core/verify.mjs")
 RELEASE = Path("/run/okai-model-release/release.json")
+EPOCH_FILE = Path("/tmp/okai-wp04b-epoch")
+HOLMES_CA = Path("/run/holmes-public-ca/ca.crt")
+HOLMES_BEARER = Path("/run/holmes-private-auth/api-key")
 
 
 def read_json(path: Path, limit: int = 32768):
@@ -90,7 +93,7 @@ class ModelRelease:
                 self.admitted.add(invocation)
             self.bound = release
         except (OSError, KeyError, TypeError, ValueError):
-            raise diagnostic_error(403, "forbidden", "model data release is closed for this workload") from None
+            raise diagnostic_error(403, "model_release_closed", "model data release is closed for this workload") from None
 
 
 def facts_digest(facts):
@@ -180,6 +183,8 @@ class Collector:
                 if part["metadata"]["labels"]["kubernetes.io/service-name"] != workload:
                     raise ValueError("EndpointSlice belongs to another Service")
                 endpoints = part["endpoints"]
+                if endpoints is None:
+                    endpoints = []
                 if not isinstance(endpoints, list):
                     raise ValueError("invalid endpoint observation")
                 values = [("service-endpoints", {"endpoints": count(sum(
@@ -192,7 +197,7 @@ class Collector:
     async def deployment(self, session, entry, workload):
         app_path = "/apis/apps/v1"
         deploy = await self.read(session, app_path, "deployments", entry["deployment"], "Deployment")
-        if deploy["spec"]["selector"] != {"matchLabels": {"app": workload}}:
+        if deploy["spec"]["selector"] != {"matchLabels": {"app": workload, "openkubes.io/evaluation": "wp04b"}}:
             raise ValueError("the approved synthetic Deployment selector changed")
         replica = await self.read(session, app_path, "replicasets", entry["replicaset"], "ReplicaSet")
         controller(replica, "Deployment", entry["deployment"])
@@ -246,22 +251,22 @@ def create_app():
         raise RuntimeError("the WP04b composition requires explicit Dev evaluation opt-in")
     auth = app.state.consumer_auth
     if (auth is None or auth.issuer != os.environ.get("OKAI_WP04B_CONSOLE_ISSUER") or auth.audience != AUDIENCE or auth.cluster != CLUSTER
-            or auth.max_token_lifetime_seconds > 60
+            or auth.max_token_lifetime > 60
             or auth.grants != {CALLER: frozenset({("investigate_workload", NAMESPACE)})}):
         raise RuntimeError("invalid dedicated Console technical caller profile")
     epoch = secrets.token_hex(24)
-    Path("/tmp/okai-wp04b-epoch").write_text(epoch + "\n")
-    tls = ssl.create_default_context(cafile="/run/holmes-public-ca/ca.crt")
-    bearer = Path("/run/holmes-private-auth/api-key").read_text().strip()
+    tls = ssl.create_default_context(cafile=str(HOLMES_CA))
+    bearer = HOLMES_BEARER.read_text().strip()
     if not bearer or any(x.isspace() for x in bearer):
         raise RuntimeError("invalid private provider credential")
     chat = HolmesChat(origin="https://okai-holmes.okai-diagnostics-eval.svc.cluster.local:80",
                       model="okai-sonnet55", bearer=bearer, tls_context=tls, stop_runtime=stop_unconfirmed)
-    collector = Collector(read_json(ROOT / "collector-registry.json"))
+    collector = Collector(read_json(ROOT / "collector-registry.json"), identity=IDENTITY)
     trial = HolmesWorkloadTrial(
         target_grants=GRANTS, release_grants=GRANTS, collect=collector, propose=chat,
         verify=verifier("/usr/local/bin/node", str(CORE), source=LIVE_REF_SOURCE),
         timeout=30, live_release=ModelRelease(RELEASE, epoch),
     )
     install_workload_trial(app, trial, evaluation_only=True)
+    EPOCH_FILE.write_text(epoch + "\n")
     return app

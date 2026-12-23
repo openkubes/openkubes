@@ -1,0 +1,158 @@
+name: publish-platform-diagnostics-facade
+
+"on":
+  push:
+    tags:
+      - 'diagnostics-facade-dev-v*'
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: publish-platform-diagnostics-facade-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/openkubes/platform-diagnostics-facade
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tagged revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a verified annotated tag on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
+          tag_object="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${GITHUB_REF_NAME}" --jq '.object | select(.type == "tag") | .sha')"
+          test -n "${tag_object}"
+          gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tag_object}" |
+            jq -e --arg sha "${GITHUB_SHA}" '.verification.verified and .object.type == "commit" and .object.sha == $sha'
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Refuse to overwrite a published candidate tag
+        run: |
+          for tag in "${GITHUB_REF_NAME}" "sha-${GITHUB_SHA}"; do
+            if docker buildx imagetools inspect "${IMAGE_NAME}:${tag}" >/dev/null 2>&1; then
+              echo "Candidate tag ${tag} already exists in GHCR." >&2
+              exit 1
+            fi
+          done
+
+      - name: Build the release candidate on the trusted runner
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: platform/ai/platform-diagnostics/profiles/kagent/facade
+          file: platform/ai/platform-diagnostics/profiles/kagent/facade/Dockerfile.wp04b
+          load: true
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          build-args: |
+            VCS_REF=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ github.ref_name }}
+            ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+
+      - name: Start the real non-root facade with an offline test profile
+        run: |
+          facade="${GITHUB_WORKSPACE}/platform/ai/platform-diagnostics/profiles/kagent/facade"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid --volume "${facade}/tests:/tests:ro" \
+            --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONPATH=/app:/tests \
+            --entrypoint python "${IMAGE_NAME}:${GITHUB_REF_NAME}" /tests/smoke_wp04b_image.py
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid --volume "${facade}/tests:/tests:ro" \
+            --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONPATH=/app:/tests \
+            --entrypoint python "${IMAGE_NAME}:${GITHUB_REF_NAME}" -m unittest discover -s /tests -p test_wp04b_live.py
+
+      - name: Enforce the development vulnerability gate before publishing
+        uses: aquasecurity/trivy-action@d2a0b60797ff03db6132bd4e2b293f9b37081297 # matches the existing Platform publisher
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ github.ref_name }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: Publish the tested image and capture its immutable digest
+        id: build
+        run: |
+          image="${IMAGE_NAME}:${GITHUB_REF_NAME}"
+          source_image="${IMAGE_NAME}:sha-${GITHUB_SHA}"
+          docker push "${image}"
+          docker push "${source_image}"
+          digest="$(docker buildx imagetools inspect "${image}" --format '{{.Manifest.Digest}}')"
+          [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "${digest}" = "$(docker buildx imagetools inspect "${source_image}" --format '{{.Manifest.Digest}}')"
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Generate SPDX SBOM for the published digest
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          image: ${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: platform-diagnostics-facade.spdx.json
+          upload-artifact: false
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest the SBOM
+        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: platform-diagnostics-facade.spdx.json
+          push-to-registry: true
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      - name: Sign and verify the immutable digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "${IMAGE_NAME}@${DIGEST}"
+          cosign verify \
+            --certificate-identity "https://github.com/openkubes/openkubes/.github/workflows/publish-platform-diagnostics-facade.yaml@${GITHUB_REF}" \
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+            "${IMAGE_NAME}@${DIGEST}"
+
+      - name: Record candidate identity
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo '## OpenKubes diagnostics facade development image'
+            echo
+            echo "- Source revision: \`${GITHUB_SHA}\`"
+            echo "- Candidate tag: \`${GITHUB_REF_NAME}\`"
+            echo "- Immutable image: \`${IMAGE_NAME}@${DIGEST}\`"
+            echo '- Platforms: linux/amd64'
+            echo '- Vulnerability gate: CRITICAL,HIGH (unfixed findings ignored for this development gate)'
+          } >> "${GITHUB_STEP_SUMMARY}"
