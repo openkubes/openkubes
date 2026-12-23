@@ -176,9 +176,9 @@ any other provider.
 
 ## Consumers
 
-**First consumer:** conversational assistant (OpenClaw) — presents diagnostics, composes with Jira/GitHub/docs workflows. Restricted call to the contract (via MCP adapter) only; no cluster access.
-**Second consumer (forcing `collect_diagnostic_evidence`):** incident handoff / audit / offline expert review.
-**Declared future consumers:** `ok` CLI (OK-76), Slack workflows, incident tooling, future OpenKubes controllers.
+OKAI, Console, the `ok` CLI and future authorized consumers use the same HTTP/OpenAPI contract. MCP is an optional adapter. Consumers use diagnostics access tokens and do not hold provider Kubernetes credentials. Incident handoff, audit and offline expert review remain forcing uses for `collect_diagnostic_evidence`.
+
+OpenClaw is retired from the target architecture. Its [PoC results](../../docs/ok-14-openclaw-open-webui-evidence-2026-07-29.md) are historical evidence. Contract acceptance and delivery are independent of OpenClaw.
 
 ## Contract Tests
 
@@ -210,7 +210,7 @@ A test suite that never runs unattended is a claim, not a guarantee: the suite i
 
 ## Rationale (summary)
 
-Direct coupling `frontend skill → runtime-specific API → runtime` binds OpenKubes to provider values and fails the backend-swap test ("a hard-wired coupling never survives a backend swap unnoticed → contract, not provider value"). A narrow HTTP/OpenAPI contract in the mother repo makes the conversational assistant merely the first consumer and the agent runtime merely the first provider — complementary instead of redundant. The title avoids "Agent" and "AI-Assisted" because the decision is broader than either: the asset is the diagnostics interface.
+Direct coupling `frontend skill → runtime-specific API → runtime` binds OpenKubes to provider values and fails the backend-swap test ("a hard-wired coupling never survives a backend swap unnoticed → contract, not provider value"). A narrow HTTP/OpenAPI contract lets consumers and providers evolve independently. The title avoids "Agent" and "AI-Assisted" because the decision is broader than either: the asset is the diagnostics interface.
 
 ## Review resolutions (2026-07-17)
 

@@ -8,12 +8,12 @@ into the contract schema
 `counter_evidence_status`, `EvidenceRef` references-only, `provider_capabilities`).
 
 ```
-OpenClaw ─(MCP adapter)─► facade  ─(kagent A2A/API)─►  openkubes-platform-agent
-   consumer               (this)                         │ delegates to specialists
-                            │                             ▼
-                            └── shapes ADR-021 schema ◄── Kubernetes API (read-only SA)
+Authorized consumer ─(HTTP/OpenAPI)─► facade ─(A2A/API)─► openkubes-platform-agent
+                                       │                    │ delegates to specialists
+                                       └── ADR-021 result ◄─┴─ scoped Kubernetes tools
 ```
 
+The optional MCP adapter exposes the same HTTP contract to authorized consumers.
 The facade invokes the live kagent endpoint and maps its output into the
 provider-neutral schema. For workload investigations it first collects the
 actual pod identities, status, events, describe output, and logs through the

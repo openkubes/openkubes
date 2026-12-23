@@ -35,6 +35,11 @@ jobs:
       - name: ADR-021 contract and facade conformance
         run: make -C platform/ai/platform-diagnostics verify
 
+      - name: Talos/RKE2 conformance and evidence scope
+        if: ${{ hashFiles('platform/ai/platform-diagnostics/profiles/kagent/conformance/Makefile') != '' }}
+        timeout-minutes: 5
+        run: make -C platform/ai/platform-diagnostics/profiles/kagent/conformance verify verify-measured
+
   adapter:
     name: MCP adapter derived from the contract
     runs-on: ubuntu-latest
