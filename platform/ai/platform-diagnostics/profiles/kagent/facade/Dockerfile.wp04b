@@ -1,0 +1,8 @@
+# The qualified private Core is supplied as a read-only runtime mount.
+FROM docker.io/library/node@sha256:e0e989b967dacc279681ed81774b2ce9eeebbb0efb8e0c427573235bebf1eda1 AS node
+FROM ghcr.io/openkubes/platform-diagnostics-facade@sha256:ab3bac27706e5a2ed3f982d95de0f4909683169516973c139fa5fe621f17c256
+COPY --from=node --chmod=0755 /usr/local/bin/node /usr/local/bin/node
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/openkubes/openkubes" \
+      org.opencontainers.image.revision=$VCS_REF
+COPY --chmod=0644 app.py consumer_auth.py holmes_trial.py holmes_trial_verify.mjs wp04b_live.py /app/
