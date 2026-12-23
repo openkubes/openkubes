@@ -154,14 +154,6 @@ def _start_profile_a(auth: Any) -> Transport:
             ]
         }
     )
-    collected = facade.EvidenceRef(
-        id="ev-harness-events",
-        type="events",
-        source="k8s_get_events",
-        status=facade.EvidenceStatus.available,
-        uri="k8s://contract-test/namespaces/fixtures/workloads/checkout-api/events",
-    )
-
     resources = ExitStack()
     resources.enter_context(patch.object(facade.app.state, "consumer_auth", auth))
     resources.enter_context(
@@ -173,8 +165,8 @@ def _start_profile_a(auth: Any) -> Transport:
     resources.enter_context(
         patch.object(
             facade,
-            "_collect_workload_observations",
-            AsyncMock(return_value=({}, [collected])),
+            "_call_read_tool",
+            AsyncMock(return_value={"items": []}),
         )
     )
     return AsgiTransport(facade.app, resources)

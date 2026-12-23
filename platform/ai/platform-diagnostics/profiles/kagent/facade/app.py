@@ -26,7 +26,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, ClassVar, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 import jwt
@@ -121,7 +121,17 @@ def _error_response(
 @app.middleware("http")
 async def invocation_correlation(request: Request, call_next):
     request.state.invocation_id = f"inv-{uuid.uuid4().hex}"
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        LOGGER.error(
+            "diagnostics failed invocation_id=%s error_type=%s",
+            request.state.invocation_id,
+            type(exc).__name__,
+        )
+        response = _error_response(
+            request, 500, "internal_error", "diagnostics provider failed"
+        )
     response.headers["X-Invocation-Id"] = request.state.invocation_id
     return response
 
@@ -460,8 +470,7 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _effective_time_range(time_range: str, end: Optional[datetime] = None) -> TimeWindow:
-    end_time = end or _now()
+def _requested_duration(time_range: str) -> timedelta:
     match = re.fullmatch(
         r"P(?:(?P<days>\d+)D)?(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?)?",
         time_range,
@@ -474,11 +483,20 @@ def _effective_time_range(time_range: str, end: Optional[datetime] = None) -> Ti
                 "message": "time_range must be a supported ISO-8601 duration",
             },
         )
-    duration = timedelta(
-        days=int(match.group("days") or 0),
-        hours=int(match.group("hours") or 0),
-        minutes=int(match.group("minutes") or 0),
-    )
+    try:
+        duration = timedelta(
+            days=int(match.group("days") or 0),
+            hours=int(match.group("hours") or 0),
+            minutes=int(match.group("minutes") or 0),
+        )
+        # Reject a duration that cannot be represented as an absolute window.
+        if duration > _now() - datetime.min.replace(tzinfo=timezone.utc):
+            raise OverflowError
+    except (OverflowError, ValueError):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_request", "message": "time_range is too large"},
+        ) from None
     if duration <= timedelta(0):
         raise HTTPException(
             status_code=422,
@@ -487,22 +505,21 @@ def _effective_time_range(time_range: str, end: Optional[datetime] = None) -> Ti
                 "message": "time_range must be greater than zero",
             },
         )
-    return TimeWindow(start=end_time - duration, end=end_time)
+    return duration
 
 
 def _investigation_context(
     request: Request,
     body: InvestigateWorkloadInput,
-    generated_at: Optional[datetime] = None,
+    window: TimeWindow,
 ) -> dict[str, Any]:
-    timestamp = generated_at or _now()
     return {
         "invocation_id": request.state.invocation_id,
         "cluster": body.cluster,
         "namespace": body.namespace,
         "workload": body.workload,
-        "generated_at": timestamp,
-        "effective_time_range": _effective_time_range(body.time_range, timestamp),
+        "generated_at": _now(),
+        "effective_time_range": window,
     }
 
 
@@ -631,7 +648,6 @@ def _pod_observation(pod: dict[str, Any]) -> dict[str, Any]:
         "containers": [
             {
                 "name": str(container.get("name", "")),
-                "image": str(container.get("image", "")),
             }
             for container in spec.get("containers", [])
             if isinstance(container, dict)
@@ -641,8 +657,8 @@ def _pod_observation(pod: dict[str, Any]) -> dict[str, Any]:
                 "name": str(container.get("name", "")),
                 "ready": bool(container.get("ready")),
                 "restart_count": int(container.get("restartCount", 0) or 0),
-                "state": container.get("state") or {},
-                "last_state": container.get("lastState") or {},
+                "state": _container_state(container.get("state") or {}),
+                "last_state": _container_state(container.get("lastState") or {}),
             }
             for container in status.get("containerStatuses", [])
             if isinstance(container, dict)
@@ -650,20 +666,51 @@ def _pod_observation(pod: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _compact_event(event: dict[str, Any]) -> dict[str, Any]:
-    """Keep the diagnostic signal while bounding the LLM prompt."""
-    involved = event.get("involvedObject") or {}
+def _container_state(state: dict[str, Any]) -> dict[str, Any]:
+    # Keep structured status signals in the model input and omit tool messages.
+    return {
+        name: {key: details[key] for key in ("reason", "exitCode") if key in details}
+        for name, details in state.items()
+        if name in {"waiting", "running", "terminated"} and isinstance(details, dict)
+    }
+
+
+def _event_subject(event: dict[str, Any]) -> dict[str, Any]:
+    return event.get("regarding") or event.get("involvedObject") or {}
+
+
+def _event_observed_at(event: dict[str, Any]) -> datetime | None:
+    series = event.get("series") or {}
+    for value in (
+        series.get("lastObservedTime"),
+        event.get("lastTimestamp"),
+        event.get("deprecatedLastTimestamp"),
+        event.get("eventTime"),
+        event.get("firstTimestamp"),
+        event.get("deprecatedFirstTimestamp"),
+    ):
+        if isinstance(value, str):
+            try:
+                instant = datetime.fromisoformat(
+                    value[:-1] + "+00:00" if value.endswith("Z") else value
+                )
+            except ValueError:
+                continue
+            if instant.tzinfo is not None:
+                return instant
+    return None
+
+
+def _compact_event(event: dict[str, Any], observed_at: datetime) -> dict[str, Any]:
+    involved = _event_subject(event)
     return {
         "type": str(event.get("type", "")),
         "reason": str(event.get("reason", "")),
-        "message": str(event.get("message", ""))[:2000],
-        "count": int(event.get("count", 0) or 0),
         "involved_object": {
             "kind": str(involved.get("kind", "")),
             "name": str(involved.get("name", "")),
         },
-        "first_timestamp": event.get("firstTimestamp"),
-        "last_timestamp": event.get("lastTimestamp"),
+        "observed_at": observed_at.isoformat(),
     }
 
 
@@ -672,8 +719,7 @@ def _event_matches_workload(
     workload: str,
     pod_names: set[str],
 ) -> bool:
-    involved = event.get("involvedObject") or {}
-    name = str(involved.get("name", ""))
+    name = str(_event_subject(event).get("name", ""))
     return (
         name == workload
         or name.startswith(f"{workload}-")
@@ -684,24 +730,22 @@ def _event_matches_workload(
 async def _collect_workload_observations(
     body: InvestigateWorkloadInput,
     pods: list[dict[str, Any]],
-) -> tuple[dict[str, Any], list[EvidenceRef]]:
-    """Collect canonical observations and evidence identities before invoking the LLM.
-
-    The facade, not the agent, owns evidence identity. The agent receives the
-    actual pod names and read-tool output plus an ID/URI catalog, but it cannot
-    mint evidence references that the facade did not collect.
-    """
+    duration: timedelta,
+    requested: set[str] | None = None,
+) -> tuple[dict[str, Any], list[EvidenceRef], TimeWindow]:
+    """Collect structured observations and source references for the result."""
     encoded_cluster = quote(body.cluster, safe="")
     encoded_namespace = quote(body.namespace, safe="")
     encoded_workload = quote(body.workload, safe="")
     base_uri = (
         f"k8s://{encoded_cluster}/namespaces/{encoded_namespace}"
     )
+    kinds = {"events", "logs", "describe"} if requested is None else requested
     now = _now()
+    window = TimeWindow(start=now, end=now)
     observations: dict[str, Any] = {
         "pods": [_pod_observation(pod) for pod in pods],
         "events": [],
-        "pod_logs": {},
         "pod_describe": {},
     }
     evidence = [EvidenceRef(
@@ -734,114 +778,108 @@ async def _collect_workload_observations(
             collected_at=now,
         ))
 
-    try:
-        event_data = await _call_read_tool(
-            "k8s_get_events", {"namespace": body.namespace}
-        )
-        event_items = (
-            event_data.get("items", [])
-            if isinstance(event_data, dict)
-            else []
-        )
-        matched_events = [
-            event for event in event_items
-            if isinstance(event, dict)
-            and _event_matches_workload(event, body.workload, pod_names)
-        ][-50:]
-        observations["events"] = [
-            _compact_event(event) for event in matched_events
-        ]
-        evidence.append(EvidenceRef(
-            type="events",
-            source="k8s_get_events",
-            status=EvidenceStatus.available,
-            reason=f"matched_events={len(matched_events)}",
-            uri=f"{base_uri}/workloads/{encoded_workload}/events",
-            collected_at=now,
-        ))
-    except AgentError as exc:
-        evidence.append(EvidenceRef(
-            type="events",
-            source="k8s_get_events",
-            status=EvidenceStatus.unavailable,
-            reason=str(exc),
-            collected_at=now,
-        ))
+    if "events" in kinds:
+        event_uri = f"{base_uri}/workloads/{encoded_workload}/events"
+        try:
+            event_data = await _call_read_tool(
+                "k8s_get_events", {"namespace": body.namespace}
+            )
+            event_items = event_data.get("items") if isinstance(event_data, dict) else None
+            if not isinstance(event_items, list):
+                raise AgentError("invalid event inventory response")
+            end = _now()
+            start = end - duration
+            dated_events = []
+            for event in event_items:
+                if not isinstance(event, dict) or not _event_matches_workload(
+                    event, body.workload, pod_names
+                ):
+                    continue
+                observed = _event_observed_at(event)
+                if observed is not None and start <= observed <= end:
+                    dated_events.append((observed, event))
+            evaluated = sorted(dated_events, key=lambda match: match[0])[-50:]
+            window = TimeWindow(start=evaluated[0][0] if evaluated else end, end=end)
+            observations["events"] = [
+                _compact_event(event, observed) for observed, event in evaluated
+            ]
+            evidence.append(EvidenceRef(
+                type="events",
+                source="k8s_get_events",
+                status=EvidenceStatus.available if evaluated else EvidenceStatus.partial,
+                reason=f"evaluated {len(evaluated)} timestamped events in the requested window",
+                uri=event_uri,
+                collected_at=end,
+            ))
+        except AgentError:
+            evidence.append(EvidenceRef(
+                type="events",
+                source="k8s_get_events",
+                status=EvidenceStatus.unavailable,
+                reason="event inventory unavailable",
+                collected_at=_now(),
+            ))
 
     for pod in pods:
         metadata = pod.get("metadata") or {}
         spec = pod.get("spec") or {}
         pod_name = str(metadata.get("name", ""))
         encoded_pod = quote(pod_name, safe="")
-        try:
-            described = await _call_read_tool("k8s_describe_resource", {
-                "resource_type": "pod",
-                "resource_name": pod_name,
-                "namespace": body.namespace,
-            })
-            describe_text = (
-                json.dumps(described, sort_keys=True)
-                if not isinstance(described, str)
-                else described
-            )
-            observations["pod_describe"][pod_name] = (
-                f"collected ({len(describe_text)} characters); "
-                "cite its catalog URI when needed"
-            )
-            evidence.append(EvidenceRef(
-                type="describe",
-                source="k8s_describe_resource",
-                status=EvidenceStatus.available,
-                reason="pod describe collected",
-                uri=f"{base_uri}/pods/{encoded_pod}/describe",
-                collected_at=now,
-            ))
-        except AgentError as exc:
-            evidence.append(EvidenceRef(
-                type="describe",
-                source="k8s_describe_resource",
-                status=EvidenceStatus.unavailable,
-                reason=str(exc),
-                collected_at=now,
-            ))
+        if "describe" in kinds:
+            try:
+                await _call_read_tool("k8s_describe_resource", {
+                    "resource_type": "pod",
+                    "resource_name": pod_name,
+                    "namespace": body.namespace,
+                })
+                observations["pod_describe"][pod_name] = "current snapshot available"
+                evidence.append(EvidenceRef(
+                    type="describe",
+                    source="k8s_describe_resource",
+                    status=EvidenceStatus.available,
+                    reason="current pod snapshot collected",
+                    uri=f"{base_uri}/pods/{encoded_pod}/describe",
+                    collected_at=_now(),
+                ))
+            except AgentError:
+                evidence.append(EvidenceRef(
+                    type="describe",
+                    source="k8s_describe_resource",
+                    status=EvidenceStatus.unavailable,
+                    reason="pod snapshot unavailable",
+                    collected_at=_now(),
+                ))
 
-        for container in spec.get("containers", []):
+        for container in spec.get("containers", []) if "logs" in kinds else []:
             if not isinstance(container, dict) or not container.get("name"):
                 continue
             container_name = str(container["name"])
-            log_key = f"{pod_name}/{container_name}"
             log_uri = (
                 f"{base_uri}/pods/{encoded_pod}/logs"
                 f"?container={quote(container_name, safe='')}"
             )
             try:
-                logs = await _call_read_tool("k8s_get_pod_logs", {
+                await _call_read_tool("k8s_get_pod_logs", {
                     "pod_name": pod_name,
                     "namespace": body.namespace,
                     "container": container_name,
                     "tail_lines": 50,
                 })
-                log_text = (
-                    json.dumps(logs, sort_keys=True)
-                    if not isinstance(logs, str)
-                    else logs
-                )
-                observations["pod_logs"][log_key] = log_text[:8000]
                 evidence.append(EvidenceRef(
                     type="pod_logs",
                     source="k8s_get_pod_logs",
-                    status=EvidenceStatus.available,
-                    reason="last 50 lines collected",
+                    status=EvidenceStatus.partial,
+                    reason="untimestamped log tail available at source; excluded from time-window evaluation",
                     uri=log_uri,
-                    collected_at=now,
+                    collected_at=_now(),
                 ))
-            except AgentError as exc:
+            except AgentError:
                 evidence.append(EvidenceRef(
                     type="pod_logs",
                     source="k8s_get_pod_logs",
                     status=EvidenceStatus.unavailable,
-                    reason=str(exc),
-                    collected_at=now,
+                    reason="pod log tail unavailable",
+                    collected_at=_now(),
                 ))
 
     observations["evidence_catalog"] = [
@@ -859,7 +897,7 @@ async def _collect_workload_observations(
     observations["allowed_evidence_ids"] = [
         item["id"] for item in observations["evidence_catalog"]
     ]
-    return observations, evidence
+    return observations, evidence, window
 
 
 def _pod_inventory_report(
@@ -983,14 +1021,58 @@ def _coerce_evidence(items: Any) -> list[EvidenceRef]:
     return out
 
 
+# Apply the contract suite's evidence-hygiene checks at the export boundary.
+_UNSAFE_EXPORT_TEXT = re.compile(
+    r"begin [a-z ]*private key|\bbearer\s+|"
+    r"\b(password|passphrase|credential|secret|(?:access[_ -]?)?token|api[_ -]?key)"
+    r"[\x22\x27]?\s*[:=]",
+    re.IGNORECASE,
+)
+
+
+def _export_text(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if (
+        len(text) > 500
+        or any(ord(char) < 32 for char in text)
+        or text.startswith(("{", "[", "```"))
+        or _UNSAFE_EXPORT_TEXT.search(text)
+    ):
+        return ""
+    return text
+
+
+def _export_strings(value: Any, limit: int) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [text for item in value[:limit] if (text := _export_text(item))]
+
+
+def _export_references(value: Any) -> list[str]:
+    references = []
+    for reference in _export_strings(value, limit=50):
+        try:
+            uri = urlsplit(reference)
+        except ValueError:
+            continue
+        if uri.scheme in {"", "http", "https", "k8s"} and uri.username is None:
+            references.append(reference)
+    return references
+
+
 def _coerce_hypotheses(items: Any) -> list[RankedHypothesis]:
     out: list[RankedHypothesis] = []
     for it in items or []:
         if not isinstance(it, dict):
             continue
         try:
+            hypothesis = _export_text(it.get("hypothesis"))
+            if not hypothesis:
+                continue
             out.append(RankedHypothesis(
-                hypothesis=str(it.get("hypothesis", "")).strip() or "(unspecified)",
+                hypothesis=hypothesis,
                 confidence=Confidence(str(it.get("confidence", "low")).lower()),
                 evidence_refs=list(it.get("evidence_refs", []) or []),
                 contradicting_evidence_refs=list(it.get("contradicting_evidence_refs", []) or []),
@@ -1139,16 +1221,20 @@ def _instruct(
         if observations is not None
         else ""
     )
+    instruction = (
+        "Use the supplied observations to diagnose the workload."
+        if observations is not None
+        else "Use read tools to assess provider health."
+    )
     return (
         f"FUNCTION: {function}\n"
         f"INPUT: {json.dumps(payload)}\n"
         f"{grounding}\n"
-        "You are read-only. Perform the diagnosis using your read tools, then respond\n"
-        "with ONLY a single JSON object (no prose, no markdown fences) of EXACTLY this shape:\n"
+        f"You are read-only. {instruction}\n"
+        "Return a single JSON object of exactly this shape:\n"
         f"{shape}\n"
         "Rules:\n"
-        "- Do NOT ask clarifying questions or request more input. Assess with the tools\n"
-        "  available and return the JSON regardless of what is missing.\n"
+        "- Return the available evidence and state what is missing.\n"
         "- Every evidence_refs and contradicting_evidence_refs item MUST be an exact\n"
         "  copy of an id from the evidence array; never reference URI/type/source labels.\n"
         "- When facade-collected observations are present, they are authoritative.\n"
@@ -1158,13 +1244,11 @@ def _instruct(
         "  descending confidence and make the first cause the best explanation of\n"
         "  the observed states, events, and logs. If a container started and exited,\n"
         "  do not diagnose an image-pull failure.\n"
-        "- Never paste raw logs or secrets into evidence.\n"
+        "- Keep raw tool output, credentials and internal details out of all result fields.\n"
         "- Every probable cause needs counter_evidence_status found|none_found.\n"
         "  not_checked makes the finalized result unverified and will be rejected.\n"
         "- recommended_next_steps are actions for a human.\n"
-        "- Events and pod logs ARE available via your read-only tools (k8s_get_events,\n"
-        "  k8s_get_pod_logs) — use them. Only host journal and node shell are unsupported;\n"
-        "  mark ONLY those as unavailable evidence."
+        "- Treat missing observations as unavailable. Base time-scoped claims only on the supplied window."
     )
 
 
@@ -1204,7 +1288,7 @@ async def get_platform_health(
     authorize_consumer(request, "get_platform_health", clusters)
     try:
         text = await invoke_agent(_instruct("get_platform_health", {"clusters": clusters}, _SHAPE_HEALTH))
-    except AgentError as e:
+    except AgentError:
         return PlatformHealth(
             invocation_id=request.state.invocation_id,
             generated_at=_now(),
@@ -1212,31 +1296,26 @@ async def get_platform_health(
             ClusterHealth(
                 cluster=c,
                 status=ClusterStatus.unknown,
-                summary=f"provider unavailable: {e}",
+                summary="diagnostics provider unavailable",
                 signals=["provider_call_failed"],
             ) for c in clusters],
         )
     data = _extract_json(text) or {}
     reported: dict[str, ClusterHealth] = {}
-    for c in data.get("clusters", []) if isinstance(data, dict) else []:
+    agent_clusters = data.get("clusters")
+    for c in agent_clusters if isinstance(agent_clusters, list) else []:
         if isinstance(c, dict) and c.get("cluster"):
             cluster = str(c["cluster"])
             if cluster not in clusters or cluster in reported:
                 continue
             raw_status = str(c.get("status", "")).strip().lower()
-            summary = str(c.get("summary", "")).strip()
-            signals = list(c.get("signals", []) or [])
-            if raw_status not in {
-                "healthy", "degraded", "unavailable", "unknown"
-            }:
-                reported_status = raw_status or "<missing>"
+            summary = _export_text(c.get("summary")) or "no exportable health summary"
+            signals = list(dict.fromkeys(_export_strings(c.get("signals"), limit=99)))
+            if raw_status not in {"healthy", "degraded", "unavailable", "unknown"}:
                 raw_status = "unknown"
-                summary = (
-                    f"provider returned unverified platform health status "
-                    f"{reported_status!r}"
-                    f"{f': {summary}' if summary else ''}"
-                )
-                signals.append("provider_status_unverified")
+                summary = "provider returned an unverified platform health status"
+                if "provider_status_unverified" not in signals:
+                    signals.append("provider_status_unverified")
             reported[cluster] = ClusterHealth(
                 cluster=cluster,
                 status=raw_status,
@@ -1279,7 +1358,7 @@ async def investigate_workload(
     request: Request,
 ) -> WorkloadInvestigation:
     authorize_consumer(request, "investigate_workload", [body.cluster], body.namespace)
-    context = _investigation_context(request, body)
+    duration = _requested_duration(body.time_range)
     try:
         pods = await _get_workload_pods(body)
     except AgentError as e:
@@ -1295,17 +1374,24 @@ async def investigate_workload(
                 "message": "workload inventory provider is unavailable",
             },
         )
-    inventory_report = _pod_inventory_report(body, pods, context)
+    observed_at = _now()
+    snapshot = TimeWindow(start=observed_at, end=observed_at)
+    inventory_report = _pod_inventory_report(
+        body, pods, _investigation_context(request, body, snapshot)
+    )
     if inventory_report is not None:
         return inventory_report
 
-    observations, canonical_evidence = await _collect_workload_observations(
-        body, pods
+    observations, canonical_evidence, window = await _collect_workload_observations(
+        body, pods, duration
     )
     try:
         text = await invoke_agent(_instruct(
             "investigate_workload",
-            body.model_dump(),
+            {
+                **body.model_dump(exclude={"time_range"}),
+                "effective_time_range": window.model_dump(mode="json"),
+            },
             _SHAPE_INVESTIGATE,
             observations,
         ))
@@ -1331,12 +1417,12 @@ async def investigate_workload(
                 "message": "diagnostics agent did not return a finalized result",
             },
         )
-    symptoms = list(data.get("symptoms", []) or [])
+    symptoms = _export_strings(data.get("symptoms"), limit=100)
     reported_evidence = _coerce_evidence(data.get("evidence"))
     hypotheses = _grounded_hypotheses(
         canonical_evidence,
         _coerce_hypotheses(data.get("probable_causes")),
-    )
+    )[:20]
     validation_errors = _investigation_validation_errors(
         symptoms,
         canonical_evidence,
@@ -1348,18 +1434,21 @@ async def investigate_workload(
             status_code=503,
             detail={
                 "code": "provider_unavailable",
-                "message": "diagnostics agent returned an unverified result: "
-                + "; ".join(validation_errors),
+                "message": "diagnostics agent returned an unverified result",
             },
         )
     return WorkloadInvestigation(
-        **context,
-        summary=str(data.get("summary", "")).strip() or text[:500],
+        **_investigation_context(request, body, window),
+        summary=_export_text(data.get("summary")) or "see the referenced diagnostic findings",
         symptoms=symptoms,
         evidence=canonical_evidence,
-        probable_causes=hypotheses,
-        recommended_next_steps=list(data.get("recommended_next_steps", []) or []),
-        references=list(data.get("references", []) or []))
+        probable_causes=[
+            FinalizedRankedHypothesis.model_validate(hypothesis.model_dump())
+            for hypothesis in hypotheses
+        ],
+        recommended_next_steps=_export_strings(data.get("recommended_next_steps"), limit=50),
+        references=_export_references(data.get("references")),
+    )
 
 
 @app.post(
@@ -1375,18 +1464,8 @@ async def collect_diagnostic_evidence(
     request: Request,
 ) -> EvidenceBundle:
     authorize_consumer(request, "collect_diagnostic_evidence", [body.cluster], body.namespace)
+    duration = _requested_duration(body.time_range)
     requested = set(body.evidence_types) or {"events", "logs", "describe"}
-    collected_at = _now()
-    context = {
-        "invocation_id": request.state.invocation_id,
-        "cluster": body.cluster,
-        "namespace": body.namespace,
-        "workload": body.workload,
-        "collected_at": collected_at,
-        "effective_time_range": _effective_time_range(
-            body.time_range, collected_at
-        ),
-    }
     investigation_input = InvestigateWorkloadInput(
         cluster=body.cluster,
         namespace=body.namespace,
@@ -1395,23 +1474,22 @@ async def collect_diagnostic_evidence(
     )
     try:
         pods = await _get_workload_pods(investigation_input)
-        _, canonical_evidence = await _collect_workload_observations(
-            investigation_input, pods
+        _, canonical_evidence, window = await _collect_workload_observations(
+            investigation_input, pods, duration, requested
         )
-    except AgentError as e:
-        return EvidenceBundle(
-            **context,
-            evidence=[
-                EvidenceRef(
-                    type=evidence_type,
-                    source=PROVIDER_NAME,
-                    status=EvidenceStatus.unavailable,
-                    reason=str(e),
-                    collected_at=_now(),
-                )
-                for evidence_type in sorted(requested)
-            ],
-        )
+    except AgentError:
+        now = _now()
+        window = TimeWindow(start=now, end=now)
+        canonical_evidence = [
+            EvidenceRef(
+                type=evidence_type,
+                source=PROVIDER_NAME,
+                status=EvidenceStatus.unavailable,
+                reason="workload inventory unavailable",
+                collected_at=now,
+            )
+            for evidence_type in sorted(requested)
+        ]
 
     type_aliases = {"pod_logs": "logs"}
     evidence: list[EvidenceRef] = []
@@ -1443,7 +1521,12 @@ async def collect_diagnostic_evidence(
         ))
 
     return EvidenceBundle(
-        **context,
+        invocation_id=request.state.invocation_id,
+        cluster=body.cluster,
+        namespace=body.namespace,
+        workload=body.workload,
+        collected_at=_now(),
+        effective_time_range=window,
         evidence=evidence,
     )
 
