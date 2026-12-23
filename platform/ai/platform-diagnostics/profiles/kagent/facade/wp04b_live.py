@@ -57,10 +57,11 @@ def read_json(path: Path, limit: int = 32768):
 class ModelRelease:
     """A founder grant is separate from target access and bound to one facade process."""
 
-    def __init__(self, path: Path, epoch: str, now=None):
+    def __init__(self, path: Path, epoch: str, now=None, *, target_grants=GRANTS):
         self.path = path
         self.epoch = epoch
         self.now = now or (lambda: datetime.now(timezone.utc))
+        self.target_grants = frozenset(target_grants)
         # One grant per process keeps the fixed call budget intact if the file is replaced.
         self.bound = None
         self.admitted = set()
@@ -72,9 +73,15 @@ class ModelRelease:
             begin = datetime.fromisoformat(release["not_before"])
             end = datetime.fromisoformat(release["expires_at"])
             cap = release["max_admissions"]
+            cases = release["targets"]
+            if not isinstance(cases, list) or not cases or len(cases) > len(self.target_grants) or any(
+                not isinstance(case, dict) for case in cases
+            ):
+                raise ValueError("invalid pilot grant targets")
             allowed = frozenset(
-                (CALLER, (CLUSTER, NAMESPACE, case["workload"]), case["time_range"])
-                for case in release["targets"]
+                (case.get("caller", CALLER), (case.get("cluster", CLUSTER),
+                 case.get("namespace", NAMESPACE), case["workload"]), case["time_range"])
+                for case in cases
             )
             if (
                 release["approved"] is not True or release["epoch"] != self.epoch
@@ -82,7 +89,7 @@ class ModelRelease:
                 or not isinstance(release["approval_reference"], str) or not release["approval_reference"]
                 or not begin <= now < end or end - begin > timedelta(hours=1)
                 or type(cap) is not int or not 1 <= cap <= 10
-                or not 1 <= len(allowed) <= len(GRANTS) or not allowed <= GRANTS or grant not in allowed
+                or not 1 <= len(allowed) <= len(self.target_grants) or not allowed <= self.target_grants or grant not in allowed
             ):
                 raise ValueError("invalid pilot grant")
             if self.bound is not None and release != self.bound:
@@ -121,17 +128,23 @@ def count(value):
 class Collector:
     """GET only the accepted fixtures and validate UID and controller binding before projection."""
 
-    def __init__(self, registry, *, identity=IDENTITY, origin=None):
+    def __init__(self, registry, *, identity=IDENTITY, origin=None, cluster=CLUSTER,
+                 kube_system_uid=None, scenarios=None):
         self.registry = registry
+        self.cluster = cluster
+        self.scenarios = SCENARIOS if scenarios is None else scenarios
+        self.kube_system_uid = kube_system_uid
+        if scenarios is not None and not (kube_system_uid and UID.fullmatch(kube_system_uid)):
+            raise ValueError("custom collection scope requires a pinned cluster UID")
         self.identity = identity
         if origin is None:
             ip = ipaddress.ip_address(os.environ["KUBERNETES_SERVICE_HOST"])
             origin = f"https://[{ip}]:443" if ip.version == 6 else f"https://{ip}:443"
         self.origin = origin
         self.tls = ssl.create_default_context(cafile=str(identity / "ca.crt"))
-        if set(registry) != SCENARIOS.keys():
+        if set(registry) != self.scenarios.keys():
             raise ValueError("the collector requires the five accepted requests")
-        for workload, (kind, _) in SCENARIOS.items():
+        for workload, (kind, _) in self.scenarios.items():
             entry = registry[workload]
             keys = {"service", "slice"} if kind == "Service" else {"deployment", "replicaset", "pod"}
             if workload == "wp01-image":
@@ -144,9 +157,10 @@ class Collector:
                    or not UID.fullmatch(record["uid"]) for record in entry.values()):
                 raise ValueError("invalid resource name or UID")
 
-    async def read(self, session, group, resource, exact, kind):
+    async def read(self, session, group, resource, exact, kind, *, namespace=NAMESPACE):
         name = quote(exact["name"], safe="")
-        url = f"{self.origin}{group}/namespaces/{NAMESPACE}/{resource}/{name}"
+        prefix = f"/namespaces/{namespace}" if namespace is not None else ""
+        url = f"{self.origin}{group}{prefix}/{resource}/{name}"
         async with session.stream("GET", url) as response:
             if response.status_code != 200:
                 raise ValueError("registered observation unavailable")
@@ -157,13 +171,15 @@ class Collector:
                     raise ValueError("observation exceeds the size limit")
         obj = json.loads(raw)
         meta = obj["metadata"]
-        if obj["kind"] != kind or meta["namespace"] != NAMESPACE or any(meta[k] != exact[k] for k in exact):
+        if obj["kind"] != kind or meta.get("namespace") != namespace or any(meta[k] != exact[k] for k in exact):
             raise ValueError("resource differs from the accepted binding")
         return obj
 
     async def __call__(self, target, time_range, duration):
         cluster, namespace, workload = target
-        if (CALLER, target, time_range) not in GRANTS or (cluster, namespace) != (CLUSTER, NAMESPACE):
+        scenario = self.scenarios.get(workload)
+        historical = time_range == "P730D" and workload == "wp01-healthy"
+        if (cluster, namespace) != (self.cluster, NAMESPACE) or not scenario or (time_range != scenario[1] and not historical):
             raise ValueError("target lacks a trusted registration")
         if time_range == "P730D":
             # This pilot has no historical collector. Avoid current-resource reads and model release.
@@ -174,6 +190,10 @@ class Collector:
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
         async with httpx.AsyncClient(verify=self.tls, headers=headers, trust_env=False,
                                      follow_redirects=False, timeout=3.0) as session:
+            if self.kube_system_uid is not None:
+                await self.read(session, "/api/v1", "namespaces",
+                                {"name": "kube-system", "uid": self.kube_system_uid},
+                                "Namespace", namespace=None)
             if "service" in entry:
                 service = await self.read(session, "/api/v1", "services", entry["service"], "Service")
                 if service.get("spec", {}).get("selector") != {"app": "wp01-healthy-typo"}:
@@ -251,7 +271,7 @@ def create_app():
         raise RuntimeError("the WP04b composition requires explicit Dev evaluation opt-in")
     auth = app.state.consumer_auth
     if (auth is None or auth.issuer != os.environ.get("OKAI_WP04B_CONSOLE_ISSUER") or auth.audience != AUDIENCE or auth.cluster != CLUSTER
-            or auth.max_token_lifetime > 60
+            or auth.max_token_lifetime > 60 or auth.investigation_targets
             or auth.grants != {CALLER: frozenset({("investigate_workload", NAMESPACE)})}):
         raise RuntimeError("invalid dedicated Console technical caller profile")
     epoch = secrets.token_hex(24)

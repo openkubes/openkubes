@@ -1,4 +1,4 @@
-"""Issuer verification and explicit grants for a single-cluster provider."""
+"""Issuer verification and explicit grants for diagnostics targets."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -30,6 +30,14 @@ class Grant(BaseModel):
         return self
 
 
+class InvestigationTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cluster: Identifier
+    namespace: Namespace
+    workload: Identifier
+
+
 class KeySet(BaseModel):
     keys: list[dict[str, Any]]
 
@@ -43,6 +51,7 @@ class AuthProfile(BaseModel):
     jwks: KeySet
     grants: dict[Identifier, list[Grant]]
     max_token_lifetime_seconds: int = Field(default=300, gt=0)
+    investigation_targets: dict[Identifier, list[InvestigationTarget]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def check_issuer(self) -> AuthProfile:
@@ -55,6 +64,12 @@ class AuthProfile(BaseModel):
             or issuer.fragment
         ):
             raise ValueError("consumer auth issuer must be an HTTPS issuer URL")
+        if self.investigation_targets and (
+            self.max_token_lifetime_seconds > 60
+            or sum(map(len, self.investigation_targets.values())) not in range(1, 33)
+            or any(grant.namespace is not None for grants in self.grants.values() for grant in grants)
+        ):
+            raise ValueError("explicit investigation targets require short-lived tokens and exclusive target grants")
         return self
 
 
@@ -67,6 +82,10 @@ class ConsumerAuth:
         self.grants = {
             subject: frozenset((grant.operation, grant.namespace) for grant in grants)
             for subject, grants in profile.grants.items()
+        }
+        self.investigation_targets = {
+            subject: frozenset((target.cluster, target.namespace, target.workload) for target in targets)
+            for subject, targets in profile.investigation_targets.items()
         }
         self.keys: dict[str, jwt.PyJWK] = {}
         for entry in profile.jwks.keys:
@@ -122,8 +141,11 @@ class ConsumerAuth:
         return subject
 
     def permits(
-        self, subject: str, operation: Operation, cluster: str, namespace: str | None
+        self, subject: str, operation: Operation, cluster: str, namespace: str | None,
+        workload: str | None = None,
     ) -> bool:
+        if operation == "investigate_workload" and self.investigation_targets:
+            return (cluster, namespace, workload) in self.investigation_targets.get(subject, frozenset())
         return cluster == self.cluster and (operation, namespace) in self.grants.get(
             subject, frozenset()
         )

@@ -16,7 +16,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 
 from app import (
-    EvidenceRef, EvidenceStatus, InvestigateWorkloadInput, TimeWindow, WorkloadInvestigation,
+    MAX_AGENT_TIMEOUT_SECONDS, EvidenceRef, EvidenceStatus, InvestigateWorkloadInput, TimeWindow, WorkloadInvestigation,
     _investigation_context, audit_consumer,
 )
 
@@ -112,6 +112,8 @@ class HolmesWorkloadTrial:
     """The facade owns grants, release, cancellation, and publishing. The model proposes a code."""
 
     def __init__(self, *, target_grants, release_grants, collect, propose, verify, timeout=30, cleanup_timeout=12, live_release=None):
+        if not 0 < timeout <= MAX_AGENT_TIMEOUT_SECONDS:
+            raise ValueError("the investigation requires a bounded execution timeout")
         if not 0 < cleanup_timeout <= 30:
             raise ValueError("the evaluation requires a bounded cleanup timeout")
         self.target_grants = frozenset(target_grants)
@@ -306,7 +308,7 @@ def decision_from_chat(body: Any) -> str:
 class HolmesChat:
     """Private transport with bounded quarantine on an unconfirmed stop."""
 
-    def __init__(self, *, origin, model, bearer, stop_runtime, stop_timeout=10, tls_context=None):
+    def __init__(self, *, origin, model, bearer, stop_runtime, stop_timeout=10, tls_context=None, transport_factory=None, usage_sink=None):
         parsed = urlsplit(origin)
         loopback = parsed.scheme == "http" and parsed.hostname == "127.0.0.1" and parsed.port
         private = (origin == "https://okai-holmes.okai-diagnostics-eval.svc.cluster.local:80"
@@ -316,6 +318,8 @@ class HolmesChat:
                 or parsed.query or parsed.fragment):
             raise ValueError("HolmesGPT requires loopback or the trusted private pilot endpoint")
         self.tls_context = tls_context
+        self.transport_factory = transport_factory
+        self.usage_sink = usage_sink
         if not 0 < stop_timeout <= 10:
             raise ValueError("HolmesGPT requires a bounded stop timeout")
         self.origin = origin
@@ -362,7 +366,7 @@ class HolmesChat:
             }},
         }
         try:
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=None, verify=self.tls_context or True) as client:
+            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=None, verify=self.tls_context or True, transport=self.transport_factory() if self.transport_factory else None) as client:
                 async with client.stream("POST", self.origin + "/api/chat", json=payload,
                                          headers={"Authorization": "Bearer " + self.bearer}) as response:
                     response.raise_for_status()
@@ -371,7 +375,10 @@ class HolmesChat:
                         data.extend(chunk)
                         if len(data) > 65_536:
                             raise ValueError("HolmesGPT response exceeds the trial limit")
-            return decision_from_chat(json.loads(data))
+            body = json.loads(data)
+            if self.usage_sink is not None and isinstance(body, dict):
+                self.usage_sink(body.get("metadata"))
+            return decision_from_chat(body)
         except asyncio.CancelledError:
             await self._stop()
             raise

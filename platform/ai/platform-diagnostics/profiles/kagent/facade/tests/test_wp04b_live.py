@@ -68,6 +68,10 @@ class FactoryTest(unittest.TestCase):
                         live.create_app()
                 auth_path.write_text(json.dumps(profile))
                 live.app.state.consumer_auth = ConsumerAuth.from_file(str(auth_path))
+                auth = live.app.state.consumer_auth
+                with patch.object(auth, "investigation_targets", {CALLER: {(CLUSTER, NAMESPACE, "wp01-healthy")}}):
+                    with self.assertRaisesRegex(RuntimeError, "technical caller profile"):
+                        live.create_app()
                 with patch.dict("os.environ", {"OKAI_WP04B_MODE": "off"}):
                     with self.assertRaisesRegex(RuntimeError, "explicit Dev"):
                         live.create_app()
@@ -194,15 +198,19 @@ class BoundReadTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(finding, outcome)
 
     async def test_history_has_only_coverage_and_never_opens_transport(self):
-        collector = object.__new__(Collector)
-        target = (CLUSTER, NAMESPACE, "wp01-healthy")
-        capture = await collector(target, "P730D", timedelta(days=730))
-        self.assertEqual(len(capture.observations), 1)
-        fact = capture.observations[0]
-        self.assertEqual(fact.facts, {"window_covered": False})
-        self.assertEqual(fact.digest, facts_digest(fact.facts))
-        with self.assertRaises(ValueError):
-            await collector((CLUSTER, "another-namespace", "wp01-healthy"), "PT1H", timedelta(hours=1))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ca.crt").write_bytes(CA.read_bytes())
+            collector = Collector(registry(), identity=root, origin="https://192.0.2.1:443")
+            with patch("wp04b_live.httpx.AsyncClient", side_effect=AssertionError("unexpected Kubernetes read")):
+                target = (CLUSTER, NAMESPACE, "wp01-healthy")
+                capture = await collector(target, "P730D", timedelta(days=730))
+                self.assertEqual(len(capture.observations), 1)
+                fact = capture.observations[0]
+                self.assertEqual(fact.facts, {"window_covered": False})
+                self.assertEqual(fact.digest, facts_digest(fact.facts))
+                with self.assertRaises(ValueError):
+                    await collector((CLUSTER, "another-namespace", "wp01-healthy"), "PT1H", timedelta(hours=1))
 
     async def test_exact_named_get_and_resource_uid_rejection(self):
         collector = object.__new__(Collector)
@@ -228,3 +236,49 @@ class BoundReadTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScopedWP04bGuards(unittest.IsolatedAsyncioTestCase):
+    async def test_custom_collector_requires_and_reads_the_pinned_kube_system_uid_first(self):
+        workload = "wp01-healthy"
+        entries = {workload: registry()[workload]}
+        options = {"scenarios": {workload: ("Deployment", "PT1H")}, "origin": "https://192.0.2.1:443"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ca.crt").write_bytes(CA.read_bytes())
+            (root / "token").write_text("synthetic-offline-token")
+            with self.assertRaisesRegex(ValueError, "pinned cluster UID"):
+                Collector(entries, identity=root, **options)
+            collector = Collector(entries, identity=root, kube_system_uid=str(uuid4()), **options)
+            requested = []
+            def respond(request):
+                requested.append(request.url.path)
+                return httpx.Response(200, json={
+                    "kind": "Namespace", "metadata": {"name": "kube-system", "uid": "another-uid"},
+                })
+            real_client = httpx.AsyncClient
+            with patch("wp04b_live.httpx.AsyncClient",
+                       side_effect=lambda **opts: real_client(transport=httpx.MockTransport(respond), **opts)):
+                with self.assertRaisesRegex(ValueError, "accepted binding"):
+                    await collector((CLUSTER, NAMESPACE, workload), "PT1H", timedelta(hours=1))
+            self.assertEqual(requested, ["/api/v1/namespaces/kube-system"])
+
+    async def test_release_requires_its_explicit_caller_even_when_both_can_investigate(self):
+        now = datetime.now(timezone.utc)
+        workload = "wp01-healthy"
+        target = (CLUSTER, NAMESPACE, workload)
+        technical = (CALLER, target, "PT1H")
+        human = ("synthetic-human", target, "PT1H")
+        with tempfile.TemporaryDirectory() as tmp:
+            grant = Path(tmp) / "release.json"
+            grant.write_text(json.dumps({
+                "approved": True, "epoch": "epoch-1", "model": MODEL, "endpoint": ENDPOINT,
+                "approval_reference": "synthetic approval", "not_before": (now - timedelta(seconds=1)).isoformat(),
+                "expires_at": (now + timedelta(minutes=10)).isoformat(), "max_admissions": 1,
+                "targets": [{"caller": human[0], "cluster": CLUSTER, "namespace": NAMESPACE,
+                             "workload": workload, "time_range": "PT1H"}],
+            }))
+            release = ModelRelease(grant, "epoch-1", now=lambda: now, target_grants={technical, human})
+            with self.assertRaises(HTTPException):
+                release.check(technical, "technical")
+            release.check(human, "human")

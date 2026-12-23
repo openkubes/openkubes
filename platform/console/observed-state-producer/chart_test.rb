@@ -157,3 +157,8 @@ _, _, status = Open3.capture3('helm', 'template', 'observer', chart, *on_443.fla
                               '--set-string', 'outbound.receiverAddress=203.0.113.1', '--set', 'outbound.ciliumReceiverEgress=true')
 abort 'Cilium receiver egress requires private IPv4' if status.success?
 puts 'Producer Helm contract and safe defaults verified'
+
+_, errors, status = helm('template', chart, values + ["image=#{digest}",
+  'workloadInventory.demo-apps[0]=app', 'diagnosticServices.other-ns[0]=api'])
+abort 'Diagnostic Service roles must fail for namespaces outside workload inventory' if status.success? ||
+  !errors.include?('diagnosticServices requires an opted-in workload inventory namespace')

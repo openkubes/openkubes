@@ -14,10 +14,25 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, FormatChecker
 
-from app import InvestigateWorkloadInput, app
+from app import InvestigateWorkloadInput, app, parse_agent_timeout
 from consumer_fixture import SUBJECT, fixture_auth, fixture_token
 from holmes_trial import ABSTENTION, FINDINGS, HolmesChat, HolmesWorkloadTrial, install_workload_trial, verifier, worker_json
 from wp02_fixture import CASES, CLUSTER, NAMESPACE, observations, recorded_collector
+
+class ExecutionTimeoutConfigTests(unittest.TestCase):
+    def test_deadline_config_accepts_3600_and_rejects_invalid_values(self):
+        for value, seconds in (("1", 1), ("300", 300), ("3600", 3600)):
+            self.assertEqual(parse_agent_timeout(value), seconds)
+        for value in ("0", "3601", "inf", "NaN", "300.0", " 300", "+300"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_agent_timeout(value)
+
+    def test_trial_rejects_unbounded_execution(self):
+        for value in (0, 3601, float("inf"), float("nan")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                HolmesWorkloadTrial(target_grants=[], release_grants=[], collect=None,
+                                    propose=None, verify=None, timeout=value)
+
 
 URL = "/v1/investigate_workload"
 SPEC = Path(__file__).resolve().parents[4] / "contract/openapi.yaml"
