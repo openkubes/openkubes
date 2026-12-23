@@ -1359,6 +1359,11 @@ async def investigate_workload(
 ) -> WorkloadInvestigation:
     authorize_consumer(request, "investigate_workload", [body.cluster], body.namespace)
     duration = _requested_duration(body.time_range)
+    # Only the isolated WP02 evaluation installs this port. Keep the existing
+    # Profile A route, authentication, and OpenAPI surface as the default.
+    trial = getattr(request.app.state, "wp02_evaluation_trial", None)
+    if trial is not None:
+        return await trial.investigate(request, body, duration)
     try:
         pods = await _get_workload_pods(body)
     except AgentError as e:
