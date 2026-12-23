@@ -51,7 +51,16 @@ KAGENT_TOOLS_URL = os.getenv(
     "http://platform-diagnostics-tools.platform-diagnostics.svc.cluster.local:8084/mcp",
 )
 PROVIDER_NAME = os.getenv("PROVIDER_NAME", "kagent")
-AGENT_TIMEOUT = float(os.getenv("AGENT_TIMEOUT_SECONDS", "300"))
+MAX_AGENT_TIMEOUT_SECONDS = 3600
+
+
+def parse_agent_timeout(value: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,4}", value) or not 1 <= int(value) <= MAX_AGENT_TIMEOUT_SECONDS:
+        raise ValueError("AGENT_TIMEOUT_SECONDS must be an integer from 1 to 3600")
+    return int(value)
+
+
+AGENT_TIMEOUT = parse_agent_timeout(os.getenv("AGENT_TIMEOUT_SECONDS") or "300")
 LOGGER = logging.getLogger("platform-diagnostics.invocation")
 
 # Provider capability declaration (ADR-021). Talos defaults (no host shell/journal).

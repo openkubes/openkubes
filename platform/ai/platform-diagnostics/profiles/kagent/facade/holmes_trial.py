@@ -16,7 +16,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 
 from app import (
-    EvidenceRef, EvidenceStatus, InvestigateWorkloadInput, TimeWindow, WorkloadInvestigation,
+    MAX_AGENT_TIMEOUT_SECONDS, EvidenceRef, EvidenceStatus, InvestigateWorkloadInput, TimeWindow, WorkloadInvestigation,
     _investigation_context, audit_consumer,
 )
 
@@ -112,6 +112,8 @@ class HolmesWorkloadTrial:
     """The facade owns grants, release, cancellation, and publishing. The model proposes a code."""
 
     def __init__(self, *, target_grants, release_grants, collect, propose, verify, timeout=30, cleanup_timeout=12, live_release=None):
+        if not 0 < timeout <= MAX_AGENT_TIMEOUT_SECONDS:
+            raise ValueError("the investigation requires a bounded execution timeout")
         if not 0 < cleanup_timeout <= 30:
             raise ValueError("the evaluation requires a bounded cleanup timeout")
         self.target_grants = frozenset(target_grants)
