@@ -189,6 +189,8 @@ components:
         (a conversational assistant, a CLI, a controller, a test suite) and is
         never a Kubernetes credential: per ADR-021 the consumer holds no cluster
         access, and the provider enforces Kubernetes RBAC internally.
+        The provider MUST explicitly authorize the requested operation and
+        target before invoking diagnostic tools.
 
         The provider MUST record this identity in the invocation audit together
         with the operation, the timestamp, and the `invocation_id`. Issuer,
@@ -219,6 +221,11 @@ components:
         traceable in the invocation audit even though it carries no result body.
       schema:
         $ref: '#/components/schemas/InvocationId'
+    BearerChallenge:
+      required: true
+      description: Bearer authentication challenge.
+      schema:
+        type: string
 
   responses:
     BadRequest:
@@ -235,15 +242,19 @@ components:
       headers:
         X-Invocation-Id:
           $ref: '#/components/headers/InvocationId'
+        WWW-Authenticate:
+          $ref: '#/components/headers/BearerChallenge'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     Forbidden:
-      description: The authenticated consumer may not perform this operation.
+      description: The authenticated consumer lacks permission for this operation or target.
       headers:
         X-Invocation-Id:
           $ref: '#/components/headers/InvocationId'
+        WWW-Authenticate:
+          $ref: '#/components/headers/BearerChallenge'
       content:
         application/json:
           schema:

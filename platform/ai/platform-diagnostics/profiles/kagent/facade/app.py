@@ -19,24 +19,27 @@ actions; nothing is executed.
 from __future__ import annotations
 
 import json
-import hashlib
 import logging
 import os
 import re
-import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 from urllib.parse import quote
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+import jwt
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.json_schema import GetJsonSchemaHandler
+
+from consumer_auth import ConsumerAuth, Operation
 
 # ── config (Provider Values via env; see README) ─────────────────────────────
 KAGENT_BASE_URL = os.getenv("KAGENT_BASE_URL", "http://kagent-controller.kagent.svc.cluster.local:8083")
@@ -48,9 +51,7 @@ KAGENT_TOOLS_URL = os.getenv(
     "http://platform-diagnostics-tools.platform-diagnostics.svc.cluster.local:8084/mcp",
 )
 PROVIDER_NAME = os.getenv("PROVIDER_NAME", "kagent")
-DEFAULT_CLUSTER = os.getenv("DEFAULT_CLUSTER", "ok-ai")
 AGENT_TIMEOUT = float(os.getenv("AGENT_TIMEOUT_SECONDS", "300"))
-DIAGNOSTICS_BEARER_TOKEN = os.getenv("DIAGNOSTICS_BEARER_TOKEN", "").strip()
 LOGGER = logging.getLogger("platform-diagnostics.invocation")
 
 # Provider capability declaration (ADR-021). Talos defaults (no host shell/journal).
@@ -67,12 +68,54 @@ app = FastAPI(
 )
 
 
-def _error_response(request: Request, status: int, code: str, message: str) -> JSONResponse:
+auth_profile_path = os.getenv("DIAGNOSTICS_AUTH_PROFILE")
+try:
+    app.state.consumer_auth = (
+        ConsumerAuth.from_file(auth_profile_path) if auth_profile_path else None
+    )
+except (ValueError, OSError, jwt.PyJWTError):
+    raise RuntimeError("invalid diagnostics consumer auth profile") from None
+
+bearer = HTTPBearer(scheme_name="bearerAuth", bearerFormat="JWT", auto_error=False)
+invocation_id_schema = {"type": "string", "minLength": 1, "maxLength": 128}
+auth_error_schema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["code", "message"],
+    "properties": {
+        "code": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1},
+        "invocation_id": invocation_id_schema,
+    },
+}
+auth_responses = {
+    status: {
+        "description": description,
+        "headers": {
+            "X-Invocation-Id": {"required": True, "schema": invocation_id_schema},
+            "WWW-Authenticate": {"required": True, "schema": {"type": "string"}},
+        },
+        "content": {"application/json": {"schema": auth_error_schema}},
+    }
+    for status, description in (
+        (401, "Consumer authentication is missing or invalid."),
+        (403, "The authenticated consumer lacks permission for this operation or target."),
+    )
+}
+
+
+def _error_response(
+    request: Request,
+    status: int,
+    code: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
     invocation_id = getattr(request.state, "invocation_id", None)
     payload = {"code": code, "message": message}
     if invocation_id:
         payload["invocation_id"] = invocation_id
-    return JSONResponse(status_code=status, content=payload)
+    return JSONResponse(status_code=status, content=payload, headers=headers)
 
 
 @app.middleware("http")
@@ -91,6 +134,7 @@ async def contract_http_error(request: Request, exc: HTTPException) -> JSONRespo
         exc.status_code,
         str(detail.get("code", "request_failed")),
         str(detail.get("message", exc.detail)),
+        headers=exc.headers,
     )
 
 
@@ -99,6 +143,7 @@ async def contract_validation_error(
     request: Request,
     exc: RequestValidationError,
 ) -> JSONResponse:
+    audit_consumer(request, "invalid_request")
     return _error_response(
         request,
         422,
@@ -107,17 +152,33 @@ async def contract_validation_error(
     )
 
 
+def audit_consumer(request: Request, decision: str) -> None:
+    route = request.scope.get("route")
+    LOGGER.info(
+        "diagnostics invocation %s",
+        json.dumps({
+            "invocation_id": request.state.invocation_id,
+            "operation": getattr(route, "operation_id", None),
+            "issuer": getattr(request.state, "consumer_issuer", None),
+            "consumer_id": getattr(request.state, "consumer_id", None),
+            "request_id": getattr(request.state, "request_id", None),
+            "timestamp": _now().isoformat(),
+            "decision": decision,
+        }),
+    )
+
+
 async def require_consumer_identity(
     request: Request,
-    authorization: Optional[str] = Header(default=None, alias="Authorization"),
-    request_id: Optional[str] = Header(
-        default=None,
-        alias="X-Request-Id",
-        min_length=1,
-        max_length=128,
+    credentials: HTTPAuthorizationCredentials | None = Security(bearer),
+    request_id: str | None = Header(
+        default=None, alias="X-Request-Id", min_length=1, max_length=128
     ),
 ) -> None:
-    if not DIAGNOSTICS_BEARER_TOKEN:
+    request.state.request_id = request_id
+    auth = request.app.state.consumer_auth
+    if auth is None:
+        audit_consumer(request, "unavailable")
         raise HTTPException(
             status_code=503,
             detail={
@@ -125,40 +186,109 @@ async def require_consumer_identity(
                 "message": "consumer authentication is not configured",
             },
         )
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token or not secrets.compare_digest(
-        token, DIAGNOSTICS_BEARER_TOKEN
-    ):
-        LOGGER.warning(
-            "diagnostics invocation rejected invocation_id=%s operation=%s "
-            "request_id=%s",
-            request.state.invocation_id,
-            request.url.path,
-            request_id or "-",
-        )
+
+    try:
+        if credentials is None:
+            raise jwt.InvalidTokenError("missing bearer identity")
+        subject = auth.authenticate(credentials.credentials)
+    except jwt.InvalidTokenError:
+        audit_consumer(request, "unauthenticated")
         raise HTTPException(
             status_code=401,
             detail={
                 "code": "unauthorized",
                 "message": "a valid consumer bearer identity is required",
             },
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    consumer_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
-    LOGGER.info(
-        "diagnostics invocation accepted invocation_id=%s operation=%s "
-        "consumer_id=%s request_id=%s timestamp=%s",
-        request.state.invocation_id,
-        request.url.path,
-        consumer_id,
-        request_id or "-",
-        _now().isoformat(),
+            headers={
+                "WWW-Authenticate": 'Bearer error="invalid_token"' if credentials else "Bearer"
+            },
+        ) from None
+    request.state.consumer_issuer = auth.issuer
+    request.state.consumer_id = subject
+
+
+def authorize_consumer(
+    request: Request, operation: Operation, clusters: list[str], namespace: str | None = None
+) -> None:
+    auth = request.app.state.consumer_auth
+    allowed = all(
+        auth.permits(request.state.consumer_id, operation, cluster, namespace)
+        for cluster in clusters
     )
+    audit_consumer(request, "allowed" if allowed else "forbidden")
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "forbidden",
+                "message": "consumer is not authorized for this operation or target",
+            },
+            headers={"WWW-Authenticate": 'Bearer error="insufficient_scope"'},
+        )
 
 
 # ── schema (mirrors contract/openapi.yaml) ───────────────────────────────────
 class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class ContractResult(ContractModel):
+    """A response model whose *published* schema matches the normative contract.
+
+    A field with a Python default is optional in the schema Pydantic generates,
+    even when the code always populates it and the contract declares it
+    required. The provider would then advertise a weaker contract than the one it
+    implements, and a consumer or generator reading the published document would
+    be told that required fields may be absent. Contract test 1 diffs the
+    generated document against the normative file, so the published required set
+    is derived from the declared fields rather than from Python defaults.
+
+    ``_contract_optional`` names the fields the contract genuinely leaves
+    optional — for EvidenceRef, ``reason`` and ``uri`` are conditional on
+    ``status`` and are expressed in the contract with if/then, not with required.
+    """
+
+    _contract_optional: ClassVar[frozenset[str]] = frozenset()
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls,
+        core_schema: Any,
+        handler: GetJsonSchemaHandler,
+    ) -> dict[str, Any]:
+        schema = handler.resolve_ref_schema(handler(core_schema))
+        properties = schema.get("properties")
+        if properties:
+            schema["required"] = [
+                name for name in properties if name not in cls._contract_optional
+            ]
+        return schema
+
+
+class ProviderCapabilities(BaseModel):
+    """Normative provider capability declaration (ADR-021).
+
+    Typed rather than a bare mapping: a distribution difference is a capability
+    delta, never a contract delta, so the five declared capabilities are part of
+    the published surface. Additional boolean capabilities may be introduced
+    without a contract change. An incomplete PROVIDER_CAPS now fails at startup
+    instead of silently shipping a response that declares nothing.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+        json_schema_extra={"additionalProperties": {"type": "boolean"}},
+    )
+
+    workload_events: bool
+    workload_logs: bool
+    cilium_diagnostics: bool
+    host_journal: bool
+    node_shell: bool
+
+
+# Fails fast if a deployment supplies an incomplete capability declaration.
+PROVIDER_CAPABILITIES = ProviderCapabilities(**PROVIDER_CAPS)
 
 
 class Confidence(str, Enum):
@@ -173,7 +303,7 @@ class EvidenceStatus(str, Enum):
     available = "available"; unavailable = "unavailable"; partial = "partial"
 
 
-class RankedHypothesis(ContractModel):
+class RankedHypothesis(ContractResult):
     hypothesis: str
     confidence: Confidence = Confidence.low
     evidence_refs: list[str] = []
@@ -181,7 +311,50 @@ class RankedHypothesis(ContractModel):
     counter_evidence_status: CounterEvidence = CounterEvidence.not_checked
 
 
-class EvidenceRef(ContractModel):
+class FinalizedCounterEvidence(str, Enum):
+    """Counter-evidence status admissible in a finalized result.
+
+    The contract narrows the enum for a returned hypothesis; the runtime already
+    drops unchecked hypotheses, and publishing the wider enum would advertise a
+    result shape the provider never returns.
+    """
+
+    found = "found"; none_found = "none_found"
+
+
+class FinalizedRankedHypothesis(RankedHypothesis):
+    counter_evidence_status: FinalizedCounterEvidence
+
+
+class EvidenceRef(ContractResult):
+    _contract_optional: ClassVar[frozenset[str]] = frozenset({"reason", "uri"})
+
+    # The contract states the conditional requirement in the schema, so the
+    # published document has to state it too. validate_status_fields below
+    # enforces it at runtime; without this the provider would enforce a rule it
+    # never told anyone about.
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "allOf": [
+                {
+                    "if": {
+                        "required": ["status"],
+                        "properties": {"status": {"enum": ["unavailable", "partial"]}},
+                    },
+                    "then": {"required": ["reason"]},
+                },
+                {
+                    "if": {
+                        "required": ["status"],
+                        "properties": {"status": {"enum": ["available", "partial"]}},
+                    },
+                    "then": {"required": ["uri"]},
+                },
+            ]
+        },
+    )
+
     id: str = Field(
         default_factory=lambda: f"ev-{uuid.uuid4().hex}",
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
@@ -212,12 +385,12 @@ class InvestigateWorkloadInput(ContractModel):
     time_range: str = "PT1H"
 
 
-class TimeWindow(ContractModel):
+class TimeWindow(ContractResult):
     start: datetime
     end: datetime
 
 
-class WorkloadInvestigation(ContractModel):
+class WorkloadInvestigation(ContractResult):
     invocation_id: str
     cluster: str
     namespace: str
@@ -227,10 +400,12 @@ class WorkloadInvestigation(ContractModel):
     summary: str
     symptoms: list[str] = []
     evidence: list[EvidenceRef] = []
-    probable_causes: list[RankedHypothesis] = []
+    probable_causes: list[FinalizedRankedHypothesis] = []
     recommended_next_steps: list[str] = []
     references: list[str] = []
-    provider_capabilities: dict[str, bool] = Field(default_factory=lambda: PROVIDER_CAPS)
+    provider_capabilities: ProviderCapabilities = Field(
+        default_factory=lambda: PROVIDER_CAPABILITIES.model_copy()
+    )
 
 
 class GetPlatformHealthInput(ContractModel):
@@ -244,15 +419,17 @@ class ClusterStatus(str, Enum):
     unknown = "unknown"
 
 
-class ClusterHealth(ContractModel):
+class ClusterHealth(ContractResult):
     cluster: str
     status: ClusterStatus = ClusterStatus.unknown
     summary: str
     signals: list[str] = []
-    provider_capabilities: dict[str, bool] = Field(default_factory=lambda: PROVIDER_CAPS)
+    provider_capabilities: ProviderCapabilities = Field(
+        default_factory=lambda: PROVIDER_CAPABILITIES.model_copy()
+    )
 
 
-class PlatformHealth(ContractModel):
+class PlatformHealth(ContractResult):
     invocation_id: str
     generated_at: datetime
     clusters: list[ClusterHealth] = []
@@ -266,7 +443,7 @@ class CollectDiagnosticEvidenceInput(ContractModel):
     evidence_types: list[str] = []
 
 
-class EvidenceBundle(ContractModel):
+class EvidenceBundle(ContractResult):
     invocation_id: str
     cluster: str
     namespace: str
@@ -274,7 +451,9 @@ class EvidenceBundle(ContractModel):
     collected_at: datetime
     effective_time_range: TimeWindow
     evidence: list[EvidenceRef] = []
-    provider_capabilities: dict[str, bool] = Field(default_factory=lambda: PROVIDER_CAPS)
+    provider_capabilities: ProviderCapabilities = Field(
+        default_factory=lambda: PROVIDER_CAPABILITIES.model_copy()
+    )
 
 
 def _now() -> datetime:
@@ -1015,14 +1194,16 @@ _SHAPE_EVIDENCE = (
     response_model_exclude_none=True,
     operation_id="get_platform_health",
     dependencies=[Depends(require_consumer_identity)],
+    responses=auth_responses,
 )
 async def get_platform_health(
     body: GetPlatformHealthInput,
     request: Request,
 ) -> PlatformHealth:
-    clusters = body.clusters or [DEFAULT_CLUSTER]
+    clusters = body.clusters or [request.app.state.consumer_auth.cluster]
+    authorize_consumer(request, "get_platform_health", clusters)
     try:
-        text = await invoke_agent(_instruct("get_platform_health", body.model_dump(), _SHAPE_HEALTH))
+        text = await invoke_agent(_instruct("get_platform_health", {"clusters": clusters}, _SHAPE_HEALTH))
     except AgentError as e:
         return PlatformHealth(
             invocation_id=request.state.invocation_id,
@@ -1091,11 +1272,13 @@ async def get_platform_health(
     response_model_exclude_none=True,
     operation_id="investigate_workload",
     dependencies=[Depends(require_consumer_identity)],
+    responses=auth_responses,
 )
 async def investigate_workload(
     body: InvestigateWorkloadInput,
     request: Request,
 ) -> WorkloadInvestigation:
+    authorize_consumer(request, "investigate_workload", [body.cluster], body.namespace)
     context = _investigation_context(request, body)
     try:
         pods = await _get_workload_pods(body)
@@ -1185,11 +1368,13 @@ async def investigate_workload(
     response_model_exclude_none=True,
     operation_id="collect_diagnostic_evidence",
     dependencies=[Depends(require_consumer_identity)],
+    responses=auth_responses,
 )
 async def collect_diagnostic_evidence(
     body: CollectDiagnosticEvidenceInput,
     request: Request,
 ) -> EvidenceBundle:
+    authorize_consumer(request, "collect_diagnostic_evidence", [body.cluster], body.namespace)
     requested = set(body.evidence_types) or {"events", "logs", "describe"}
     collected_at = _now()
     context = {
@@ -1269,5 +1454,9 @@ async def healthz() -> dict:
 
 
 @app.get("/readyz")
-async def readyz() -> dict:
-    return {"status": "ok", "kagent": KAGENT_BASE_URL, "agent": KAGENT_AGENT}
+async def readyz(request: Request) -> JSONResponse:
+    ready = request.app.state.consumer_auth is not None
+    return JSONResponse(
+        {"status": "ok" if ready else "unavailable"},
+        status_code=200 if ready else 503,
+    )

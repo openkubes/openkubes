@@ -5,6 +5,7 @@
 **Updated:** 2026-07-12 (Accepted Risks AR-1/AR-2 added); 2026-07-22 (Multi-cluster deployment scope Addendum, 2026-07-21, approved after three-way review — Arash / Claude / GPT); 2026-07-30 (Amendment: OK-14 PoC outcome = Go; kagent = first diagnostics provider behind ADR-021; OpenClaw repositioned as optional broad assistant)
 **Deciders:** Arash Kaffamanesh
 **Reviewed:** Multi-model review (Arash / Claude / GPT / Gemini), 2026-07-10
+**Extended by:** [ADR-Platform-021 (Read-Only Platform Diagnostics Contract)](ADR-Platform-021-read-only-platform-diagnostics-contract.md)
 **Related:** ADR-Platform-001 (Contracts, not Components), ADR-Platform-005 (Shared AI Services), ADR-Platform-011 (GitOps), OK-14, OK-15
 
 ---

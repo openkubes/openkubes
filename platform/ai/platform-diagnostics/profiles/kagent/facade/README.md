@@ -8,12 +8,12 @@ into the contract schema
 `counter_evidence_status`, `EvidenceRef` references-only, `provider_capabilities`).
 
 ```
-OpenClaw ─(MCP adapter)─► facade  ─(kagent A2A/API)─►  openkubes-platform-agent
-   consumer               (this)                         │ delegates to specialists
-                            │                             ▼
-                            └── shapes ADR-021 schema ◄── Kubernetes API (read-only SA)
+Authorized consumer ─(HTTP/OpenAPI)─► facade ─(A2A/API)─► openkubes-platform-agent
+                                       │                    │ delegates to specialists
+                                       └── ADR-021 result ◄─┴─ scoped Kubernetes tools
 ```
 
+The optional MCP adapter exposes the same HTTP contract to authorized consumers.
 The facade invokes the live kagent endpoint and maps its output into the
 provider-neutral schema. For workload investigations it first collects the
 actual pod identities, status, events, describe output, and logs through the
@@ -21,11 +21,12 @@ scoped read-only tools server. The facade owns the canonical evidence catalog;
 agent-produced hypotheses may cite its stable evidence IDs but cannot mint
 resource identities or evidence references.
 
-The public HTTP surface requires a consumer bearer identity. Every request is
-assigned an `invocation_id`; the same value is returned in
-`X-Invocation-Id` and the successful response body. The facade logs a one-way
-consumer fingerprint, operation, timestamp, optional `X-Request-Id`, and
-invocation ID without logging the bearer token.
+The facade verifies a diagnostics access token and authorizes its authenticated
+subject for the requested operation and target before calling the agent or tools.
+Each instance serves one provider cluster. Invocation audit records distinguish
+the caller and decision, correlated by `X-Invocation-Id` and optional
+`X-Request-Id`. See [ADR-021](../../../../../../architecture/decisions/ADR-Platform-021-read-only-platform-diagnostics-contract.md)
+for the trust and rollout decisions.
 
 ## Config (all env; endpoints are Provider Values from ok-cluster)
 
@@ -39,22 +40,33 @@ The agent is invoked over A2A at `{KAGENT_BASE_URL}/api/a2a/{KAGENT_NAMESPACE}/{
 | `KAGENT_AGENT` | agent to invoke | `openkubes-platform-agent` |
 | `KAGENT_TOOLS_URL` | scoped read-only Kubernetes MCP server | `http://platform-diagnostics-tools.platform-diagnostics.svc.cluster.local:8084/mcp` |
 | `KAGENT_TOKEN` | bearer for kagent, if enabled | _(unset)_ |
-| `DIAGNOSTICS_BEARER_TOKEN` | required consumer identity for the HTTP contract | _(required)_ |
+| `DIAGNOSTICS_AUTH_PROFILE` | path to the owner-provisioned issuer and grant profile | _(unset, diagnostics disabled)_ |
 | `PROVIDER_NAME` | logical provider id for audit | `kagent` |
 | `PROVIDER_CAPS` | JSON of capability flags (Talos vs RKE2 delta) | see `app.py` |
 
 The facade holds **no Kubernetes credentials** — cluster access lives only in the
 kagent tool-executor's ServiceAccount. Its chart disables ServiceAccount-token
-automount. Provider values supply the consumer token through the
-`platform-diagnostics-mcp-consumer` Secret; the real token must not be committed.
+automount.
 
-## Run / build
+The profile supplies `issuer` (HTTPS), `audience`, the single `cluster`,
+`jwks` (public `RS256` verification keys with `kid`), and `grants` keyed by
+the verified token subject. Each grant declares the exact `operation` and, for
+workload operations, the `namespace`. `max_token_lifetime_seconds` defaults to
+300. Configure the reference issuer to issue diagnostics access tokens with the
+`at+jwt` header type. Refresh the approved key set and restart the facade when
+the issuer rotates keys.
+
+The existing chart's `consumerAuth.profileSecretName` optionally mounts the
+profile from an operator-provisioned Secret with key `profile.json`. Its
+default release image and legacy Secret reference remain in place. Select the
+matching identity-aware image and profile only after Platform IAM and security
+approval. A facade without a profile reports unavailable and invokes no tools.
+Use the [offline conformance suite](../../../contract/tests/README.md) for
+synthetic identities.
+
+## Build
 
 ```bash
-pip install -r requirements.txt
-DIAGNOSTICS_BEARER_TOKEN=local-contract-test \
-  uvicorn app:app --host 0.0.0.0 --port 8080      # local
-
 # Image: build MULTI-ARCH. A plain `docker build` on Apple Silicon produces an
 # arm64-only manifest, which the amd64 cluster nodes reject with
 # "no match for platform in manifest". Use buildx and push a manifest that

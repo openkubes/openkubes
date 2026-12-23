@@ -214,6 +214,9 @@ def collect_diagnostic_evidence(payload: Any, invocation_id: str) -> dict[str, A
     }
 
 
+FIXTURE_BEARER_TOKEN = "profile-b-offline-fixture"
+
+
 OPERATIONS = {
     "/v1/get_platform_health": get_platform_health,
     "/v1/investigate_workload": investigate_workload,
@@ -240,13 +243,13 @@ class ProfileBHandler(BaseHTTPRequestHandler):
                 invocation_id,
             )
             return
-        authorization = self.headers.get("Authorization", "")
-        if not authorization.startswith("Bearer ") or not authorization[7:].strip():
+        scheme, _, credential = self.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or credential != FIXTURE_BEARER_TOKEN:
             self._write_json(
                 401,
                 {
                     "code": "unauthorized",
-                    "message": "a consumer bearer identity is required",
+                    "message": "the local fixture identity is required",
                     "invocation_id": invocation_id,
                 },
                 invocation_id,
@@ -290,6 +293,8 @@ class ProfileBHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Invocation-Id", invocation_id)
+        if status == 401:
+            self.send_header("WWW-Authenticate", "Bearer")
         self.end_headers()
         self.wfile.write(body)
 
@@ -299,7 +304,7 @@ class ProfileBHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--host", choices=("127.0.0.1",), default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
     server = ThreadingHTTPServer((args.host, args.port), ProfileBHandler)
