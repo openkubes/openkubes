@@ -1,0 +1,74 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cnpg-manager-webhook-ca-only
+  labels:
+    app.kubernetes.io/managed-by: openkubes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: [admissionregistration.k8s.io]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [mutatingwebhookconfigurations, validatingwebhookconfigurations]
+        scope: Cluster
+  matchConditions:
+    - name: operator
+      expression: request.userInfo.username == 'system:serviceaccount:cnpg-system:cnpg-manager'
+  variables:
+    # Kubernetes v1.34 admissionregistration/v1 (both webhook types).
+    - name: webhookFields
+      expression: >-
+        ['name', 'clientConfig', 'rules', 'failurePolicy', 'matchPolicy',
+         'namespaceSelector', 'objectSelector', 'sideEffects', 'timeoutSeconds',
+         'admissionReviewVersions', 'reinvocationPolicy', 'matchConditions']
+    - name: clientFields
+      expression: "['caBundle', 'service', 'url']"
+    - name: resourceFields
+      expression: "['apiVersion', 'kind', 'metadata', 'webhooks']"
+    - name: metadataFields
+      expression: >-
+        ['name', 'generateName', 'namespace', 'selfLink', 'uid', 'resourceVersion',
+         'generation', 'creationTimestamp', 'deletionTimestamp', 'deletionGracePeriodSeconds',
+         'labels', 'annotations', 'ownerReferences', 'finalizers', 'managedFields']
+    # The API server updates these fields as part of an ordinary PATCH.
+    - name: serverMetadata
+      expression: "['resourceVersion', 'generation', 'managedFields']"
+  validations:
+    - expression: >-
+        dyn(object).all(k, k in variables.resourceFields) &&
+        dyn(oldObject).all(k, k in variables.resourceFields) &&
+        dyn(object).transformMap(k, v, k in ['apiVersion', 'kind'], v) ==
+        dyn(oldObject).transformMap(k, v, k in ['apiVersion', 'kind'], v) &&
+        dyn(object.metadata).all(k, k in variables.metadataFields) &&
+        dyn(oldObject.metadata).all(k, k in variables.metadataFields) &&
+        dyn(object.metadata).transformMap(k, v, !(k in variables.serverMetadata), v) ==
+        dyn(oldObject.metadata).transformMap(k, v, !(k in variables.serverMetadata), v)
+      message: CNPG webhook target and metadata must not change
+      reason: Forbidden
+    - expression: >-
+        size(object.webhooks) == size(oldObject.webhooks) &&
+        object.webhooks.all(i, w,
+          dyn(w).all(k, k in variables.webhookFields) &&
+          dyn(oldObject.webhooks[i]).all(k, k in variables.webhookFields) &&
+          dyn(w).transformMap(k, v, k != 'clientConfig', v) ==
+          dyn(oldObject.webhooks[i]).transformMap(k, v, k != 'clientConfig', v) &&
+          dyn(w.clientConfig).all(k, k in variables.clientFields) &&
+          dyn(oldObject.webhooks[i].clientConfig).all(k, k in variables.clientFields) &&
+          dyn(w.clientConfig).transformMap(k, v, k != 'caBundle', v) ==
+          dyn(oldObject.webhooks[i].clientConfig).transformMap(k, v, k != 'caBundle', v)
+        )
+      message: CNPG may only update webhook caBundle fields
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cnpg-manager-webhook-ca-only
+  labels:
+    app.kubernetes.io/managed-by: openkubes
+spec:
+  policyName: cnpg-manager-webhook-ca-only
+  validationActions: [Deny]

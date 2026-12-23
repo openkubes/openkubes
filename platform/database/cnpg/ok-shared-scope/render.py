@@ -84,7 +84,9 @@ def privileges(source):
 def own_namespace_rules():
     # v1.30.0 source references relative to https://github.com/cloudnative-pg/cloudnative-pg/tree/v1.30.0
     return [
-        rule("", "configmaps", "get"),  # internal/cmd/manager/controller/controller.go: readConfigMap
+        # controller.go reads configuration directly; cluster_create.go reads
+        # cnpg-default-monitoring through the external informer cache.
+        rule("", "configmaps", "get", "list", "watch"),
         rule("", "secrets", "create", "get", "list", "patch", "update", "watch"),  # pkg/certs/k8s.go; internal/controller/plugin_controller.go
         rule("", "services", "get", "list", "update", "watch"),  # internal/controller/plugin_controller.go: plugin service watch and finalizers
         rule("", "events", "create", "patch"),  # internal/controller/plugin_controller.go: event recorder

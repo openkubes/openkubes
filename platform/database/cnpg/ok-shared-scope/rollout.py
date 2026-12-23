@@ -2,6 +2,7 @@
 """Apply or undo only the namespace scope of the pinned CloudNativePG release."""
 import argparse
 import copy
+import hashlib
 import json
 import pathlib
 import re
@@ -10,9 +11,10 @@ import sys
 import time
 import uuid
 
+from admission import Admission, ORIGIN
 from render import DATABASE_NS, OPERATOR, OPERATOR_NS, SCOPE_NAME, WATCH, manager, one, render, upstream
 
-ORIGIN = "openkubes.io/cnpg-scope-origin"
+COMPLETE = "openkubes.io/cnpg-scope-digest"
 CONFIG = "cnpg-controller-manager-config"
 ROLE = "clusterrole/cnpg-manager"
 BINDING = "clusterrolebinding/cnpg-manager-rolebinding"
@@ -56,6 +58,13 @@ def matching_binding(actual, expected):
     return actual.get("roleRef") == expected["roleRef"] and actual.get("subjects") == expected["subjects"]
 
 
+def deployment_without_status(deployment):
+    snapshot = copy.deepcopy(deployment)
+    snapshot.pop("status", None)
+    snapshot["metadata"].pop("resourceVersion", None)
+    return snapshot
+
+
 def normalized_env(env):
     normal = copy.deepcopy(env)
     for entry in normal:
@@ -70,9 +79,12 @@ class Kubectl:
     def __init__(self, args):
         self.args = args
 
-    def run(self, *command, stdin=None, timeout=35, expect_webhook_rejection=False):
+    def execute(self, *command, stdin=None, timeout=35):
         argv = [self.args.kubectl, "--kubeconfig", str(self.args.kubeconfig), f"--request-timeout={timeout - 3}s", *command]
-        result = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout)
+
+    def run(self, *command, stdin=None, timeout=35, expect_webhook_rejection=False):
+        result = self.execute(*command, stdin=stdin, timeout=timeout)
         if expect_webhook_rejection:
             require(result.returncode != 0 and 'admission webhook "vcluster.cnpg.io" denied the request' in result.stderr
                     and "Can't use 'latest' as image tag" in result.stderr,
@@ -117,6 +129,7 @@ class Scope:
     def __init__(self, kube, source):
         self.k = kube
         self.source = source
+        self.guard = Admission(kube, source, require)
         self.prereqs, self.operator = render(source)
         self.broad = one(source, "ClusterRole", "cnpg-manager")
         self.narrow = one(self.operator, "ClusterRole", "cnpg-manager")
@@ -125,6 +138,8 @@ class Scope:
         self.desired_env = manager(one(self.operator, "Deployment", OPERATOR))["env"]
         self.baseline_env = manager(self.original_deploy)["env"]
         self.crds = {d["metadata"]["name"]: d["spec"]["scope"] for d in source if d["kind"] == "CustomResourceDefinition"}
+        self.digest = hashlib.sha256(json.dumps([self.prereqs, self.narrow, self.desired_env, self.guard.policy],
+                                               sort_keys=True).encode()).hexdigest()
 
     def identity(self):
         system = self.k.get("namespace/kube-system")
@@ -181,9 +196,7 @@ class Scope:
                 require(not meta.get("ownerReferences") and origin in ("existing", "bootstrap") and match(obj, expected),
                         f"foreign or drifted {ns}/{kind}/{SCOPE_NAME}")
                 current.append((kind, obj, origin))
-        if current:
-            require(len(current) == len(self.prereqs) and len({o for _, _, o in current}) == 1,
-                    "partial scope state or inconsistent rollback origin")
+        require(len({o for _, _, o in current}) <= 1, "inconsistent scope RBAC origin")
         return current
 
     def deployment_state(self, obj):
@@ -204,11 +217,16 @@ class Scope:
         self.namespaces()
         self.config()
         installed_crds, clusters = self.inventory()
+        self.guard.read_webhooks(installed_crds)
+        policy = self.guard.policy_state()
         scope = self.scope_objects()
         deploy = self.k.get(DEPLOY, OPERATOR_NS, optional=True)
         role = self.k.get(ROLE, optional=True)
         binding = self.k.get(BINDING, optional=True)
-        if not installed_crds and deploy is None and role is None and binding is None and not scope:
+        origins = {origin for _, _, origin in scope} | {obj["metadata"]["annotations"][ORIGIN] for obj in policy}
+        require(len(origins) <= 1, "inconsistent CNPG scope and admission policy origin")
+        origin = next(iter(origins), None)
+        if not installed_crds and deploy is None and role is None and binding is None and origin in (None, "bootstrap"):
             # Namespace existence is an explicit prerequisite; every other
             # pinned non-CRD object must be absent before the clean create path.
             for doc in self.source:
@@ -216,26 +234,52 @@ class Scope:
                 if kind not in {"Namespace", "CustomResourceDefinition"}:
                     require(self.k.get(f"{kind.lower()}/{meta['name']}", meta.get("namespace"), optional=True) is None,
                             f"partial installation: {kind}/{meta['name']} already exists")
-            return "clean", deploy, role, scope, clusters
+            return "clean", deploy, scope, clusters
         require(installed_crds and deploy is not None and role is not None and binding is not None,
-                "partial CNPG installation; refusing to adopt it")
+                f"partial CNPG installation: CRDs={installed_crds}, Deployment={deploy is not None}, "
+                f"ClusterRole={role is not None}, binding={binding is not None}, scope={len(scope)}, policy={len(policy)}")
         require(matching_binding(binding, self.binding), "CNPG ClusterRoleBinding differs from the pin")
-        is_scoped = self.deployment_state(deploy)
-        if is_scoped and matching_role(role, self.narrow) and scope:
-            return "scoped", deploy, role, scope, clusters
-        if not is_scoped and matching_role(role, self.broad) and not scope:
-            return "baseline", deploy, role, scope, clusters
-        raise Refusal("CNPG role, binding, or Deployment drift; only an intact baseline or scoped release is accepted")
+        watched = self.deployment_state(deploy)
+        marker = (deploy["metadata"].get("annotations") or {}).get(COMPLETE)
+        require(marker in (None, self.digest), "unexpected CNPG scope completion digest")
+        broad, narrow = matching_role(role, self.broad), matching_role(role, self.narrow)
+        prerequisites = len(scope) == len(self.prereqs) and len(policy) == 2
+        if narrow and watched and prerequisites:
+            return ("scoped" if marker else "unproved"), deploy, scope, clusters
+        if broad and not marker:
+            if not watched and origin is None:
+                return "baseline", deploy, scope, clusters
+            if origin == "existing" and (not watched or prerequisites):
+                return ("watched" if watched else "unwatched"), deploy, scope, clusters
+        raise Refusal(f"unrecognized CNPG state: broad={broad}, narrow={narrow}, watched={watched}, "
+                      f"complete={bool(marker)}, scope={len(scope)}, policy={len(policy)}, origin={origin}")
 
     def create_roles(self, origin):
-        docs = copy.deepcopy(self.prereqs)
-        for obj in docs:
-            obj["metadata"]["annotations"] = {ORIGIN: origin}
-        # Separate create calls are not assumed atomic. If any fails, stop;
-        # the next preflight will detect a partial scope, not adopt it.
-        self.k.create(docs)
+        current = self.scope_objects()
+        require(all(o == origin for _, _, o in current), "CNPG scope RBAC has the wrong origin")
+        present = {(kind, obj["metadata"]["namespace"]) for kind, obj, _ in current}
+        for obj in copy.deepcopy(self.prereqs):
+            if (obj["kind"].lower(), obj["metadata"]["namespace"]) not in present:
+                obj["metadata"]["annotations"] = {ORIGIN: origin}
+                self.k.create([obj])
+
+    def read_current_deployment(self, expected):
+        current = self.k.get(DEPLOY, OPERATOR_NS)
+        require(deployment_without_status(current) == deployment_without_status(expected),
+                "CNPG Deployment drifted since the last check")
+        return current
+
+    def completion(self, deploy, complete):
+        deploy = self.read_current_deployment(deploy)
+        annotations = dict(deploy["metadata"].get("annotations") or {})
+        if complete:
+            annotations[COMPLETE] = self.digest
+        elif annotations.pop(COMPLETE, None) is None:
+            return
+        self.k.patch(DEPLOY, deploy, [{"op": "add", "path": "/metadata/annotations", "value": annotations}], OPERATOR_NS)
 
     def change_env(self, deploy, previous, desired):
+        deploy = self.read_current_deployment(deploy)
         path = "/spec/template/spec/containers/0/env"
         actual = manager(deploy)["env"]
         require(normalized_env(actual) == normalized_env(previous), "operator environment drifted before patch")
@@ -248,9 +292,9 @@ class Scope:
         require(matching_role(actual, previous), "ClusterRole changed before patch")
         self.k.patch(ROLE, actual, [{"op": "replace", "path": "/rules", "value": desired["rules"]}])
 
-    def restart(self):
-        deploy = self.k.get(DEPLOY, OPERATOR_NS)
-        require(self.deployment_state(deploy), "refusing to restart a drifted Deployment")
+    def restart(self, expected, watched):
+        deploy = self.read_current_deployment(expected)
+        require(self.deployment_state(deploy) == watched, "refusing to restart a drifted Deployment")
         meta = deploy["spec"]["template"]["metadata"]
         path = "/spec/template/metadata/annotations"
         annotations = dict(meta.get("annotations") or {}, **{"openkubes.io/cnpg-scope-rollout": str(uuid.uuid4())})
@@ -283,18 +327,23 @@ class Scope:
         pod = self.k.get(f"pod/{pod_name}", OPERATOR_NS)
         require(pod_name.startswith(OPERATOR + "-") and any(c.get("type") == "Ready" and c.get("status") == "True"
                 for c in pod.get("status", {}).get("conditions", [])), "CNPG leader does not identify a Ready operator Pod")
-        logs = self.k.run("logs", f"pod/{pod_name}", "-n", OPERATOR_NS, "-c", "manager")
-        records = []
-        for line in logs.splitlines():
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(obj, dict):
-                records.append(obj)
-        expect = (lambda r: r.get("msg") == "Listening for changes" and r.get("watchNamespaces") == list(DATABASE_NS)) if scoped else (
-            lambda r: r.get("msg") == "Listening for changes on all namespaces")
-        require(any(expect(r) for r in records), "CNPG leader did not report the expected watch scope")
+        managers = [c for c in pod["spec"]["containers"] if c["name"] == "manager"]
+        expected_watch = [e for e in (self.desired_env if scoped else self.baseline_env) if e["name"] == WATCH]
+        require(len(managers) == 1 and [e for e in managers[0].get("env", []) if e["name"] == WATCH] == expected_watch,
+                "CNPG leader Pod has an unexpected WATCH_NAMESPACE environment")
+        if fresh:
+            logs = self.k.run("logs", f"pod/{pod_name}", "-n", OPERATOR_NS, "-c", "manager")
+            records = []
+            for line in logs.splitlines():
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict):
+                    records.append(obj)
+            expect = (lambda r: r.get("msg") == "Listening for changes" and r.get("watchNamespaces") == list(DATABASE_NS)) if scoped else (
+                lambda r: r.get("msg") == "Listening for changes on all namespaces")
+            require(any(expect(r) for r in records), "CNPG leader did not report the expected watch scope")
         for (ns, name), original in prior_clusters.items():
             old_status = original.get("status", {})
             while time.monotonic() < deadline:
@@ -326,44 +375,83 @@ class Scope:
         self.admission()
         require(self.leader() == leader, "CNPG leader changed during health verification")
 
+    def admission_preflight(self):
+        self.guard.single_apiserver()
+        self.guard.pod_security()
+        self.guard.service_accounts()
+
     def apply(self):
-        state, deploy, _, _, clusters = self.preflight()
+        state, deploy, _, clusters = self.preflight()
+        self.admission_preflight()
         if state == "scoped":
+            self.guard.prove(self.k.args.timeout)
             self.wait_healthy(True, None, clusters, fresh=False)
             print("CNPG scope already present; no persisted changes")
             return
         if state == "clean":
             self.create_roles("bootstrap")
+            self.guard.create_policy("bootstrap")
             self.k.create([d for d in self.operator if d["kind"] not in {"Namespace", "Deployment"}])
             self.k.run("wait", "--for=condition=Established", *(f"crd/{name}" for name in sorted(self.crds)),
                        f"--timeout={self.k.args.timeout}s", timeout=self.k.args.timeout + 10)
+            self.guard.prove(self.k.args.timeout)
             self.k.create([one(self.operator, "Deployment", OPERATOR)])
             self.wait_healthy(True, None, clusters, fresh=True)
-        else:
-            self.wait_healthy(False, None, clusters, fresh=False)
+        elif state == "unproved":
+            self.guard.prove(self.k.args.timeout)
             old_leader = self.leader()
-            require(bool(old_leader), "baseline has no elected operator leader")
-            self.create_roles("existing")
-            self.change_env(deploy, self.baseline_env, self.desired_env)
+            self.restart(deploy, watched=True)
             self.wait_healthy(True, old_leader, clusters, fresh=True)
-            _, current_clusters = self.inventory()
+        else:
+            watched = state == "watched"
+            if state == "baseline":
+                self.wait_healthy(False, None, clusters, fresh=False)
+            self.create_roles("existing")
+            self.guard.create_policy("existing")
+            self.guard.prove(self.k.args.timeout)
+            old_leader = self.leader()
+            if watched:
+                self.restart(deploy, watched=True)
+            else:
+                self.change_env(deploy, self.baseline_env, self.desired_env)
+            self.wait_healthy(True, old_leader, clusters, fresh=True)
+            state, deploy, _, clusters = self.preflight()
+            require(state == "watched", "CNPG inputs changed before RBAC reduction")
             old_leader = self.leader()
             self.replace_rules(self.broad, self.narrow)
-            self.restart()
-            self.wait_healthy(True, old_leader, current_clusters, fresh=True)
+            self.restart(deploy, watched=True)
+            self.wait_healthy(True, old_leader, clusters, fresh=True)
+        state, deploy, _, _ = self.preflight()
+        require(state == "unproved", "CNPG inputs changed before recording completion")
+        self.completion(deploy, complete=True)
         state, *_ = self.preflight()
         require(state == "scoped", "final CNPG scope differs from expected state")
         print("CNPG scope verified")
 
     def rollback(self):
-        state, deploy, _, scope, clusters = self.preflight()
-        require(state == "scoped" and all(origin == "existing" for _, _, origin in scope),
-                "no verified broad baseline to restore (clean bootstrap or drift)")
-        old_leader = self.leader()
-        require(bool(old_leader), "scoped release has no elected operator leader")
+        state, deploy, scope, clusters = self.preflight()
+        self.admission_preflight()
+        if state == "baseline":
+            self.wait_healthy(False, None, clusters, fresh=False)
+            print("CNPG already matches the broad baseline; no persisted changes")
+            return
+        policy = self.guard.policy_state()
+        origins = {origin for _, _, origin in scope} | {obj["metadata"]["annotations"][ORIGIN] for obj in policy}
+        require(state != "clean" and origins == {"existing"}, "no verified broad baseline to restore (clean bootstrap or drift)")
+        if len(policy) == 2:
+            self.guard.prove(self.k.args.timeout)
         _, clusters = self.inventory()
-        self.replace_rules(self.narrow, self.broad)
-        self.change_env(deploy, self.desired_env, self.baseline_env)
+        old_leader = self.leader()
+        if state == "scoped":
+            self.completion(deploy, complete=False)
+            state, deploy, scope, _ = self.preflight()
+            require(state == "unproved", "CNPG state changed after removing the completion marker")
+        if state == "unproved":
+            self.replace_rules(self.narrow, self.broad)
+        if state in ("watched", "unproved"):
+            self.change_env(deploy, self.desired_env, self.baseline_env)
+        else:
+            self.restart(deploy, watched=False)
         self.wait_healthy(False, old_leader, clusters, fresh=True)
         self.identity()
         require(self.scope_objects() == scope, "scope RBAC changed before cleanup")
@@ -378,6 +466,8 @@ class Scope:
                     "uid": meta["uid"], "resourceVersion": meta["resourceVersion"],
                 },
             }))
+        self.guard.read_webhooks(installed=True)
+        self.guard.remove_policy()
         state, *_ = self.preflight()
         require(state == "baseline", "CNPG rollback does not match the baseline")
         print("CNPG scope rollback verified")
