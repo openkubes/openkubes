@@ -96,6 +96,8 @@ INGRESS_NAMESPACE ?= ingress
 CNPG_DEPLOYMENT ?= cnpg-controller-manager
 CNPG_CLUSTER ?= keycloak-db
 CNPG_WAIT_TIMEOUT ?= 5m
+CNPG_SCOPE_UID ?=
+CNPG_SCOPE_TIMEOUT_SECONDS ?= 420
 DB_NAME ?= keycloak
 DB_USERNAME ?= keycloak
 KEYCLOAK_RELEASE ?= keycloak
@@ -414,11 +416,18 @@ vso-wiring: require-inputs require-tools ## Apply VSO connection/auth/secrets an
 		$(JQ) -e '(.data.username | length > 0) and (.data.password | length > 0)' >/dev/null
 
 # Server-side apply avoids oversized CRD annotations; restart after Established clears stale discovery.
-database: require-inputs require-tools require-cnpg ## Install pinned CNPG, then create and wait for the database
+database: require-inputs require-tools $(if $(filter ok-shared,$(CLUSTER)),,require-cnpg) ## Install pinned CNPG, then create and wait for the database
+ifeq ($(CLUSTER),ok-shared)
+	@test "$(NAMESPACE)" = keycloak || { echo 'The ok-shared Keycloak database must be in keycloak' >&2; exit 1; }
+	@PYTHON="$(PYTHON)" bash "$(OPENKUBES_ROOT)/platform/database/cnpg/ok-shared-scope/apply.sh" apply \
+		--manifest "$(CNPG_MANIFEST)" --kubeconfig "$(KUBECONFIG)" --cluster-uid "$(CNPG_SCOPE_UID)" \
+		--kubectl "$(KUBECTL)" --timeout "$(CNPG_SCOPE_TIMEOUT_SECONDS)"
+else
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" apply --server-side --force-conflicts -f "$(CNPG_MANIFEST)"
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" wait --for=condition=Established crd/clusters.postgresql.cnpg.io crd/poolers.postgresql.cnpg.io --timeout="$(CNPG_WAIT_TIMEOUT)"
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" rollout restart deployment/$(CNPG_DEPLOYMENT) -n "$(CNPG_NAMESPACE)"
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" rollout status deployment/$(CNPG_DEPLOYMENT) -n "$(CNPG_NAMESPACE)" --timeout="$(CNPG_WAIT_TIMEOUT)"
+endif
 	@set -Eeuo pipefail; d="$$(mktemp -d)"; test -d "$$d"; trap 'rm -rf -- "$$d"' EXIT INT TERM; \
 		NAMESPACE="$(NAMESPACE)" CNPG_CLUSTER="$(CNPG_CLUSTER)" VSO_DB_SECRET="$(VSO_DB_SECRET)" DB_NAME="$(DB_NAME)" DB_USERNAME="$(DB_USERNAME)" \
 		$(PYTHON) -c 'import os,string,sys; print(string.Template(open(sys.argv[1]).read()).substitute(os.environ), end="")' "$(DATABASE_TEMPLATE)" > "$$d/database.yaml"; \
@@ -639,9 +648,17 @@ teardown-keycloak: require-inputs require-tools ## Remove the Keycloak Helm rele
 	@$(HELM) uninstall "$(KEYCLOAK_RELEASE)" -n "$(NAMESPACE)" --kubeconfig "$(KUBECONFIG)"
 
 # Delete-reclaim PVCs make this irreversible; the top-level teardown guard runs before this target.
-teardown-database: require-inputs require-tools require-cnpg require-confirm ## Delete realm data and remove the CNPG operator
+teardown-database: require-inputs require-tools require-confirm $(if $(filter ok-shared,$(CLUSTER)),,require-cnpg) ## Delete realm data; keep the shared CNPG operator on ok-shared
+ifeq ($(CLUSTER),ok-shared)
+	@test "$(NAMESPACE)/$(CNPG_CLUSTER)" = keycloak/keycloak-db || { echo 'Refusing teardown outside keycloak/keycloak-db on ok-shared' >&2; exit 1; }
+	@set -Eeuo pipefail; \
+		uid="$$($(KUBECTL) --kubeconfig "$(KUBECONFIG)" get namespace kube-system -o jsonpath='{.metadata.uid}')"; \
+		test -n "$(CNPG_SCOPE_UID)" && test "$$uid" = "$(CNPG_SCOPE_UID)" || { echo 'Incorrect cluster UID for ok-shared database teardown' >&2; exit 1; }; \
+		$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete cluster.postgresql.cnpg.io/keycloak-db -n keycloak --wait=true
+else
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete "cluster.postgresql.cnpg.io/$(CNPG_CLUSTER)" -n "$(NAMESPACE)" --wait=true
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete -f "$(CNPG_MANIFEST)" --wait=true
+endif
 
 teardown-vso-wiring: require-inputs require-tools ## Remove VSO CRs in reverse dependency order, then their public CA copy
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete vaultstaticsecret "$(VSO_ADMIN_SECRET)" "$(VSO_DB_SECRET)" -n "$(NAMESPACE)" --ignore-not-found --wait=true
@@ -649,7 +666,8 @@ teardown-vso-wiring: require-inputs require-tools ## Remove VSO CRs in reverse d
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete vaultconnection "$(VSO_CONNECTION)" -n "$(NAMESPACE)" --ignore-not-found --wait=true
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete secret "$(VAULT_CA_DEST_SECRET)" -n "$(NAMESPACE)" --ignore-not-found
 
-teardown-identities: require-inputs require-tools ## Remove the app namespace; the reviewer identity is RETAINED
+teardown-identities: require-inputs require-tools ## Remove the app namespace on non-shared clusters; retain the reviewer identity
+	@test "$(CLUSTER)" != ok-shared || { echo 'Refusing to remove a shared CNPG namespace; use teardown-database for Keycloak data only' >&2; exit 1; }
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete namespace "$(NAMESPACE)" --ignore-not-found --wait=true
 	@echo "NOTICE: reviewer identity RETAINED ($(SYSTEM_NAMESPACE)/$(VAULT_REVIEWER_SA), $(VAULT_REVIEWER_CRB), $(VAULT_REVIEWER_TOKEN_SECRET))."
 	@echo "        It is part of the Vault-side configuration this teardown deliberately preserves:"
@@ -671,7 +689,8 @@ teardown-vso: require-inputs require-tools ## Uninstall VSO and its namespace; r
 	@$(KUBECTL) --kubeconfig "$(KUBECONFIG)" delete namespace "$(VSO_NAMESPACE)" --ignore-not-found --wait=true
 	@echo "VSO CRDs retained by design."
 
-teardown: require-inputs require-tools require-cnpg require-confirm ## Reverse phase 1; requires CONFIRM=yes because database state is destroyed
+teardown: require-inputs require-tools require-confirm $(if $(filter ok-shared,$(CLUSTER)),,require-cnpg) ## Reverse phase 1 on non-shared clusters; requires CONFIRM=yes
+	@test "$(CLUSTER)" != ok-shared || { echo 'Full teardown is disabled on ok-shared; use teardown-database for Keycloak data only' >&2; exit 1; }
 	@$(MAKE) --no-print-directory teardown-keycloak CLUSTER="$(CLUSTER)" NAMESPACE="$(NAMESPACE)" KUBECONFIG="$(KUBECONFIG)"
 	@$(MAKE) --no-print-directory teardown-database CLUSTER="$(CLUSTER)" NAMESPACE="$(NAMESPACE)" KUBECONFIG="$(KUBECONFIG)" CONFIRM="$(CONFIRM)"
 	@$(MAKE) --no-print-directory teardown-vso-wiring CLUSTER="$(CLUSTER)" NAMESPACE="$(NAMESPACE)" KUBECONFIG="$(KUBECONFIG)"
