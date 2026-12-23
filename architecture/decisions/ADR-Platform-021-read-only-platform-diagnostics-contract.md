@@ -1,7 +1,7 @@
 # ADR-Platform-021: Read-Only Platform Diagnostics Contract
 
-**Status:** Draft, revision 4 — **review-ready**. Revision 3 carried the three-way review resolutions of 2026-07-17. Revision 4 records the decisions that were taken at spec level while OK-90 was implemented (2026-08-06 … 2026-08-14) and that revision 3 did not yet describe. The Phase 1 caller-authentication model has owner approval. Final three-way sign-off is pending.
-**Extends:** ADR-Platform-015 (Agentic AI)
+**Status:** Accepted, revision 4. Arash, Claude and GPT signed off on the [reviewed revision](https://github.com/openkubes/openkubes/commit/4a51b43f63b33feaff370c11faa95f97de4deee8). Founder approval was recorded on 2026-12-23.
+**Extends:** [ADR-Platform-015 (Agentic AI)](ADR-Platform-015-agentic-ai.md)
 **Related:** OK-14 (evaluation), OK-76 (`ok` CLI — future consumer)
 **Deciders:** Arash / Claude / GPT (three-way review), implementation: Daniel
 **Date:** 2026-07-17 (revision 4: 2026-08-14)
@@ -33,7 +33,7 @@ Standardized platform diagnostics for OpenKubes clusters — LLM-assisted or run
 
 ### Normative schema (excerpt)
 
-Aligned with `openapi.yaml` 1.1.0. Every successful response is **self-describing**: it names its subject, the time window actually evaluated, the time of generation, and the invocation it belongs to — because the forcing consumer is a result that leaves the HTTP exchange (incident ticket, audit record, offline review).
+Successful responses identify their invocation, subject and result timestamp. Workload investigation and evidence collection report the time window actually evaluated. Platform health reports a snapshot timestamp. These fields keep results attributable when exported to an incident ticket, audit record or offline review.
 
 ```yaml
 investigate_workload:
@@ -55,6 +55,7 @@ investigate_workload:
     probable_causes: []FinalizedRankedHypothesis
     recommended_next_steps: []string   # human actions; never executed
     references: []string               # runbooks, ADRs, dashboards
+    provider_capabilities: ProviderCapabilities
 
 TimeWindow:
   start: timestamp
@@ -231,7 +232,7 @@ Taken at spec level during OK-90 and recorded here so that this document and the
 |---|---|---|
 | How does a consumer authenticate, given that 401/403 are declared? | Consumer identity as bearer token, applied globally; explicitly not a Kubernetes credential; issuer/audience are provider values | `securitySchemes.bearerAuth`, `security` |
 | How are the four audit artifacts joined without moving evidence? | `invocation_id` in every result body **and** in `X-Invocation-Id` on every response including errors; optional consumer-supplied `X-Request-Id` echoed into the invocation audit | `InvocationId`, `parameters.RequestId`, `headers.InvocationId` |
-| A stored diagnostic result was not attributable | Results are self-describing: `cluster`, `namespace`, `workload`, `generated_at`, `effective_time_range` are required in `WorkloadInvestigation` and `EvidenceBundle` | both result schemas |
+| A stored diagnostic result was not attributable | Both workload result schemas require `cluster`, `namespace`, `workload` and `effective_time_range`. `WorkloadInvestigation` reports `generated_at` and `EvidenceBundle` reports `collected_at`. | both result schemas |
 | A clamped `time_range` made results irreproducible | `effective_time_range` as an absolute `TimeWindow` (`start`, `end`) | `TimeWindow` |
 | Hypotheses referenced evidence by `uri`, which is absent for unavailable evidence and not unique | Reference by `EvidenceId`; `id` is required on every `EvidenceRef`; referential integrity is a contract test | `EvidenceId`, `EvidenceRef.required` |
 | Provider uncertainty was coerced into `unavailable` | `ClusterHealth.status` gains `unknown`, which must not be coerced to `unavailable` | `ClusterHealth.status` |
@@ -239,8 +240,10 @@ Taken at spec level during OK-90 and recorded here so that this document and the
 | Unbounded arrays in responses | `maxItems` on every array — for an LLM consumer an unbounded response is a cost and context risk, not only a denial-of-service surface | all array schemas |
 | Two schema sources for a framework-generated provider | The generated document is not authoritative and is diffed against the normative file by contract test 1 | Contract Tests |
 
-## Open for the final review
+## Provider qualification
 
-1. Complete three-way sign-off on revision 4 and explicitly approve the transition from Draft to Accepted. After acceptance, add the editorial back-reference to the existing ADR-015.
-2. Keep conformance PR #104 queued behind ADR-021 acceptance. Confirm measured Talos evidence and static RKE2 coverage for OK-89 and [OKAI #2](https://github.com/openkubes/ok-ai/issues/2) within the agreed qualification scope.
-3. Before live activation, Platform IAM must confirm issuer, audience, per-caller grants, token renewal and revocation, and key custody and rotation. Obtain security acceptance for the private ingress, provider target binding and tool RBAC, attribution and evidence separation, authenticated and denied paths, and containment of credentials that can access the live service or its providers. An offline pass does not authorize live use.
+Revalidate [conformance PR #104](https://github.com/openkubes/openkubes/pull/104) against the accepted contract. Record measured Talos and static RKE2 coverage in [OKAI #2](https://github.com/openkubes/ok-ai/issues/2).
+
+## Live activation
+
+Before live activation, Platform IAM must confirm issuer, audience, per-caller grants, token renewal and revocation, and key custody and rotation. Obtain security acceptance for the private ingress, provider target binding and tool RBAC, attribution and evidence separation, authenticated and denied paths, and containment of credentials that can access the live service or its providers. An offline pass does not authorize live use.
