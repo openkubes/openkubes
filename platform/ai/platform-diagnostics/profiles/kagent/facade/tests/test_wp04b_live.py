@@ -194,15 +194,19 @@ class BoundReadTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(finding, outcome)
 
     async def test_history_has_only_coverage_and_never_opens_transport(self):
-        collector = object.__new__(Collector)
-        target = (CLUSTER, NAMESPACE, "wp01-healthy")
-        capture = await collector(target, "P730D", timedelta(days=730))
-        self.assertEqual(len(capture.observations), 1)
-        fact = capture.observations[0]
-        self.assertEqual(fact.facts, {"window_covered": False})
-        self.assertEqual(fact.digest, facts_digest(fact.facts))
-        with self.assertRaises(ValueError):
-            await collector((CLUSTER, "another-namespace", "wp01-healthy"), "PT1H", timedelta(hours=1))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ca.crt").write_bytes(CA.read_bytes())
+            collector = Collector(registry(), identity=root, origin="https://192.0.2.1:443")
+            with patch("wp04b_live.httpx.AsyncClient", side_effect=AssertionError("unexpected Kubernetes read")):
+                target = (CLUSTER, NAMESPACE, "wp01-healthy")
+                capture = await collector(target, "P730D", timedelta(days=730))
+                self.assertEqual(len(capture.observations), 1)
+                fact = capture.observations[0]
+                self.assertEqual(fact.facts, {"window_covered": False})
+                self.assertEqual(fact.digest, facts_digest(fact.facts))
+                with self.assertRaises(ValueError):
+                    await collector((CLUSTER, "another-namespace", "wp01-healthy"), "PT1H", timedelta(hours=1))
 
     async def test_exact_named_get_and_resource_uid_rejection(self):
         collector = object.__new__(Collector)

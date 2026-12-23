@@ -218,11 +218,12 @@ async def require_consumer_identity(
 
 
 def authorize_consumer(
-    request: Request, operation: Operation, clusters: list[str], namespace: str | None = None
+    request: Request, operation: Operation, clusters: list[str], namespace: str | None = None,
+    workload: str | None = None,
 ) -> None:
     auth = request.app.state.consumer_auth
     allowed = all(
-        auth.permits(request.state.consumer_id, operation, cluster, namespace)
+        auth.permits(request.state.consumer_id, operation, cluster, namespace, workload)
         for cluster in clusters
     )
     audit_consumer(request, "allowed" if allowed else "forbidden")
@@ -1357,13 +1358,16 @@ async def investigate_workload(
     body: InvestigateWorkloadInput,
     request: Request,
 ) -> WorkloadInvestigation:
-    authorize_consumer(request, "investigate_workload", [body.cluster], body.namespace)
+    authorize_consumer(request, "investigate_workload", [body.cluster], body.namespace, body.workload)
     duration = _requested_duration(body.time_range)
     # Only the isolated WP02 evaluation installs this port. Keep the existing
     # Profile A route, authentication, and OpenAPI surface as the default.
     trial = getattr(request.app.state, "wp02_evaluation_trial", None)
     if trial is not None:
         return await trial.investigate(request, body, duration)
+    if request.app.state.consumer_auth.investigation_targets:
+        raise HTTPException(503, detail={"code": "provider_unavailable",
+                                         "message": "no scoped investigation provider is installed"})
     try:
         pods = await _get_workload_pods(body)
     except AgentError as e:
