@@ -10,9 +10,9 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
-from admission import Admission, AS_OPERATOR, META_MESSAGE, POLICY_NAME, WEBHOOK_MESSAGE, WEBHOOK_TYPES, canonical_webhook
+from admission import Admission, AS_OPERATOR, META_MESSAGE, POLICY_NAME, USER, WEBHOOK_MESSAGE, WEBHOOK_TYPES, canonical_webhook, policy_documents
 from render import DATABASE_NS, OPERATOR, OPERATOR_NS, SCOPE_NAME, WATCH, manager, one, render, upstream
 from rollout import BINDING, COMPLETE, CONFIG, DEPLOY, ORIGIN, ROLE, Kubectl, Refusal, Scope, require
 
@@ -27,6 +27,14 @@ def obj_with_id(obj):
     obj = copy.deepcopy(obj)
     meta = obj["metadata"]
     meta.update(uid="id-" + meta["name"], resourceVersion="42")
+    return obj
+
+
+def with_policy_api_defaults(obj):
+    if obj["kind"] == "ValidatingAdmissionPolicy":
+        match = obj["spec"]["matchConstraints"]
+        match.setdefault("namespaceSelector", {})
+        match.setdefault("objectSelector", {})
     return obj
 
 
@@ -73,7 +81,7 @@ class Fake:
         if state == "scoped":
             self.objects[OPERATOR_NS, DEPLOY]["metadata"]["annotations"] = {COMPLETE: scope.digest}
             for want in scope.guard.policy:
-                want = obj_with_id(want)
+                want = with_policy_api_defaults(obj_with_id(want))
                 want["metadata"]["annotations"] = {ORIGIN: "existing"}
                 self.objects[None, f"{want['kind'].lower()}/{POLICY_NAME}"] = want
             for want in scope.prereqs:
@@ -113,7 +121,7 @@ class Fake:
 
     def create(self, docs):
         for obj in docs:
-            obj = obj_with_id(obj)
+            obj = with_policy_api_defaults(obj_with_id(obj))
             meta = obj["metadata"]
             if obj["kind"] == "CustomResourceDefinition":
                 self.objects[None, "crd"]["items"].append(obj)
@@ -250,10 +258,17 @@ class Transition(unittest.TestCase):
         self.assertEqual(kube.writes[-1], ("patch", DEPLOY, {COMPLETE: scope.digest}))
         self.assertEqual(kube.objects[None, ROLE]["rules"], scope.narrow["rules"])
         self.assertEqual(scope.wait_healthy.call_count, 1)
+        self.assert_apply_checks(scope)
         kube.writes.clear()
         with self.assertRaisesRegex(Refusal, "no verified broad"):
             scope.rollback()
         self.assertFalse(kube.writes)
+
+    def assert_apply_checks(self, scope):
+        scope.guard.single_apiserver.assert_called_once_with()
+        scope.guard.pod_security.assert_called_once_with()
+        self.assertEqual(scope.guard.service_accounts.call_args_list, [call(), call(operator=True)])
+        scope.guard.prove.assert_called_once_with(scope.k.args.timeout)
 
     def test_upgrade_and_rollback_order(self):
         kube, scope = self.fixture()
@@ -265,6 +280,7 @@ class Transition(unittest.TestCase):
         scope.wait_healthy.side_effect = verify
         scope.apply()
         self.assertEqual(seen, [(False, 0), (True, 9), (True, 11)])
+        self.assert_apply_checks(scope)
         self.assertEqual([x[1] for x in kube.writes[6:]], ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", DEPLOY, ROLE, DEPLOY, DEPLOY])
         kube.writes.clear()
         seen.clear()
@@ -282,6 +298,56 @@ class Transition(unittest.TestCase):
         scope.apply()
         self.assertFalse(kube.writes)
         self.assertEqual(scope.wait_healthy.call_count, 1)
+        self.assert_apply_checks(scope)
+
+    def test_operator_review_must_pass_before_marker_or_repeat_success(self):
+        for state in ("baseline", "scoped"):
+            with self.subTest(state=state):
+                kube, scope = self.fixture(state)
+                def audit(operator=False):
+                    if operator:
+                        raise Refusal("unexpected effective grant")
+                scope.guard.service_accounts.side_effect = audit
+                with self.assertRaisesRegex(Refusal, "unexpected effective grant"):
+                    scope.apply()
+                self.assertEqual(scope.preflight()[0], "unproved" if state == "baseline" else "scoped")
+                if state == "scoped":
+                    self.assertFalse(kube.writes)
+
+    def test_rollback_only_warns_on_admission_probe_failures(self):
+        for check in ("single_apiserver", "pod_security", "service_accounts", "prove"):
+            with self.subTest(check=check):
+                kube, scope = self.fixture("scoped")
+                broken = getattr(scope.guard, check)
+                broken.side_effect = Refusal("fixture cannot prove " + check)
+                with patch("sys.stderr") as stderr:
+                    scope.rollback()
+                self.assertTrue(any("WARNING:" in str(c) and "fixture cannot prove " + check in str(c) for c in stderr.write.call_args_list))
+                broken.assert_called_once()
+                self.assertEqual(scope.preflight()[0], "baseline")
+
+    def test_detects_broad_role_restore_with_marker_in_both_directions(self):
+        for direction, end in (("apply", "scoped"), ("rollback", "baseline")):
+            with self.subTest(direction=direction):
+                kube, scope = self.fixture("scoped")
+                kube.objects[None, ROLE] = obj_with_id(scope.broad)
+                self.assertEqual(scope.preflight()[0], "restored")
+                with patch("sys.stderr") as stderr:
+                    getattr(scope, direction)()
+                self.assertTrue(any("broad CNPG access had come back" in str(c) for c in stderr.write.call_args_list))
+                self.assertEqual(kube.writes[0], ("patch", DEPLOY, {}))
+                self.assertEqual(scope.preflight()[0], end)
+
+    def test_refuses_if_state_changes_before_reduction(self):
+        kube, scope = self.fixture()
+        real_preflight = scope.preflight
+        def changed():
+            state, *rest = real_preflight()
+            return ("unwatched" if state == "watched" else state), *rest
+        scope.preflight = changed
+        with self.assertRaisesRegex(Refusal, "before RBAC reduction"):
+            scope.apply()
+        self.assertEqual(kube.objects[None, ROLE]["rules"], scope.broad["rules"])
 
     def test_resume_after_each_existing_install_or_rollback_write(self):
         sample, driver = self.fixture()
@@ -389,13 +455,18 @@ class Transition(unittest.TestCase):
             ("foreign SA", "baseline", lambda k: k.objects[OPERATOR_NS, DEPLOY]["spec"]["template"]["spec"].update(serviceAccountName="other")),
             ("foreign binding", "baseline", lambda k: k.objects[None, BINDING].update(subjects=[])),
             ("extra rule", "scoped", lambda k: k.objects[None, ROLE]["rules"].append({"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]})),
+            ("baseline role not broad", "baseline", lambda k: k.objects[None, ROLE]["rules"].pop()),
+            ("malformed broad rules", "baseline", lambda k: k.objects[None, ROLE].update(rules=None)),
+            ("unexpected marker without watched scope", "baseline", lambda k: k.objects[OPERATOR_NS, DEPLOY]["metadata"].update(annotations={COMPLETE: Scope(k, SOURCE).digest})),
+            ("drifted scope Role", "scoped", lambda k: k.objects[DATABASE_NS[0], f"role/{SCOPE_NAME}"]["rules"].pop()),
             ("stale role", "scoped", lambda k: k.objects[DATABASE_NS[0], f"role/{SCOPE_NAME}"]["metadata"].update(annotations={ORIGIN: "foreign"})),
             ("foreign scope", "scoped", foreign_scope),
             ("controller-owned role", "scoped", lambda k: k.objects[DATABASE_NS[0], f"role/{SCOPE_NAME}"]["metadata"].update(ownerReferences=[{"name": "another"}])),
             ("drifted RoleBinding", "scoped", lambda k: k.objects[DATABASE_NS[0], f"rolebinding/{SCOPE_NAME}"].update(subjects=[])),
             ("tampered webhook before install", "baseline", lambda k: k.objects[None, "mutatingwebhookconfiguration/cnpg-mutating-webhook-configuration"]["webhooks"][0].update(rules=[])),
             ("tampered webhook after install", "scoped", lambda k: k.objects[None, "validatingwebhookconfiguration/cnpg-validating-webhook-configuration"]["webhooks"][0]["clientConfig"]["service"].update(name="tampered")),
-            ("filtered policy", "scoped", lambda k: k.objects[None, f"validatingadmissionpolicy/{POLICY_NAME}"]["spec"]["matchConstraints"].update(objectSelector={})),
+            ("object-filtered policy", "scoped", lambda k: k.objects[None, f"validatingadmissionpolicy/{POLICY_NAME}"]["spec"]["matchConstraints"].update(objectSelector={"matchLabels": {"team": "foreign"}})),
+            ("namespace-filtered policy", "scoped", lambda k: k.objects[None, f"validatingadmissionpolicy/{POLICY_NAME}"]["spec"]["matchConstraints"].update(namespaceSelector={"matchLabels": {"team": "foreign"}})),
             ("audit-only policy", "scoped", lambda k: k.objects[None, f"validatingadmissionpolicybinding/{POLICY_NAME}"]["spec"].update(validationActions=["Audit"])),
             ("foreign completion digest", "scoped", lambda k: k.objects[OPERATOR_NS, DEPLOY]["metadata"]["annotations"].update({COMPLETE: "other"})),
             ("partially scoped", "scoped", lambda k: k.objects.pop((DATABASE_NS[0], f"role/{SCOPE_NAME}"))),
@@ -513,28 +584,51 @@ class AdmissionChecks(unittest.TestCase):
 
     def test_sar_named_checks_and_indeterminate_errors(self):
         kube, guard, _ = self.fixture()
-        saw = []
-        bad = None
-        def run(*args, stdin=None):
+        saw, batches, bad = [], [], None
+        kube.objects[None, "rolebindings.rbac.authorization.k8s.io"] = {"items": [{"metadata": {"namespace": "keycloak"},
+            "subjects": [{"kind": "ServiceAccount", "name": "absent"}]}]}
+        kube.objects[None, "clusterrolebindings.rbac.authorization.k8s.io"] = {"items": [{"subjects": [
+            {"kind": "User", "name": "system:serviceaccount:openkubes-console:absent-as-user"}]}]}
+        def run(*args, stdin=None, **kwargs):
             if args[0] == "api-resources":
                 return "\n".join(r + ".admissionregistration.k8s.io" for r in (
                     "mutatingwebhookconfigurations", "validatingwebhookconfigurations",
                     "validatingadmissionpolicies", "validatingadmissionpolicybindings"))
             if args[0] == "get":
                 return {"secrets": "secret/test-ca", "serviceaccounts": "serviceaccount/app"}.get(args[1], "resource/reviewed")
-            spec = json.loads(stdin)["spec"]
-            attrs = spec["resourceAttributes"]
-            saw.append((spec["user"], spec["groups"], attrs))
-            return json.dumps({"status": bad if bad is not None and attrs.get("name") == "test-ca" else {"allowed": False}})
+            req = json.loads(stdin)
+            self.assertEqual(req["kind"], "List")
+            batch = req["items"]
+            batches.append((batch[0]["spec"].get("user"), batch[0]["spec"]["groups"][-1]))
+            for review in batch:
+                spec = review["spec"]
+                attrs = spec["resourceAttributes"]
+                saw.append((spec.get("user"), spec["groups"], attrs))
+                review["status"] = bad if isinstance(bad, dict) and attrs.get("name") == "test-ca" else {"allowed": False}
+            if bad == "missing":
+                batch.pop()
+            if bad == "wrong subject":
+                batch[0]["spec"]["user"] = "unexpected"
+            return "\n".join(map(json.dumps, batch))
         kube.run = run
         guard.service_accounts()
+        self.assertEqual(len(batches), 7)
+        self.assertIn(("system:serviceaccount:keycloak:absent", "system:serviceaccounts:keycloak"), batches)
+        self.assertIn(("system:serviceaccount:openkubes-console:absent-as-user", "system:serviceaccounts:openkubes-console"), batches)
+        self.assertIn((None, "system:serviceaccounts"), batches)
         for ns in DATABASE_NS:
+            self.assertIn((None, f"system:serviceaccounts:{ns}"), batches)
             self.assertTrue(any(u == f"system:serviceaccount:{ns}:app" and f"system:serviceaccounts:{ns}" in g and
                                 a.get("name") == "test-ca" and a["verb"] == "get" for u, g, a in saw))
         self.assertTrue(any(a.get("name") == "reviewed" and a["resource"] == "validatingadmissionpolicies" and a["verb"] == "patch" for _, _, a in saw))
-        for bad in ({"allowed": True}, {"allowed": False, "evaluationError": "indeterminate"}, {}):
-            with self.assertRaisesRegex(Refusal, "cannot prove"):
-                guard.service_accounts()
+        batches.clear()
+        guard.service_accounts(operator=True)
+        self.assertEqual(batches, [(USER, "system:serviceaccounts:cnpg-system")])
+        self.assertTrue(any(u == USER and a.get("subresource") == "exec" and a["verb"] == "create" for u, _, a in saw))
+        self.assertTrue(any(u == USER and a["resource"] == "validatingwebhookconfigurations" and a["verb"] == "delete" for u, _, a in saw))
+        for bad in ({"allowed": True}, {"allowed": False, "evaluationError": "indeterminate"}, {}, "missing", "wrong subject"):
+            with self.assertRaises(Refusal):
+                guard.service_accounts(operator=True)
 
     @patch("admission.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=b"BEGIN CERTIFICATE"))
     def test_type_check_and_dry_run_both_kinds_as_operator(self, _cert):
@@ -556,8 +650,12 @@ class AdmissionChecks(unittest.TestCase):
             return SimpleNamespace(returncode=1, stderr=f"{POLICY_NAME}: {message}")
         kube.execute = execute
         guard.prove(10)
-        self.assertEqual(len(proof), 10)
+        self.assertEqual(len(proof), 20)
         self.assertEqual({kind for kind, _ in proof}, {kind.lower() for kind in WEBHOOK_TYPES})
+        for kind, last in (("mutatingwebhookconfiguration", 3), ("validatingwebhookconfiguration", 4)):
+            self.assertIn((kind, f"/webhooks/{last}/rules/0/operations"), proof)
+            self.assertIn((kind, "/webhooks/0"), proof)
+            self.assertIn((kind, "/webhooks"), proof)
         for failure in ("negative", "caBundle"):
             with patch("admission.time.monotonic", side_effect=[0, 0, 0, 11]), patch("admission.time.sleep"):
                 with self.assertRaisesRegex(Refusal, "did not converge"):
@@ -569,6 +667,24 @@ class AdmissionChecks(unittest.TestCase):
         with patch("admission.time.monotonic", side_effect=[0, 1, 11]), patch("admission.time.sleep"):
             with self.assertRaisesRegex(Refusal, "not type checked"):
                 guard.prove(10)
+
+
+    def test_policy_exact_match_and_comparisons(self):
+        policy, binding = policy_documents()
+        spec = policy["spec"]
+        self.assertEqual(spec["failurePolicy"], "Fail")
+        self.assertEqual(spec["matchConditions"], [{"name": "operator", "expression": f"request.userInfo.username == '{USER}'"}])
+        self.assertEqual(spec["matchConstraints"], {"matchPolicy": "Equivalent", "namespaceSelector": {}, "objectSelector": {},
+            "resourceRules": [{"apiGroups": ["admissionregistration.k8s.io"], "apiVersions": ["v1"],
+                "operations": ["UPDATE"], "resources": ["mutatingwebhookconfigurations", "validatingwebhookconfigurations"], "scope": "Cluster"}]})
+        self.assertEqual(binding["spec"], {"policyName": POLICY_NAME, "validationActions": ["Deny"]})
+        variables = {v["name"]: v["expression"] for v in spec["variables"]}
+        self.assertEqual(variables["serverMetadata"], "['resourceVersion', 'generation', 'managedFields']")
+        metadata, fields = (item["expression"] for item in spec["validations"])
+        self.assertEqual(metadata.count("!(k in variables.serverMetadata)"), 2)
+        self.assertEqual(fields.count("k != 'clientConfig'"), 2)
+        self.assertEqual(fields.count("k != 'caBundle'"), 2)
+        self.assertIn("object.webhooks.all(i, w,", fields)
 
 
 class Health(unittest.TestCase):
@@ -612,7 +728,7 @@ class Health(unittest.TestCase):
 
     def test_unready_pod_foreign_cluster_or_stale_leader_refuses(self):
         scope, prior = self.fixture()
-        self.pod["status"]["conditions"] = []
+        self.pod["status"]["conditions"] = [{"type": "Ready", "status": "False"}]
         with self.assertRaisesRegex(Refusal, "Ready operator Pod"):
             scope.wait_healthy(True, None, prior, fresh=True)
         scope, prior = self.fixture()
@@ -624,6 +740,12 @@ class Health(unittest.TestCase):
         with patch("time.monotonic", side_effect=[0, 1, 11]), patch("time.sleep"):
             with self.assertRaisesRegex(Refusal, "did not acquire"):
                 scope.wait_healthy(True, lease, prior, fresh=True)
+
+    def test_leader_change_after_probe_refuses_health(self):
+        scope, prior = self.fixture()
+        scope.leader.side_effect = [scope.leader.return_value, "different"]
+        with self.assertRaisesRegex(Refusal, "leader changed during health"):
+            scope.wait_healthy(True, None, prior, fresh=False)
 
     def test_stale_fingerprint_and_healthy_gate(self):
         for fingerprint, phase, ready in (("old", "Cluster in healthy state", True), ("new", "Unhealthy", True),
@@ -646,6 +768,24 @@ class Health(unittest.TestCase):
 
 
 class Transport(unittest.TestCase):
+    @patch("subprocess.run")
+    def test_patch_refuses_missing_resource_version_before_subprocess(self, run):
+        kube = Kubectl(SimpleNamespace(kubectl="stub", kubeconfig="fixture"))
+        current = simple_obj("ClusterRole", "cnpg-manager")
+        del current["metadata"]["resourceVersion"]
+        with self.assertRaisesRegex(Refusal, "no resourceVersion"):
+            kube.patch(ROLE, current, [])
+        run.assert_not_called()
+
+    @patch("subprocess.run")
+    def test_invalid_webhook_probe_needs_a_named_webhook_denial(self, run):
+        kube = Kubectl(SimpleNamespace(kubectl="stub", kubeconfig="fixture"))
+        for rc, error in ((0, ""), (1, "generic admission error"),
+                          (1, 'admission webhook "vcluster.cnpg.io" denied the request: unrelated')):
+            run.return_value = SimpleNamespace(returncode=rc, stdout="", stderr=error)
+            with self.assertRaisesRegex(Refusal, "not rejected"):
+                kube.run("create", "--dry-run=server", expect_webhook_rejection=True)
+
     @patch("subprocess.run")
     def test_ignore_not_found_is_not_a_failed_get(self, run):
         kube = Kubectl(SimpleNamespace(kubectl="stub", kubeconfig="fixture"))

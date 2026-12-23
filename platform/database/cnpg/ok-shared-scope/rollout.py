@@ -6,6 +6,7 @@ import hashlib
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -24,6 +25,9 @@ LEASE = "lease/db9c8771.cnpg.io"
 
 class Refusal(RuntimeError):
     pass
+
+
+CHECK_ERRORS = (KeyError, TypeError, ValueError, AttributeError, OSError, Refusal, subprocess.TimeoutExpired)
 
 
 def require(ok, why):
@@ -246,6 +250,8 @@ class Scope:
         prerequisites = len(scope) == len(self.prereqs) and len(policy) == 2
         if narrow and watched and prerequisites:
             return ("scoped" if marker else "unproved"), deploy, scope, clusters
+        if broad and watched and prerequisites and marker and origin == "existing":
+            return "restored", deploy, scope, clusters
         if broad and not marker:
             if not watched and origin is None:
                 return "baseline", deploy, scope, clusters
@@ -380,11 +386,21 @@ class Scope:
         self.guard.pod_security()
         self.guard.service_accounts()
 
+    def clear_restored_marker(self, deploy):
+        print("WARNING: broad CNPG access had come back; clearing the stale scope marker", file=sys.stderr)
+        self.completion(deploy, complete=False)
+        result = self.preflight()
+        require(result[0] == "watched", "CNPG inputs changed clearing stale scope marker")
+        return result
+
     def apply(self):
         state, deploy, _, clusters = self.preflight()
         self.admission_preflight()
+        if state == "restored":
+            state, deploy, _, clusters = self.clear_restored_marker(deploy)
         if state == "scoped":
             self.guard.prove(self.k.args.timeout)
+            self.guard.service_accounts(operator=True)
             self.wait_healthy(True, None, clusters, fresh=False)
             print("CNPG scope already present; no persisted changes")
             return
@@ -423,14 +439,22 @@ class Scope:
             self.wait_healthy(True, old_leader, clusters, fresh=True)
         state, deploy, _, _ = self.preflight()
         require(state == "unproved", "CNPG inputs changed before recording completion")
+        self.guard.service_accounts(operator=True)
         self.completion(deploy, complete=True)
         state, *_ = self.preflight()
         require(state == "scoped", "final CNPG scope differs from expected state")
         print("CNPG scope verified")
 
+    def rollback_check(self, check, *args):
+        try:
+            check(*args)
+        except CHECK_ERRORS as exc:
+            print(f"WARNING: rollback {check.__name__ if hasattr(check, '__name__') else check}: {exc}", file=sys.stderr)
+
     def rollback(self):
         state, deploy, scope, clusters = self.preflight()
-        self.admission_preflight()
+        for check in (self.guard.single_apiserver, self.guard.pod_security, self.guard.service_accounts):
+            self.rollback_check(check)
         if state == "baseline":
             self.wait_healthy(False, None, clusters, fresh=False)
             print("CNPG already matches the broad baseline; no persisted changes")
@@ -439,8 +463,11 @@ class Scope:
         origins = {origin for _, _, origin in scope} | {obj["metadata"]["annotations"][ORIGIN] for obj in policy}
         require(state != "clean" and origins == {"existing"}, "no verified broad baseline to restore (clean bootstrap or drift)")
         if len(policy) == 2:
-            self.guard.prove(self.k.args.timeout)
+            self.rollback_check(self.guard.prove, self.k.args.timeout)
         _, clusters = self.inventory()
+        self.guard.read_webhooks(installed=True)
+        if state == "restored":
+            state, deploy, scope, clusters = self.clear_restored_marker(deploy)
         old_leader = self.leader()
         if state == "scoped":
             self.completion(deploy, complete=False)
@@ -486,10 +513,13 @@ def main():
     try:
         require(args.kubeconfig.is_file(), "explicit kubeconfig file required")
         require(args.timeout > 0, "timeout must be positive seconds")
+        tools = (args.kubectl, "openssl") if args.action == "apply" else (args.kubectl,)
+        for tool in tools:
+            require(shutil.which(tool) is not None, f"required tool not found: {tool}")
         source = upstream(args.manifest.read_bytes())
         scope = Scope(Kubectl(args), source)
         getattr(scope, args.action)()
-    except (KeyError, TypeError, ValueError, AttributeError, OSError, Refusal, subprocess.TimeoutExpired) as exc:
+    except CHECK_ERRORS as exc:
         # TimeoutExpired contains argv but never stdin. Do not expose output.
         print(f"CNPG scope stopped: {exc}", file=sys.stderr)
         return 1

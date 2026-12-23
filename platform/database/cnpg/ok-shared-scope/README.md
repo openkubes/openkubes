@@ -52,13 +52,16 @@ CEL type checking, and both webhook dry-run proofs at every Kubernetes upgrade.
 
 The operator controls its database namespaces. On ok-shared that includes the
 Console's credentials and the Keycloak database, so a compromised operator could
-act as any Keycloak user and as the Console. It does not give direct access to
-the CA Secrets. Whoever adds a system that trusts Keycloak, or a new credential
-in these namespaces, must check again that it does not lead back to the CA key.
+act as any Keycloak user, including platform admin in the image registry, and
+as the Console. It does not give direct access to the CA Secrets. Whoever adds
+a system that trusts Keycloak, or a new credential in these namespaces, must
+check again that it does not lead back to the CA key.
 Admission can still accept a `Cluster` outside the watched namespaces; that
 Cluster would not be reconciled. Add new database namespaces by reviewing and
 changing the watch list, namespace checks and Roles/RoleBindings together, and
-rehearse the transition before creating a Cluster there.
+rehearse the transition before creating a Cluster there. To change the scope
+(namespaces, Roles or policy), roll back with the version currently installed,
+then apply the new version under separate approval. Mixed digests are refused.
 
 For an existing operator the driver creates the Roles first, then rolls the
 Deployment to the namespace-scoped cache. It narrows the broad role only after
@@ -83,7 +86,9 @@ bash apply.sh rollback --manifest "$manifest" --kubeconfig "$kubeconfig" --clust
 It rechecks for outside objects, removes the completion marker, and restores
 the broad role **before** removing the watch setting. It verifies the replacement
 leader and reconciliation before removing its Roles and RoleBindings, then
-removes the admission policy and binding last. A rollback interrupted after
+removes the admission policy and binding last. Identity, ownership, outside
+objects and webhook drift still block rollback; unavailable or failed admission,
+API endpoint, Pod Security and ServiceAccount probes warn instead. A rollback interrupted after
 restoring the broad role or removing the watch setting rechecks the state and
 proves fresh health before further cleanup. A clean scoped bootstrap has no broad
 state to restore. Scope rollback does not downgrade CNPG, change its CRDs, or

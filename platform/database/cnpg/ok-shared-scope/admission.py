@@ -72,17 +72,19 @@ def pod_probe(namespace, mode):
 
 
 def negative_patches(doc):
-    webhook = doc["webhooks"][0]
+    hooks = doc["webhooks"]
     labels = dict(doc["metadata"].get("labels") or {})
-    probe_key = "openkubes.io/cnpg-ca-scope-probe"
-    labels[probe_key] = "deny" if labels.get(probe_key) != "deny" else "blocked"
-    alternate_operation = ["DELETE"] if webhook["rules"][0]["operations"] != ["DELETE"] else ["UPDATE"]
+    labels["openkubes.io/cnpg-ca-scope-probe"] = "deny"
     yield "metadata", META_MESSAGE, [{"op": "add", "path": "/metadata/labels", "value": labels}]
-    yield "rules", WEBHOOK_MESSAGE, [{"op": "replace", "path": "/webhooks/0/rules/0/operations", "value": alternate_operation}]
-    yield "service", WEBHOOK_MESSAGE, [{"op": "replace", "path": "/webhooks/0/clientConfig/service/name", "value": "cnpg-webhook-scope-probe"}]
-    url_client = dict(webhook["clientConfig"], url="https://cnpg-scope-probe.invalid/webhook")
-    del url_client["service"]
-    yield "URL", WEBHOOK_MESSAGE, [{"op": "replace", "path": "/webhooks/0/clientConfig", "value": url_client}]
+    for i in (0, len(hooks) - 1):
+        prefix = f"/webhooks/{i}"
+        operations = ["DELETE"] if hooks[i]["rules"][0]["operations"] != ["DELETE"] else ["UPDATE"]
+        client = dict(hooks[i]["clientConfig"], url="https://cnpg-scope-probe.invalid/webhook")
+        del client["service"]
+        for path, value in (("rules/0/operations", operations), ("clientConfig/service/name", "cnpg-webhook-scope-probe"), ("clientConfig", client)):
+            yield f"{i}:{path}", WEBHOOK_MESSAGE, [{"op": "replace", "path": f"{prefix}/{path}", "value": value}]
+    yield "removed webhook", WEBHOOK_MESSAGE, [{"op": "remove", "path": "/webhooks/0"}]
+    yield "reordered webhooks", WEBHOOK_MESSAGE, [{"op": "replace", "path": "/webhooks", "value": hooks[::-1]}]
 
 
 class Admission:
@@ -111,38 +113,78 @@ class Admission:
             names.append(name)
         return names
 
-    def service_accounts(self):
-        # Discover optional mutating policy APIs too; do not silently ignore a
-        # failed discovery or a policy kind missing from the proof.
+    def _database_subjects(self):
+        prefix = "system:serviceaccount:"
+        users = {(ns, name) for ns in DATABASE_NS for name in self._names("serviceaccounts", ns)}
+        for resource in ("rolebindings.rbac.authorization.k8s.io", "clusterrolebindings.rbac.authorization.k8s.io"):
+            for binding in self.k.get(resource, all_namespaces=resource.startswith("rolebindings"))["items"]:
+                for subject in binding.get("subjects", []):
+                    kind, name = subject["kind"], subject["name"]
+                    if kind == "ServiceAccount":
+                        ns = subject.get("namespace") or binding["metadata"].get("namespace")
+                    elif kind == "User" and name.startswith(prefix):
+                        ns, sep, name = name[len(prefix):].partition(":")
+                        self.require(bool(sep and name), "malformed ServiceAccount user binding")
+                    else:
+                        continue
+                    if ns in DATABASE_NS:
+                        users.add((ns, name))
+        yield from ((prefix + ns + ":" + name, ns) for ns, name in sorted(users))
+        yield from ((None, ns) for ns in (None, *DATABASE_NS))
+
+    def _access_reviews(self, user, namespace, checks):
+        groups = ["system:authenticated", "system:serviceaccounts"]
+        if namespace:
+            groups.append(f"system:serviceaccounts:{namespace}")
+        identity = dict(groups=groups, **({"user": user} if user else {}))
+        docs = [{"apiVersion": "authorization.k8s.io/v1", "kind": "SubjectAccessReview",
+                 "spec": dict(identity, resourceAttributes=attrs)} for attrs in checks]
+        output = self.k.run("create", "-f", "-", "-o", "json", timeout=120,
+                            stdin=json.dumps({"apiVersion": "v1", "kind": "List", "items": docs})).strip()
+        answers, decoder = [], json.JSONDecoder()
+        while output:
+            response, end = decoder.raw_decode(output)
+            answers.append(response)
+            output = output[end:].lstrip()
+        if len(answers) == 1 and answers[0].get("kind") == "List":
+            answers = answers[0]["items"]
+        self.require(len(answers) == len(docs), "incomplete SubjectAccessReview batch")
+        for expected, actual in zip(docs, answers):
+            status = actual.get("status") or {}
+            self.require(actual.get("kind") == "SubjectAccessReview" and actual.get("spec") == expected["spec"] and
+                         status.get("allowed") is False and not status.get("evaluationError"),
+                         f"cannot prove {user or groups[-1]} is denied {expected['spec']['resourceAttributes']}")
+
+    def service_accounts(self, operator=False):
         resources = self.k.run("api-resources", f"--api-group={GROUP}", "--verbs=list", "-o", "name").splitlines()
-        guarded = {"mutatingwebhookconfigurations", "validatingwebhookconfigurations", *POLICY_RESOURCES}
+        configs = {"mutatingwebhookconfigurations", "validatingwebhookconfigurations"}
+        guarded = configs | set(POLICY_RESOURCES)
         discovered = {line.removesuffix("." + GROUP) for line in resources if line.endswith("." + GROUP)}
         self.require(guarded <= discovered, "incomplete admission configuration discovery for the access audit")
         guarded |= discovered & {"mutatingadmissionpolicies", "mutatingadmissionpolicybindings"}
         checks = []
-        for namespace in ("cert-manager", "vault"):
-            for verb in ("get", "list", "watch"):
-                checks.append(dict(group="", resource="secrets", namespace=namespace, verb=verb))
-            for name in self._names("secrets", namespace):
-                for verb in ("get", "list", "watch"):
-                    checks.append(dict(group="", resource="secrets", name=name, namespace=namespace, verb=verb))
+
+        def add(resource, group, namespace, verbs, named_verbs=(), subresource=None, skip=()):
+            base = dict(resource=resource, **({"group": group} if group else {}), **({"namespace": namespace} if namespace else {}))
+            if subresource:
+                base["subresource"] = subresource
+            checks.extend(dict(base, verb=verb) for verb in verbs)
+            if named_verbs:
+                for name in self._names(f"{resource}.{group}" if group else resource, namespace):
+                    checks.extend(dict(base, verb=verb, name=name) for verb in named_verbs if (name, verb) not in skip)
+
+        write, named = ("create", "update", "patch", "delete", "deletecollection"), ("update", "patch", "delete")
+        for ns in ("cert-manager", "vault"):
+            add("secrets", "", ns, ("get", "list", "watch"), ("get", "list", "watch"))
+            add("pods", "", ns, ("create",))
+            add("pods", "", ns, ("create",), ("create",), "exec")
+            for resource in ("roles", "rolebindings"):
+                add(resource, "rbac.authorization.k8s.io", ns, write, named)
+        allowed_ca_writes = {(doc["metadata"]["name"], verb) for doc in self.pinned_webhooks.values() for verb in ("update", "patch")}
         for resource in sorted(guarded):
-            for verb in ("create", "update", "patch", "delete", "deletecollection"):
-                checks.append(dict(group=GROUP, resource=resource, verb=verb))
-            for name in self._names(f"{resource}.{GROUP}"):
-                for verb in ("update", "patch", "delete"):
-                    checks.append(dict(group=GROUP, resource=resource, name=name, verb=verb))
-        for namespace in DATABASE_NS:
-            for name in self._names("serviceaccounts", namespace):
-                user = f"system:serviceaccount:{namespace}:{name}"
-                groups = ["system:authenticated", "system:serviceaccounts", f"system:serviceaccounts:{namespace}"]
-                for attrs in checks:
-                    review = {"apiVersion": "authorization.k8s.io/v1", "kind": "SubjectAccessReview",
-                              "spec": {"user": user, "groups": groups, "resourceAttributes": attrs}}
-                    response = json.loads(self.k.run("create", "-f", "-", "-o", "json", stdin=json.dumps(review)))
-                    status = response.get("status") or {}
-                    self.require(status.get("allowed") is False and not status.get("evaluationError"),
-                                 f"cannot prove {user} is denied {attrs['verb']} on {attrs['resource']}")
+            add(resource, GROUP, None, write, named, skip=allowed_ca_writes if operator and resource in configs else ())
+        for user, namespace in ((USER, OPERATOR_NS),) if operator else self._database_subjects():
+            self._access_reviews(user, namespace, checks)
 
     def pod_security(self):
         for namespace in (*DATABASE_NS, OPERATOR_NS):
