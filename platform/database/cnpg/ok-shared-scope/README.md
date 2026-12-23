@@ -93,7 +93,7 @@ objects and webhook drift still block rollback; unavailable or failed admission,
 API endpoint, Pod Security and ServiceAccount probes warn instead. If a CA bundle
 update is denied and rollback health fails, inspect the operator log and the
 admission denial to identify the policy that rejected it. If this policy was the
-cause, first verify the kube-system UID against the recorded UID, the live
+cause, first verify the kube-system UID against the recorded UID and the live
 `cnpg-manager` ClusterRole rules against the pinned broad baseline. Also verify
 that the Deployment's `WATCH_NAMESPACE` and scope digest annotation are absent
 and that the policy and binding belong to this driver. Stop if any check fails.
