@@ -31,10 +31,15 @@
 #     change. Worth revisiting before any external-facing certificate.
 #
 # ── Apply (idempotent; the copy is derived, never hand-authored) ──────────────────────────────────
+# Do not use client-side apply: it stores the CA private key in the last-applied-configuration
+# annotation. The dedicated field manager and the projected input below avoid writing it; this
+# does not remove an annotation already present on the destination.
 #   kubectl -n vault get secret ok-shared-internal-ca -o json \
 #     | jq '{apiVersion,kind,type,metadata:{name:.metadata.name,namespace:"cert-manager"},data}' \
-#     | kubectl apply -f -
+#     | kubectl apply --server-side --field-manager=ok-shared-ca-copy -f -
 #   kubectl apply -f platform/networking/cert-manager/cluster-issuer-internal-ca.yaml
+# Before re-copying, run the same apply with --dry-run=server -o name; stop on field conflicts and
+# review ownership before a CA rotation. Do not routinely use --force-conflicts.
 #
 # Re-copy whenever the CA is rotated in `vault`, or this issuer will sign against a stale key.
 # A `make` target for this is a follow-up; today it is a documented two-command sequence, matching

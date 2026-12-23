@@ -1,0 +1,694 @@
+{
+  "diagram/agentic-operations-reference-architecture.svg": {
+    "german": "agentic-operations-reference-architecture.svg",
+    "source_sha256": "9fe677d9772a88251014d98f5d32be472fbf8a8114d9eae64c9709f547172693"
+  },
+  "diagram/ai/ai-four-agents-security-architecture.svg": {
+    "german": "ai/ai-four-agents-security-architecture.svg",
+    "source_sha256": "90781094047188ebce4da1f56c4950017b431f5963f4971a13979d3b0a6df5fe"
+  },
+  "diagram/ai/assets/wjax-2026/01-architecture.svg": {
+    "german": "ai/assets/wjax-2026/01-architecture.svg",
+    "source_sha256": "e6edc31299f635f0b043ace79d1b49d40038babb7883d2a99ee719cd89ed2ed4"
+  },
+  "diagram/ai/assets/wjax-2026/02-recovery-flow.svg": {
+    "german": "ai/assets/wjax-2026/02-recovery-flow.svg",
+    "source_sha256": "07f61bed6ed720db6ff867eccdd33ba6b800049a329e117ea48161e0dfff324f"
+  },
+  "diagram/ai/assets/wjax-2026/03-evidence-chain.svg": {
+    "german": "ai/assets/wjax-2026/03-evidence-chain.svg",
+    "source_sha256": "3019d0bcb35731aaa1bb36dab5c38dcd38012b52c1bc77f6156191f2671ee795"
+  },
+  "diagram/architecture/capi/diagrams/blue-green-handover.svg": {
+    "german": "architecture/capi/diagrams/blue-green-handover.svg",
+    "source_sha256": "44df735f83f214345beb449a8f3e38589db184ba10fb463d3b7c5fa7df554138"
+  },
+  "diagram/architecture/capi/diagrams/bootstrap-pivot.svg": {
+    "german": "architecture/capi/diagrams/bootstrap-pivot.svg",
+    "source_sha256": "da17890c2770f9268ebf2df66324203f6debe6fb6cb95016a89bec8c5d64731b"
+  },
+  "diagram/architecture/capi/diagrams/disaster-recovery.svg": {
+    "german": "architecture/capi/diagrams/disaster-recovery.svg",
+    "source_sha256": "9f6991a73e351b86df40e3343ec21229c0c1e3554288fc364f4e6fe41f6f2ccc"
+  },
+  "diagram/architecture/capi/diagrams/management-topologies.svg": {
+    "german": "architecture/capi/diagrams/management-topologies.svg",
+    "source_sha256": "864493e6bc0655b0844efebf810ae4def5fc0eb10c16465a64f7040fc0e64b22"
+  },
+  "diagram/architecture/kubernetes-models-simple.svg": {
+    "german": "architecture/kubernetes-models-simple.svg",
+    "source_sha256": "5b6b31bd214090086eb545d02c0582fb92bb2dc3816f6907376b65c0867c452c"
+  },
+  "diagram/architecture/openkubes-ase-architecture.svg": {
+    "german": "architecture/openkubes-ase-architecture.svg",
+    "source_sha256": "4e8cf6d7eda12c35ec334714c48f7415d1560f685b5f8d7122d2b6a2d4082eea"
+  },
+  "diagram/architecture/security-first.svg": {
+    "german": "architecture/security-first.svg",
+    "source_sha256": "0528c503436fb1095b5971b7478882af2dc86b102c9dd6b0ea9289b9db094d76"
+  },
+  "diagram/architecture/series/context-grounds.svg": {
+    "german": "architecture/series/context-grounds.svg",
+    "source_sha256": "fc4b43903a728f45d372682c01b4b973849521c0fc0b9069b5b6d4a4c1aa9de7"
+  },
+  "diagram/architecture/series/sovereign-stack.svg": {
+    "german": "architecture/series/sovereign-stack.svg",
+    "source_sha256": "db3d2b53f06fff8eca2c0c336bbcfa17891426e05243ae9329bf8f4fce0867be"
+  },
+  "diagram/bring-your-own-host-keep-your-own-host-architecture.svg": {
+    "german": "bring-your-own-host-keep-your-own-host-architecture.svg",
+    "source_sha256": "5c1495324911655889583abfaa31dd41d6403fabd2d91becfa668cb7e18cb342"
+  },
+  "diagram/bring-your-own-host-keep-your-own-host-capi.svg": {
+    "german": "bring-your-own-host-keep-your-own-host-capi.svg",
+    "source_sha256": "e00c2d57d251508601857545c986a866e76bc7ff7421790c8d2b89fb5f278ee2"
+  },
+  "diagram/bring-your-own-host-keep-your-own-host-evidence.svg": {
+    "german": "bring-your-own-host-keep-your-own-host-evidence.svg",
+    "source_sha256": "1713db837555b1f64c07c6135ae34f4cf6ffa2e0f9dcf25f9c104c8443cd7f7c"
+  },
+  "diagram/bring-your-own-host-keep-your-own-host-execution.svg": {
+    "german": "bring-your-own-host-keep-your-own-host-execution.svg",
+    "source_sha256": "be1c4d12b11db4606512fb1c4cf187d6b3472cca381380bf1791cdd8ee864cd6"
+  },
+  "diagram/bring-your-own-host-keep-your-own-host-guard.svg": {
+    "german": "bring-your-own-host-keep-your-own-host-guard.svg",
+    "source_sha256": "d8217c674834e9efdbd2d52daa0ca20ef6200e23144ab0eb71943f4f66cee11a"
+  },
+  "diagram/bring-your-own-host-keep-your-own-host-lifecycle.svg": {
+    "german": "bring-your-own-host-keep-your-own-host-lifecycle.svg",
+    "source_sha256": "c1bcc55299efb63d7a54210e99b1718dfcc26aa60281e2482ea76e27a715db33"
+  },
+  "diagram/bring-your-own-host-keep-your-own-host-replacement.svg": {
+    "german": "bring-your-own-host-keep-your-own-host-replacement.svg",
+    "source_sha256": "36fe1914442a63154c56a227f3aebffcf1e905778fca43006e136c409ad6751c"
+  },
+  "diagram/docs/byoh/advanced-guide/images/artifact-provenance.svg": {
+    "german": "docs/byoh/advanced-guide/images/artifact-provenance.svg",
+    "source_sha256": "7edeb3c9e59bbb953268a5568880a0797c08e70151b403bb732bcc2386841941"
+  },
+  "diagram/docs/byoh/advanced-guide/images/byoh-architecture-overview.svg": {
+    "german": "docs/byoh/advanced-guide/images/byoh-architecture-overview.svg",
+    "source_sha256": "b3988b51bd300fcc4d0f04bf8b79c434b8d4899b8a431753cd2e47aca65d2765"
+  },
+  "diagram/docs/byoh/advanced-guide/images/byoh-host-lifecycle.svg": {
+    "german": "docs/byoh/advanced-guide/images/byoh-host-lifecycle.svg",
+    "source_sha256": "6ec97817d69c6d557e557d6951a6825e4c2daf817d96d14b8c452ea52dcba496"
+  },
+  "diagram/docs/byoh/advanced-guide/images/byoh-host-registration.svg": {
+    "german": "docs/byoh/advanced-guide/images/byoh-host-registration.svg",
+    "source_sha256": "aa337b55819fa180a053ee341bc7adfaf060a2cdf038a567558cc012368899a1"
+  },
+  "diagram/docs/byoh/advanced-guide/images/byoh-lifecycle-safety.svg": {
+    "german": "docs/byoh/advanced-guide/images/byoh-lifecycle-safety.svg",
+    "source_sha256": "aa7e1807ddf013ae144e2794ed3b66849dea2afd8e9b94366baf0595744dcee2"
+  },
+  "diagram/docs/byoh/advanced-guide/images/byoh-resource-model.svg": {
+    "german": "docs/byoh/advanced-guide/images/byoh-resource-model.svg",
+    "source_sha256": "c04bcb346472a83b1a8b0ac5b1064c604350440ca76a9e89244bc2867b584b1c"
+  },
+  "diagram/docs/byoh/advanced-guide/images/host-reuse.svg": {
+    "german": "docs/byoh/advanced-guide/images/host-reuse.svg",
+    "source_sha256": "f6e6c398ca956d5c93209cc43de909393fa066fc087f81963c1d5b7cc3f8ba74"
+  },
+  "diagram/docs/byoh/advanced-guide/images/infrastructure-independence.svg": {
+    "german": "docs/byoh/advanced-guide/images/infrastructure-independence.svg",
+    "source_sha256": "4611d05e1c072baa4300defaaf11b08c907c687fd9fe9478b939b99a2a2bc0ba"
+  },
+  "diagram/docs/byoh/advanced-guide/images/infrastructure-readiness.svg": {
+    "german": "docs/byoh/advanced-guide/images/infrastructure-readiness.svg",
+    "source_sha256": "b97dd459689a3b31416e13774dd049a268b2a086078d93a007a0ff7154df6b15"
+  },
+  "diagram/docs/byoh/advanced-guide/images/management-bootstrap.svg": {
+    "german": "docs/byoh/advanced-guide/images/management-bootstrap.svg",
+    "source_sha256": "6b7bcc7516a50d20f7656a3021dbe9fcac6a13498b2f8057cc8a6dc8bb098e48"
+  },
+  "diagram/docs/byoh/advanced-guide/images/networking.svg": {
+    "german": "docs/byoh/advanced-guide/images/networking.svg",
+    "source_sha256": "04389b76b4ee4f19a34dac965b4ded9c61bbe86eae268abecc0e65fff6117b84"
+  },
+  "diagram/docs/byoh/advanced-guide/images/recovery.svg": {
+    "german": "docs/byoh/advanced-guide/images/recovery.svg",
+    "source_sha256": "0d358ce8a572a3b15a56f4404cdef20e41e34a13a016c1ceb42d35726a86d77d"
+  },
+  "diagram/docs/byoh/advanced-guide/images/upgrade.svg": {
+    "german": "docs/byoh/advanced-guide/images/upgrade.svg",
+    "source_sha256": "a12cff1115ff5e2228e9c662a42070a470e0132a489c36e308f2dd199efb181a"
+  },
+  "diagram/features/platform-capabilities.svg": {
+    "german": "features/platform-capabilities.svg",
+    "source_sha256": "af89a0db08b451ef144e089b90b4c1d3728e73bdd732d46dbae5898c77271dfd"
+  },
+  "diagram/getting-started/learning-journey.svg": {
+    "german": "getting-started/learning-journey.svg",
+    "source_sha256": "0b2c9c72bd8c450a16fbf8c0cd5e7ce32c1c8b22630ad8153a27f68f7e88ccd6"
+  },
+  "diagram/infrastructure/lifecycle-engine/01-architecture-overview.svg": {
+    "german": "infrastructure/lifecycle-engine/01-architecture-overview.svg",
+    "source_sha256": "06da1a0e0b30b5af71f602cbd39725893d5b12a5915805bc3b8de7daf6c3a3c0"
+  },
+  "diagram/infrastructure/lifecycle-engine/02-lifecycle-flow.svg": {
+    "german": "infrastructure/lifecycle-engine/02-lifecycle-flow.svg",
+    "source_sha256": "cc95f348a2772657c81829b72f913257df6cb21090c52c40f7e04a5b4f8ecc2e"
+  },
+  "diagram/infrastructure/lifecycle-engine/03-state-identity-isolation.svg": {
+    "german": "infrastructure/lifecycle-engine/03-state-identity-isolation.svg",
+    "source_sha256": "1146a248b384b12b9728b78d32288031b6f3b098b87613a9b32f2d0543482cf6"
+  },
+  "diagram/infrastructure/lifecycle-engine/04-infrastructure-independence.svg": {
+    "german": "infrastructure/lifecycle-engine/04-infrastructure-independence.svg",
+    "source_sha256": "bd89c7a30c40688245315b6b6a51de6881762ce82260e0e7602ed41a6bdef22e"
+  },
+  "diagram/kubeception-v2-architecture.svg": {
+    "german": "kubeception-v2-architecture.svg",
+    "source_sha256": "82ba48fb7f16830928dc77af39f003aaf5093b1eef560c60f7f19bb307a9af70"
+  },
+  "diagram/media/developer-workspace/d1-contract-profile-runtime.svg": {
+    "german": "media/developer-workspace/d1-contract-profile-runtime.svg",
+    "source_sha256": "4616a3afa349c5dc56883bdd8b6de0371e185cfef75c3495e84e5a9fc274097b"
+  },
+  "diagram/media/developer-workspace/d2-authority.v2.svg": {
+    "german": "media/developer-workspace/d2-authority.v2.svg",
+    "source_sha256": "f1a31bd2ad0cb7e097fa1c8820fa701be25bdf0f05a3e5a31bb6aafe760baa85"
+  },
+  "diagram/media/developer-workspace/d3-storage-capacity-gate.v2.svg": {
+    "german": "media/developer-workspace/d3-storage-capacity-gate.v2.svg",
+    "source_sha256": "4302785e58149a2d2b8ed5b71a809b5269a434be5621e1b9536b8b065f1b20bf"
+  },
+  "diagram/media/human-governance-cmcp-mcp-architecture.svg": {
+    "german": "media/human-governance-cmcp-mcp-architecture.svg",
+    "source_sha256": "ea399bde52e5f91b8c7c7a62d6626a12737002f36eefb12772cefb40c4739803"
+  },
+  "diagram/nvidia-confidential-containers-agent-authority.svg": {
+    "german": "nvidia-confidential-containers-agent-authority.svg",
+    "source_sha256": "bbc5c4ee3e2f486a84f7471701c6257ce45d6bd1388c29a6971594c78f97ea0c"
+  },
+  "diagram/open-universe/open-universe-family.svg": {
+    "german": "open-universe/open-universe-family.svg",
+    "source_sha256": "638a6aa8614d769b8aabdccc9ca063b715950475a27e8206b9d27e775c1b7244"
+  },
+  "diagram/open-universe/open-universe-radar.svg": {
+    "german": "open-universe/open-universe-radar.svg",
+    "source_sha256": "2ba47fb5d9c530a6dc19483c6f277f9f7f9c4896f08623659b73b7c9f4ac099d"
+  },
+  "diagram/openkubes-byoh-controller-overview.svg": {
+    "german": "openkubes-byoh-controller-overview.svg",
+    "source_sha256": "a46beaa4a5f2fa51c5b18dd13436879a90a843a540dc273c7811313e0737a47e"
+  },
+  "diagram/openkubes-family.svg": {
+    "german": "openkubes-family.svg",
+    "source_sha256": "1dbf4e24070ce0fc20db2d0b513fb39ba9a19bf3ffa73fd07df1df76127f080e"
+  },
+  "diagram/openkubes_capi_crossplane_architektur.svg": {
+    "german": "openkubes_capi_crossplane_architektur.svg",
+    "source_sha256": "d78fcc354aa41a8ef05c911c06bf44467fc181ac4e7522ff84ffecdd706dbf97"
+  },
+  "diagram/openkubes_platform_architecture.svg": {
+    "german": "openkubes_platform_architecture.svg",
+    "source_sha256": "768288f31f17415a56407444ab69d43822d6820848037704ec76472f308ce34c"
+  },
+  "diagram/openshell-kyverno-openkubes-defense-in-depth.svg": {
+    "german": "openshell-kyverno-openkubes-defense-in-depth.svg",
+    "source_sha256": "fcdb3189e3d73f531edc7fa1be31efe715043b5e4c9900578d3b44acfdcbc961"
+  },
+  "diagram/openshell-openkubes-agentic-operations.svg": {
+    "german": "openshell-openkubes-agentic-operations.svg",
+    "source_sha256": "c12bf44a415d8361fbbce142bbb5ef4a0260fb8ca63b8c9c06d4cf71d159c116"
+  },
+  "diagram/pizza-capability-contracts.svg": {
+    "german": "pizza-capability-contracts.svg",
+    "source_sha256": "16406e682e161bfe560a0d426d7d13bb67a4cb328c83b0284467094450f16d69"
+  },
+  "diagram/research/security/policy-bounded-autonomy.svg": {
+    "german": "research/security/policy-bounded-autonomy.svg",
+    "source_sha256": "6c74fa32c3949452f5fe586796162b8f8253412791d6d427170805b1833b01fd"
+  },
+  "diagram/the-contract-is-the-guardrail-loop.svg": {
+    "german": "the-contract-is-the-guardrail-loop.svg",
+    "source_sha256": "2b707c12d85a78b0befb2ab531646cfcf92c341247828438d4c395f0006ea0cb"
+  },
+  "diagram/tutorials/capd-local-network.svg": {
+    "german": "tutorials/capd-local-network.svg",
+    "source_sha256": "7ff4611b7e9a49998caaea64aaa34136bf10dc62559eed5cda1d540aa7e2a985"
+  },
+  "diagram/tutorials/capd-vs-byoh-infrastructure.svg": {
+    "german": "tutorials/capd-vs-byoh-infrastructure.svg",
+    "source_sha256": "c9b82cd34a743931bfdc7a1a5ce09141bd1af4cfb4fd180b923190970285a82e"
+  },
+  "diagram/tutorials/capi-controller-hierarchy.svg": {
+    "german": "tutorials/capi-controller-hierarchy.svg",
+    "source_sha256": "a4092326f29e008c456a1a71776d71ee5629df1f99f7cf9d56dd321cce847f8f"
+  },
+  "diagram/tutorials/ok-cli-v1.0.1-management-workflow.svg": {
+    "german": "tutorials/ok-cli-v1.0.1-management-workflow.svg",
+    "source_sha256": "8bb51e10f4c2d883a1b3124fa959462829296be995327ed751c0ed4a40f5750f"
+  },
+  "diagram/vault-vso-crossplane.svg": {
+    "german": "vault-vso-crossplane.svg",
+    "source_sha256": "19ce12b60cb83680c83d745fc708d0a2e1343a04393c5f0c4021dab894015277"
+  },
+  "diagram/vault-vso-day1.svg": {
+    "german": "vault-vso-day1.svg",
+    "source_sha256": "359cb22caade32ed52fad07d3b4db303bdacff584cb88b815d0f97657f822cfe"
+  },
+  "diagram/vault-vso-day2.svg": {
+    "german": "vault-vso-day2.svg",
+    "source_sha256": "a1a1b31656969a6f50a06cdd51a7e0c81aa9b49d0a7d6ce3ca21057ddc48d903"
+  },
+  "diagram/vault-vso-topology.svg": {
+    "german": "vault-vso-topology.svg",
+    "source_sha256": "84227d250dbe7d55a11e8bc14527ce93216fd47f0c21f5eb91eb33d750508e45"
+  },
+  "diagram/vault-vso-vso-sync.svg": {
+    "german": "vault-vso-vso-sync.svg",
+    "source_sha256": "b8aa2835d524281289025c040a20f085a87b109e53fcaa10891220f4cb0e60bf"
+  },
+  "docs/Cheat-Sheet.md": {
+    "german": "archive/Cheat-Sheet.md",
+    "source_sha256": "e30160afb0c2e6f7b506599b914a445fc772efb14e63aae3a936c5103895a725"
+  },
+  "docs/README.md": {
+    "german": "archive/readme-legacy.md",
+    "source_sha256": "bca51dc633f712c0b223aeb35c80edb5f4d95a31c6af525a73caad35f474e541"
+  },
+  "docs/agentic-ai-poc-evidence-protocol.md": {
+    "german": "archive/agentic-ai-poc-evidence-protocol.md",
+    "source_sha256": "1ae6d281abaf3364f7af1c76ddb835cb495ddf502bf1f9981b271e270494c90a"
+  },
+  "docs/agentic-ai-poc-guideline.md": {
+    "german": "archive/agentic-ai-poc-guideline.md",
+    "source_sha256": "e86320da2431c356ae18c8371590775075480fe02858752f7839616b29b9d558"
+  },
+  "docs/aia-at-the-gate-blog-post.md": {
+    "german": "archive/aia-at-the-gate-blog-post.md",
+    "source_sha256": "683f3b830279c06348efeb30635c2f880546afd4cdc87f273b752e7dbef3e902"
+  },
+  "docs/context-harness-loop-cheatsheet.en.md": {
+    "german": "archive/context-harness-loop-cheatsheet.en.md",
+    "source_sha256": "5b576c70dfbb21ce7522cd2e472f0448de3a89fca23438a2a25caeff755fda2f"
+  },
+  "docs/context-harness-loop-cheatsheet.md": {
+    "german": "archive/context-harness-loop-cheatsheet.md",
+    "source_sha256": "29548ea42cd84046549446d75a9d773fda9e715a3f30cb724b69518280ac617b"
+  },
+  "docs/ingress-on-kubevirt-workload-clusters.md": {
+    "german": "archive/ingress-on-kubevirt-workload-clusters.md",
+    "source_sha256": "604bcf59c7f14e5d99b50b26f572838f5e9a18ccfe6b3b7723cdd5ebc88a6830"
+  },
+  "docs/ok-14-openclaw-open-webui-evidence-2026-07-29.md": {
+    "german": "archive/ok-14-openclaw-open-webui-evidence-2026-07-29.md",
+    "source_sha256": "663b0aab0d16fce318ef4d6c741000d36c5e1d7211866dd820a6c9472d323724"
+  },
+  "docs/ok-mgmt-oidc-rollout.md": {
+    "german": "archive/ok-mgmt-oidc-rollout.md",
+    "source_sha256": "686a8b64b78033749e3268c691e3218fa754c50248a967e8cef4f4b08f7057a2"
+  },
+  "docs/ok-shared-onboarding-guideline.md": {
+    "german": "archive/ok-shared-onboarding-guideline.md",
+    "source_sha256": "7a313866c55521476cfa220c343924f1de73843a62825f846f5ef05f0d4a3202"
+  },
+  "docs/ok81-keycloak-deployment.md": {
+    "german": "archive/ok81-keycloak-deployment.md",
+    "source_sha256": "6f56441f65e8807d45ea47b877c287f66d1617b8228c45d629ddfa8769d31cd4"
+  },
+  "docs/openkubes-assets.md": {
+    "german": "archive/openkubes-assets.md",
+    "source_sha256": "991943d369d4b01be53c9ee21ceaabf1866ddc32b10170c0418b29a2a266d1d4"
+  },
+  "docs/openkubes-family.md": {
+    "german": "archive/openkubes-family.md",
+    "source_sha256": "9dc7dbf5584551da9d74fcccb5c37227a04932f5b1cd9d328e7f9caa38bf8708"
+  },
+  "docs/pizza-capability-contracts-explained.md": {
+    "german": "archive/pizza-capability-contracts-explained.md",
+    "source_sha256": "1be571514047d1a06f601c59e75577544ea08a906b9643f8e68712e17ee729c6"
+  },
+  "docs/platform-engineering-method.md": {
+    "german": "archive/platform-engineering-method.md",
+    "source_sha256": "73557019dedc456c487a70c87c8eca2f3dbbe30a15c597228e93fab4477b7764"
+  },
+  "docs/problem-statement-platform-diagnostics-contract.md": {
+    "german": "archive/problem-statement-platform-diagnostics-contract.md",
+    "source_sha256": "a2a93f06aed8b99f60aadcf7313871638da71d417708e8283218cf6bb818ba5c"
+  },
+  "docs/releases/README.md": {
+    "german": "archive/releases/readme-legacy.md",
+    "source_sha256": "582f4b481f1e9adbd663ea04d5f71031395f09c45684543c37c577330add234c"
+  },
+  "docs/vendor/README.md": {
+    "german": "archive/vendor/readme-legacy.md",
+    "source_sha256": "e31eef7761a59a43d4ecf217ae2806421a812eb6db2b505ef6731ee1944844dc"
+  },
+  "raw/OpenKubes-Presentation.html": {
+    "german": "OpenKubes-Presentation.html",
+    "source_sha256": "562f89d3187838206e96f5a555112bb8e6198c26b7ebb6868dd720dd5d767742"
+  },
+  "raw/aia-at-the-gate-medium-ready.html": {
+    "german": "aia-at-the-gate-medium-ready.html",
+    "source_sha256": "ec2310dd88afe574e7dc9925aecae516f65759418894e5a30fb26f6c8429db0e"
+  },
+  "raw/knowledge-graph-template.html": {
+    "german": "knowledge-graph/ui.de.yml",
+    "source_sha256": "49b75bdbb8440138ba0305beab2cf8e0a73467a99ddefab52c6f9a34fcaf7002"
+  },
+  "raw/knowledge-graph/viewer.html": {
+    "german": "knowledge-graph/ui.de.yml",
+    "source_sha256": "49b75bdbb8440138ba0305beab2cf8e0a73467a99ddefab52c6f9a34fcaf7002"
+  },
+  "raw/openkubes_knowledge_graph_force_layout.html": {
+    "german": "openkubes_knowledge_graph_force_layout.html",
+    "source_sha256": "830793231ab6948a2d880cfb31472889449e24cc0b8315f6c95be67dfa80b3b0"
+  },
+  "staged/agentic-operations-reference-architecture.md": {
+    "german": "agentic-operations-reference-architecture.md",
+    "source_sha256": "2b90cd7b1e44b19fa1f9cfb16699f719b35af6ca4dbaf3668eab475d31a01a30"
+  },
+  "staged/ai/agentic-operations-hands-on.md": {
+    "german": "ai/agentic-operations-hands-on.md",
+    "source_sha256": "6cd740b33473c17d88aca344b4183a921da3ed150262cb1489baebde06bc5a31"
+  },
+  "staged/ai/agentic-operations.md": {
+    "german": "ai/agentic-operations.md",
+    "source_sha256": "25b86337bb6cbc8a8b2210a2ca2716b2cbf1a25c0c9adf2db8271401774e893c"
+  },
+  "staged/ai/ai-glossary-newbies.md": {
+    "german": "ai/ai-glossary-newbies.md",
+    "source_sha256": "4d5bcf82c2a8853f2e91c51ceff1a2b45a4387d44eb07b790ebe0f4e075cf79b"
+  },
+  "staged/ai/ai-roadmap.md": {
+    "german": "ai/ai-roadmap.md",
+    "source_sha256": "9f09fc6746f78e84a988abd284ca0c4d880af2b0662d34b73c0d1f09d29684cf"
+  },
+  "staged/ai/chat-preview.md": {
+    "german": "ai/chat-preview.md",
+    "source_sha256": "35383d47ffee4e2d1d118a6e7c688dedb98e5072b4406bf3decb896b5ab6c88c"
+  },
+  "staged/ai/index.md": {
+    "german": "ai/index.md",
+    "source_sha256": "7ddc9af75400b4367b44ee38aa46c212885754f9bf9ebf5f2753c746077cc5f0"
+  },
+  "staged/ai/kagent-platform-diagnostics.md": {
+    "german": "ai/kagent-platform-diagnostics.md",
+    "source_sha256": "7e16f85d8c2d3c7dd75d70ebeaa197164e3d6d896955040198de719665dc6e82"
+  },
+  "staged/ai/open-webui.md": {
+    "german": "ai/open-webui.md",
+    "source_sha256": "726b194d477f774fad15960c26d7ae8c9daf89e181497d8e3523bd68eab02038"
+  },
+  "staged/ai/openclaw.md": {
+    "german": "ai/openclaw.md",
+    "source_sha256": "3a1b93202a4de2957afe90435d8e4f13a1881aba692bbd9c803a1fa7404c8d0a"
+  },
+  "staged/architecture/autonomous-software-engineering.md": {
+    "german": "architecture/autonomous-software-engineering.md",
+    "source_sha256": "b122c60353ebd45a2cf7795256f372f4a5a453f64cee276f03a3656e91aa1d25"
+  },
+  "staged/architecture/capi/blueprint.md": {
+    "german": "architecture/capi/blueprint.md",
+    "source_sha256": "57b35e08c8d971e53efebb525f76f98a76dbcb36c32842a42dc052009b4d0f6e"
+  },
+  "staged/architecture/capi/decisions/ADR-CAPI-001-management-topologies.md": {
+    "german": "architecture/capi/decisions/ADR-CAPI-001-management-topologies.md",
+    "source_sha256": "78fc686f06b1df4e7ec1b73a4f125bad90e36bba5ef0daa642e055e4a46fad2a"
+  },
+  "staged/architecture/capi/decisions/ADR-CAPI-002-git-source-of-truth.md": {
+    "german": "architecture/capi/decisions/ADR-CAPI-002-git-source-of-truth.md",
+    "source_sha256": "d8b16fcb81d88df75fd67773d89644bcd5c6916ff28cbe89801597d28b912712"
+  },
+  "staged/architecture/capi/decisions/ADR-CAPI-003-ownership-fencing.md": {
+    "german": "architecture/capi/decisions/ADR-CAPI-003-ownership-fencing.md",
+    "source_sha256": "831b8153538ea213b5c49b04ee80daf52d3c9ed2ffcf4c18f1d5566c2200ff26"
+  },
+  "staged/architecture/capi/decisions/ADR-CAPI-004-disposable-bootstrap.md": {
+    "german": "architecture/capi/decisions/ADR-CAPI-004-disposable-bootstrap.md",
+    "source_sha256": "804c83e769ee7bd9b1f19909c9c4669f4ae7fcae84aa1a30951c4227fbbec410"
+  },
+  "staged/architecture/capi/decisions/ADR-CAPI-005-git-velero-recovery.md": {
+    "german": "architecture/capi/decisions/ADR-CAPI-005-git-velero-recovery.md",
+    "source_sha256": "25f617b3ba3987111c67bd0e4edc67045abb7a96fe7494cde8c924c20ec35635"
+  },
+  "staged/architecture/capi/decisions/ADR-CAPI-006-blue-green-handover.md": {
+    "german": "architecture/capi/decisions/ADR-CAPI-006-blue-green-handover.md",
+    "source_sha256": "9f332ce57926bafb4c61a951107b3e4bc8b5a3735be4855d9dc1a9417aa53426"
+  },
+  "staged/architecture/capi/decisions/ADR-CAPI-007-disaster-recovery.md": {
+    "german": "architecture/capi/decisions/ADR-CAPI-007-disaster-recovery.md",
+    "source_sha256": "c7afe7f1b16f8d42c3bb76e0a142713f58e984b333b8ab1f4120f3c0fa4375fd"
+  },
+  "staged/architecture/capi/decisions/index.md": {
+    "german": "architecture/capi/decisions/index.md",
+    "source_sha256": "974cc9d1fe4945419bc658b6ac0db7e6627d23cc6f1f340e5a8d5f9073dc4d23"
+  },
+  "staged/architecture/capi/index.md": {
+    "german": "architecture/capi/index.md",
+    "source_sha256": "3de43dba650b45670ad474340b05d825c5d396a1792fa2a01a66a56ebb6e194a"
+  },
+  "staged/architecture/index.md": {
+    "german": "architecture/index.md",
+    "source_sha256": "1bf59d6c955c7dc568c89a9e9a55f8772081fe2f97231a5298d0e701952f1873"
+  },
+  "staged/architecture/security-first.md": {
+    "german": "architecture/security-first.md",
+    "source_sha256": "3f225c5be7e6b025aa66e93ad2a8ea2bec9ac63bb588b794f6ce5b125d5371c2"
+  },
+  "staged/architecture/series/context-grounds.md": {
+    "german": "architecture/series/context-grounds.md",
+    "source_sha256": "57fb81efc88fac830a9cccf82434c0c36fcdfa7685b69b16c66d749a78073735"
+  },
+  "staged/architecture/series/index.md": {
+    "german": "architecture/series/index.md",
+    "source_sha256": "0e2ff6a65652aea2935527556671b049e3c27c0732976d2fc6016899533ec4af"
+  },
+  "staged/architecture/series/sovereign-kubernetes-stack.md": {
+    "german": "architecture/series/sovereign-kubernetes-stack.md",
+    "source_sha256": "e6f64baf002d9c66ba31cee7c52cd59b5f2ac69fc8f462c6c3f9f1ad01c533e6"
+  },
+  "staged/blog/autonomy-is-earned-not-promised.md": {
+    "german": "blog/autonomie-wird-nicht-versprochen-sondern-verdient.md",
+    "source_sha256": "60f77aaacbaaf6cc8a91fb7a296dbd770b879491d52e8ed5fa27c97cfd38edc6"
+  },
+  "staged/blog/index.md": {
+    "german": "blog/index.md",
+    "source_sha256": "8b107703721b434b983af2187ae6e09175419bc46599856944536afea875631a"
+  },
+  "staged/bring-your-own-host-keep-your-own-host.md": {
+    "german": "bring-your-own-host-keep-your-own-host.md",
+    "source_sha256": "ecc561c6d0f2436b5c1ed73a7a049fc30277e7a6115d5f29ec92746ac43fdada"
+  },
+  "staged/community/how-to-update-docs.md": {
+    "german": "community/how-to-update-docs.md",
+    "source_sha256": "716deb1105d6d523bddaa4e41867073b1e5ae29eaaeff2a1357beb64f41b213a"
+  },
+  "staged/community/index.md": {
+    "german": "community/index.md",
+    "source_sha256": "cdafe2e83a8a6d282c01fa39720d1cc2549e1ec29e7aef0d1afe62655a99c4b5"
+  },
+  "staged/console/index.md": {
+    "german": "console/index.md",
+    "source_sha256": "17bf33c86ff3696805a464193203521f16eb8014f7b25cc0f746a35a83b0ef48"
+  },
+  "staged/developer-workspace-blog-post.md": {
+    "german": "developer-workspace-blog-post.md",
+    "source_sha256": "023458eed58d90099c32a080cc4770c13cc8dae16777ad4206e44cfc72092475"
+  },
+  "staged/developer-workspace/architecture.md": {
+    "german": "developer-workspace/architecture.md",
+    "source_sha256": "9c42e3e577413701071a738de5027f150c45ff541a5fa911be77508d058d63bd"
+  },
+  "staged/developer-workspace/coding-agents.md": {
+    "german": "developer-workspace/coding-agents.md",
+    "source_sha256": "b670d026541a2510405327177b426c21816e021596e20376c5c41780ff2de078"
+  },
+  "staged/developer-workspace/index.md": {
+    "german": "developer-workspace/index.md",
+    "source_sha256": "b92507edfcbdea0d2d7a2a51da290fc357793131413f9abb0931ff9d506124a9"
+  },
+  "staged/developer-workspace/status.md": {
+    "german": "developer-workspace/status.md",
+    "source_sha256": "0e9a84030817959560c70898846b27a18fbd1c7586b5cf1b28d1ac00a47ab9c8"
+  },
+  "staged/developer-workspace/tutorial.md": {
+    "german": "developer-workspace/tutorial.md",
+    "source_sha256": "07404f3c3c5ee55048e3923b134facf63699fa9026d450497159017cfb8a04e6"
+  },
+  "staged/docs/byoh/advanced-guide/01-introduction.md": {
+    "german": "docs/byoh/advanced-guide/01-introduction.md",
+    "source_sha256": "f892c1f1377526052100498a5d2ca203f93664721f626f7091a3b2390f24a9fc"
+  },
+  "staged/docs/byoh/advanced-guide/02-architecture.md": {
+    "german": "docs/byoh/advanced-guide/02-architecture.md",
+    "source_sha256": "1dfb6a09b002a417c72614bba970fc325a59d5cf682212bd5edb2f53c13f22c8"
+  },
+  "staged/docs/byoh/advanced-guide/03-infrastructure-requirements.md": {
+    "german": "docs/byoh/advanced-guide/03-infrastructure-requirements.md",
+    "source_sha256": "b5493ded36b26bfd470c946f4a7f01944d79fa7fdd4ff98f8bfee9c2fe7e2d73"
+  },
+  "staged/docs/byoh/advanced-guide/04-management-cluster.md": {
+    "german": "docs/byoh/advanced-guide/04-management-cluster.md",
+    "source_sha256": "a67da428785cb791c7dd28b6d220edeb79a229554eb6b1537dfb3c46e1e1e478"
+  },
+  "staged/docs/byoh/advanced-guide/05-host-registration.md": {
+    "german": "docs/byoh/advanced-guide/05-host-registration.md",
+    "source_sha256": "c43b01f2e04a41011b656eab5f35679202d3417616b3b16107fbcdf3e8d0bc84"
+  },
+  "staged/docs/byoh/advanced-guide/06-cluster-provisioning.md": {
+    "german": "docs/byoh/advanced-guide/06-cluster-provisioning.md",
+    "source_sha256": "66d5257bb9131e13dfaad45eb0ee09078c09ab04b9cbaaeeaddd69734d519183"
+  },
+  "staged/docs/byoh/advanced-guide/07-networking.md": {
+    "german": "docs/byoh/advanced-guide/07-networking.md",
+    "source_sha256": "a4eb54a2f1efeb825fb7604cf0bbf32ce7e9e5aae5e0339961463eadbf263400"
+  },
+  "staged/docs/byoh/advanced-guide/08-cluster-operations.md": {
+    "german": "docs/byoh/advanced-guide/08-cluster-operations.md",
+    "source_sha256": "a5052bbb63b33005a40dec3b406a37f5dac8d997ae04213d771040d203f164f5"
+  },
+  "staged/docs/byoh/advanced-guide/09-in-place-upgrade.md": {
+    "german": "docs/byoh/advanced-guide/09-in-place-upgrade.md",
+    "source_sha256": "7c09d05f4223124b4af67e91517a26fd91da6317a1d7f116908fb6ffca707613"
+  },
+  "staged/docs/byoh/advanced-guide/10-safety-recovery.md": {
+    "german": "docs/byoh/advanced-guide/10-safety-recovery.md",
+    "source_sha256": "4097c4cfbb26e3f1e16d469db2a1e73d0c48010b138ad52308f00bfb4881abae"
+  },
+  "staged/docs/byoh/advanced-guide/11-cluster-lifecycle.md": {
+    "german": "docs/byoh/advanced-guide/11-cluster-lifecycle.md",
+    "source_sha256": "0a6c65fef52f77b2d7a0fc80be19118d7c58eed604c3a91abf9d835f302a1a64"
+  },
+  "staged/docs/byoh/advanced-guide/12-validation-limitations.md": {
+    "german": "docs/byoh/advanced-guide/12-validation-limitations.md",
+    "source_sha256": "9e63872540de7c499da6de3aff68d40f0f876566e7bdd0920289c3a928176c53"
+  },
+  "staged/docs/byoh/advanced-guide/index.md": {
+    "german": "docs/byoh/advanced-guide/index.md",
+    "source_sha256": "17573b672d5d4aac75b1791bf72afb8da82302bad4cb3e2a98c91b5324a69ff6"
+  },
+  "staged/features/index.md": {
+    "german": "features/index.md",
+    "source_sha256": "6de65e84ee01821550d7418be0f94574875ebaff1e9e38ca3dbd7036d7c3595d"
+  },
+  "staged/getting-started/index.md": {
+    "german": "getting-started/index.md",
+    "source_sha256": "370aa42efaae764fbf50da8154f8a81a2d6128701cae4cb289dfaa6cedf90ac9"
+  },
+  "staged/if-we-built-kubernetes-today.md": {
+    "german": "if-we-built-kubernetes-today.md",
+    "source_sha256": "8022ec886dd90fb9690e6e1f811985ba79d885df7c6e2b7b64bbcc92c0236ef9"
+  },
+  "staged/index.md": {
+    "german": "home.de.yml",
+    "source_sha256": "7925fa5ce120552b81f3a4b412abcddc470b289881191bce1cd69428b120b75d"
+  },
+  "staged/infrastructure/lifecycle-engine/index.md": {
+    "german": "infrastructure/lifecycle-engine/index.md",
+    "source_sha256": "995c23fdbe72d0c74c345dd97efb6010cad63cf6a55038e505a1b054f529f192"
+  },
+  "staged/knowledge-graph/index.md": {
+    "german": "knowledge-graph/index.md",
+    "source_sha256": "e2a193ca7cf8baa2c83ad8321cdbcb61acf2b3b5e70c22df36d3a818760c8162"
+  },
+  "staged/kubeception-v2.md": {
+    "german": "kubeception-v2.md",
+    "source_sha256": "2f31417e3ef159a3768269221621bc084d9f8823f31a635881c7deda5c17ca4e"
+  },
+  "staged/learn-from-beam-build-on-openkubes.md": {
+    "german": "learn-from-beam-build-on-openkubes.md",
+    "source_sha256": "e829d12ade4dc63dd37ed5c491ccc23278b93596540d1c1786b80d800704c3a8"
+  },
+  "staged/legal/imprint/index.md": {
+    "german": "legal/imprint/index.md",
+    "source_sha256": "f41b51b9e753afd52577b3a81c6a77f2e849a5b6a5a46c399bc007337dc869e5"
+  },
+  "staged/legal/privacy/index.md": {
+    "german": "legal/privacy/index.md",
+    "source_sha256": "6d62006a6c2cd90bf3126561874a291388d95caf85fb092cd58b2781b1ab34ec"
+  },
+  "staged/nvidia-confidential-containers-agent-authority.md": {
+    "german": "nvidia-confidential-containers-agent-authority.md",
+    "source_sha256": "8ccfab03d26ba5b56455e8f7643bdb54d8ff97a44dcc9e0f6db6426918f9d1b6"
+  },
+  "staged/observability/contract.md": {
+    "german": "observability/contract.md",
+    "source_sha256": "45e2207258abf0a754e3b6ad3fab6c153010f229b0a6e2e8874bac7fb94b09fa"
+  },
+  "staged/observability/index.md": {
+    "german": "observability/index.md",
+    "source_sha256": "e4469bd0deb423e6958212394252681cb48b92661b84a516b20d9fe467aaabe1"
+  },
+  "staged/observability/installation.md": {
+    "german": "observability/installation.md",
+    "source_sha256": "e4f889acf4b163c0c7c7b91a3034f4697df2355cc0ad768a76a42c8816280b32"
+  },
+  "staged/observability/stack.md": {
+    "german": "observability/stack.md",
+    "source_sha256": "68f984b626b3c3afcf87cc4513abdebacddaa68a1c512726d17f2481cb7b1140"
+  },
+  "staged/open-universe/family.md": {
+    "german": "open-universe/family.md",
+    "source_sha256": "4a3514eb28b43ee3a6cff8253250dcfefb605e8024daabd8632094e9aa9e4b3a"
+  },
+  "staged/open-universe/index.md": {
+    "german": "open-universe/index.md",
+    "source_sha256": "763d356a915fbf33499675a883ceb2e08477300bd3a322959e945e7125250f74"
+  },
+  "staged/openkubes-ai-immortal-mind-manifesto.md": {
+    "german": "openkubes-ai-immortal-mind-manifesto.md",
+    "source_sha256": "50139a7d050bf94026052d6be1c26e6d46116b61f2ebfa3ec96ad9cc81e97eda"
+  },
+  "staged/openkubes-blog-post.md": {
+    "german": "openkubes-blog-post.md",
+    "source_sha256": "7ffc8a7cdba666cf90b782b220ee300bd3eefbdb45e917b349239cd5fd7f32af"
+  },
+  "staged/openkubes-byoh-controller.md": {
+    "german": "openkubes-byoh-controller.md",
+    "source_sha256": "338433143b68e9abd9583ce4c9607d58e788f286fa9443f098b0a9066db65f88"
+  },
+  "staged/openkubes-self-healing-blog-post.md": {
+    "german": "openkubes-self-healing-blog-post.md",
+    "source_sha256": "6e949f4d36c3305df92ac9e9cebd3275c8ea0a851600bd177301ebfe2287858a"
+  },
+  "staged/openshell-meets-openkubes.md": {
+    "german": "openshell-meets-openkubes.md",
+    "source_sha256": "4c2a25c6a97911e781fc6b788491a703c2845b958103637800881f3411afdf8f"
+  },
+  "staged/research/experiments/index.md": {
+    "german": "research/experiments/index.md",
+    "source_sha256": "d98945fa1742ba8119ca1b3c0f565bf7da978d0fa1d087faa2005b1c1f477b02"
+  },
+  "staged/research/index.md": {
+    "german": "research/index.md",
+    "source_sha256": "aa30d1f875f0e7e4852d19cc29949454abc01a9d24eaf36aca5bac99d2909716"
+  },
+  "staged/research/security/hitl-hotl-policy-bounded-autonomy.md": {
+    "german": "research/security/hitl-hotl-policy-bounded-autonomy.md",
+    "source_sha256": "4db89c3d354cee8f6b76b1298a0c17544820dc4b4b0aa8410ca34e0355f71939"
+  },
+  "staged/research/security/index.md": {
+    "german": "research/security/index.md",
+    "source_sha256": "918eaa46dc6d7cc52603105f3a93eb369465bf41ecf1dee53fcd1dc86a2e1913"
+  },
+  "staged/the-contract-is-the-guardrail-blog-post.md": {
+    "german": "the-contract-is-the-guardrail-blog-post.md",
+    "source_sha256": "af7c608178f05157065d41257d4cc4d5bed7c0fd142ba8ef5856ca52a21087bb"
+  },
+  "staged/tutorials/capd-local-dev-environment.md": {
+    "german": "tutorials/capd-local-dev-environment.md",
+    "source_sha256": "776a38e5bc0a55b866b27a7c88b66dce1268da856c14768f9ef2312919f0562d"
+  },
+  "staged/tutorials/hitl-hotl-agentic-recovery.md": {
+    "german": "tutorials/hitl-hotl-agentic-recovery.md",
+    "source_sha256": "78593bb561acd448515a58e43d18561d5596f27d1dea3bb1e21361159a2a3bbc"
+  },
+  "staged/tutorials/index.md": {
+    "german": "tutorials/index.md",
+    "source_sha256": "755128ea0e3b8019d2ee25638e96001d90f60264d61755d0c26c6e78b3d5d4ff"
+  },
+  "staged/tutorials/ok-cli-v1.0.1-getting-started.md": {
+    "german": "tutorials/ok-cli-v1.0.1-getting-started.md",
+    "source_sha256": "f1b9b66bb6bca3fb3259a8e8f51f9521138079701def994bd47dae8eddbbd5c7"
+  },
+  "staged/vault-secret-contract-blog-post.md": {
+    "german": "vault-secret-contract-blog-post.md",
+    "source_sha256": "7d57aac12d7b0b54c44ff51772a9f2e575120222a27e0a18482e973750ce9a67"
+  }
+}

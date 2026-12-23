@@ -17,3 +17,15 @@ docs/*-whitepaper*.pdf
 # macOS
 .venv/
 .DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# OK-196 preview-only generated artifacts
+.mkdocs-staging/
+.mkdocs-staging-de/
+.mkdocs-site/
+.ok196-sources/
+
+# Local Cloudflare Wrangler state
+.wrangler/

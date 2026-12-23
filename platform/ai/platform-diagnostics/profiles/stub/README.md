@@ -18,10 +18,10 @@ Or build the dependency-free container:
 
 ```bash
 docker build -t openkubes/platform-diagnostics-profile-b:dev .
-docker run --rm -p 8080:8080 openkubes/platform-diagnostics-profile-b:dev
+docker run --rm openkubes/platform-diagnostics-profile-b:dev
 ```
 
-Profile B accepts any non-empty bearer token as a synthetic consumer identity.
+Profile B listens on loopback and accepts the synthetic token `profile-b-offline-fixture`.
 Every response includes the provider-assigned `X-Invocation-Id`, and successful
 payloads repeat the same value as `invocation_id`. This exercises the normative
 authentication and audit-correlation surface without introducing credentials.
@@ -39,12 +39,6 @@ From `platform/ai/platform-diagnostics`:
 make verify
 ```
 
-The suite launches this server on an ephemeral loopback port. To run the exact
-same tests against another provider:
-
-```bash
-DIAGNOSTICS_BASE_URL=http://127.0.0.1:8080 \
-DIAGNOSTICS_RBAC_PATH=profiles/kagent/rbac.yaml \
-DIAGNOSTICS_BEARER_TOKEN=profile-b-contract-test \
-make verify
-```
+The suite launches this server on an ephemeral loopback port and supplies the
+offline fixture identity. See the [provider-neutral suite](../../contract/tests/README.md)
+for testing a separately approved provider with its own identity.

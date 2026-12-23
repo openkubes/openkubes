@@ -8,17 +8,18 @@ as an OpenKubes cluster).
 
 Sources:
   - ADRs in architecture/decisions/  (header-table or heuristic extraction)
-  - git log (commits referencing ADRs / Jira issues / 'state:' prefix)
-  - Jira issue keys (OK-nn) found in ADRs and commit messages
+  - Optional local history from Git commits referencing ADRs or prefixed with 'state:'
 
 Usage:
-  python3 okgraph.py build [repo_path]      # writes knowledge-graph.json
+  python3 okgraph.py build [repo_path]      # writes the public knowledge-graph.json
+  python3 okgraph.py build [repo_path] --include-history  # run in a local scratch directory
   python3 okgraph.py why <component>        # decisions governing a component
-  python3 okgraph.py history <node-id>     # commits + issues behind a node
+  python3 okgraph.py history <node-id>     # relationships behind a node
   python3 okgraph.py neighbors <node-id>   # everything directly connected
   python3 okgraph.py stats                 # graph summary
 """
 
+import argparse
 import json
 import re
 import subprocess
@@ -44,7 +45,7 @@ CAPABILITIES = [
     ("ok-gitops", "GitOps"),
     ("ok-apps", "Applications"),
 ]
-ISSUE_RE = re.compile(r"\bOK-\d+\b")
+PRIVATE_TRACKING_RE = re.compile(r"\bOK-\d+\b|kubernauts\.atlassian\.net", re.I)
 ADR_REF_RE = re.compile(r"\bADR(?:-Platform)?-\d{3}\b")
 
 
@@ -63,7 +64,14 @@ def adr_meta(text):
     return meta
 
 
-def build(repo):
+def public_status(status):
+    if not PRIVATE_TRACKING_RE.search(status):
+        return status
+    summary = re.split(r"\s*[—–(;]", status, maxsplit=1)[0].strip()
+    return "?" if PRIVATE_TRACKING_RE.search(summary) else summary
+
+
+def build(repo, *, include_history=False):
     repo = Path(repo).resolve()
     G = nx.MultiDiGraph()
 
@@ -77,17 +85,17 @@ def build(repo):
     for f in sorted(adr_dir.glob("ADR-*.md")):
         text = f.read_text(errors="replace")
         m = re.match(r"ADR(?:-Platform)?-\d{3}", f.name)
-        adr_id = f.stem.split("-")[0:3]
         adr_id = m.group(0) if m else f.stem
         title_m = re.search(r"^#\s*(.+)$", text, re.M)
+        title = title_m.group(1).strip() if title_m else f.stem
         meta = adr_meta(text)
         G.add_node(adr_id, type="adr", label=adr_id,
-                   title=(title_m.group(1).strip() if title_m else f.stem),
+                   title=adr_id if PRIVATE_TRACKING_RE.search(title) else title,
                    file=str(f.relative_to(repo)),
-                   status=meta.get("status", "?"), date=meta.get("date", "?"))
+                   status=public_status(meta.get("status", "?")), date=meta.get("date", "?"))
         adr_texts[adr_id] = text
 
-    # ADR -> component / capability / issue / ADR references
+    # ADR -> component / capability / ADR references
     for adr_id, text in adr_texts.items():
         for comp in COMPONENTS:
             if re.search(rf"\b{re.escape(comp)}\b", text):
@@ -97,47 +105,48 @@ def build(repo):
         for cap, _ in CAPABILITIES:
             if cap in text:
                 G.add_edge(adr_id, cap, rel="defines")
-        for iss in set(ISSUE_RE.findall(text)):
-            if iss not in G:
-                G.add_node(iss, type="issue", label=iss,
-                           url=f"https://kubernauts.atlassian.net/browse/{iss}")
-            G.add_edge(adr_id, iss, rel="tracked-by")
-        for ref in set(ADR_REF_RE.findall(text)) - {adr_id}:
+        for ref in sorted(set(ADR_REF_RE.findall(text)) - {adr_id}):
             if ref in adr_texts:
                 G.add_edge(adr_id, ref, rel="references")
 
-    # Commits
+    if include_history:
+        add_history(G, repo)
+    return G
+
+
+def add_history(G, repo):
     log = sh("git log --pretty=format:'%h|%ad|%s' --date=short", repo)
     for line in log.splitlines():
         try:
             h, date, msg = line.split("|", 2)
         except ValueError:
             continue
-        refs = set(ADR_REF_RE.findall(msg)) | set(ISSUE_RE.findall(msg))
+        refs = set(ADR_REF_RE.findall(msg))
         is_state = msg.startswith("state:")
         if not refs and not is_state:
             continue
         cid = f"commit:{h}"
         G.add_node(cid, type="cluster-state" if is_state else "commit",
                    label=h, message=msg, date=date)
-        for r in refs:
+        for r in sorted(refs):
             if r in G:
                 G.add_edge(cid, r, rel="implements")
 
+
+def write_graph(G, output):
     data = nx.node_link_data(G, edges="links")
-    out = Path.cwd() / GRAPH_FILE
-    out.write_text(json.dumps(data, indent=1))
+    out = Path(output)
+    out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     print(f"✅ {out}: {G.number_of_nodes()} nodes, {G.number_of_edges()} edges")
     by_type = {}
     for _, d in G.nodes(data=True):
         by_type[d["type"]] = by_type.get(d["type"], 0) + 1
     for t, n in sorted(by_type.items()):
         print(f"   {t:14s} {n}")
-    return G
 
 
 def load():
-    data = json.loads(Path(GRAPH_FILE).read_text())
+    data = json.loads(Path(GRAPH_FILE).read_text(encoding="utf-8"))
     return nx.node_link_graph(data, edges="links", multigraph=True, directed=True)
 
 
@@ -147,7 +156,11 @@ def main():
         return
     cmd = sys.argv[1]
     if cmd == "build":
-        build(sys.argv[2] if len(sys.argv) > 2 else ".")
+        parser = argparse.ArgumentParser(prog="okgraph.py build")
+        parser.add_argument("repo", nargs="?", default=".")
+        parser.add_argument("--include-history", action="store_true", help="Include local Git history")
+        args = parser.parse_args(sys.argv[2:])
+        write_graph(build(args.repo, include_history=args.include_history), GRAPH_FILE)
         return
     G = load()
     if cmd == "stats":

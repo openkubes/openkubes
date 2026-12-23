@@ -1,0 +1,190 @@
+{{- $hosting := .Values.hosting | default dict -}}
+{{- $management := eq (default "workload" .Values.clusterRole) "management" -}}
+{{- if and $management $hosting.managementName -}}
+{{- fail "clusterRole management observes this cluster as the management plane; omit hosting.managementName" -}}
+{{- end -}}
+{{- if and (not $management) (eq (default "unobserved-management" $hosting.managementName) .Values.clusterName) -}}
+{{- fail "hosting.managementName must be distinct from clusterName" -}}
+{{- end -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}
+automountServiceAccountToken: false
+{{- if not $hosting.ownershipConfigMap }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-ownership
+data:
+  {{- $tenants := dict (printf "hosting/%s" .Values.clusterName) .Values.tenantId }}
+  {{- if not $management }}{{- $_ := set $tenants "management/unobserved-management" .Values.tenantId }}{{- end }}
+  ownership.json: {{ dict "tenants" $tenants | toJson | quote }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+      annotations:
+        openkubes.io/settings: {{ .Values | toJson | sha256sum | quote }}
+    spec:
+      {{- if and .Values.outbound .Values.outbound.receiverAddress }}
+      {{- $receiverHost := regexReplaceAll ":[0-9]+$" ((urlParse .Values.outbound.url).host) "" }}
+      {{- if not (regexMatch "^([a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9])(?:\\.([a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9]))*\\.[a-z][a-z0-9-]*[a-z0-9]$" $receiverHost) }}
+      {{- fail "outbound.receiverAddress requires a DNS receiver name in outbound.url" }}
+      {{- end }}
+      hostAliases:
+        - ip: {{ .Values.outbound.receiverAddress | quote }}
+          hostnames: [{{ $receiverHost | quote }}]
+      {{- end }}
+      serviceAccountName: {{ .Release.Name }}
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: producer
+          image: {{ .Values.image | quote }}
+          ports: [{name: https, containerPort: 8443}]
+          env:
+            - {name: OK_OBSERVER_PORT, value: "8443"}
+            - {name: OK_OBSERVER_SOURCE_MODE, value: hosting-cluster}
+            - {name: OK_OBSERVER_CLUSTER_IDENTITY_ENABLED, value: "true"}
+            {{- if $management }}
+            - {name: OK_OBSERVER_HOSTING_ROLE, value: management}
+            {{- else }}
+            - {name: OK_OBSERVER_MANAGEMENT_NAME, value: {{ default "unobserved-management" $hosting.managementName | quote }}}
+            {{- end }}
+            - {name: OK_OBSERVER_HOSTING_PROFILE, value: Kubernetes observation}
+            - {name: OK_OBSERVER_HOSTING_NAME, value: {{ .Values.clusterName | quote }}}
+            - {name: OK_OBSERVER_HOSTING_NAMESPACE, value: {{ .Release.Namespace | quote }}}
+            - {name: OK_OBSERVER_HOSTING_DEPLOYMENT, value: {{ default .Release.Name $hosting.deployment | quote }}}
+            - {name: OK_OBSERVER_ENVIRONMENT_ID, value: {{ .Values.environmentId | quote }}}
+            - {name: OK_OBSERVER_ENVIRONMENT_NAME, value: {{ default .Values.environmentId $hosting.environmentName | quote }}}
+            - {name: OK_OBSERVER_OWNERSHIP_FILE, value: /var/run/producer-ownership/ownership.json}
+            {{- with $hosting.region }}
+            - {name: OK_OBSERVER_HOSTING_REGION, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $hosting.placementDeployments }}
+            - {name: OK_OBSERVER_WORKLOAD_DEPLOYMENTS, value: {{ join "," . | quote }}}
+            {{- end }}
+            {{- if $hosting.observationsConfigMap }}
+            - {name: OK_OBSERVER_CLUSTER_OBSERVATIONS_FILE, value: /var/run/producer-catalog/observations.json}
+            {{- end }}
+            - {name: OK_OBSERVER_TLS_CERT_FILE, value: /var/run/producer-tls/tls.crt}
+            - {name: OK_OBSERVER_TLS_KEY_FILE, value: /var/run/producer-tls/tls.key}
+            {{- if .Values.outbound }}
+            - {name: OK_OBSERVER_OUTBOUND_URL, value: {{ .Values.outbound.url | quote }}}
+            - {name: OK_OBSERVER_RECEIVER_CA_FILE, value: /var/run/producer-tls/client-ca.crt}
+            {{- else }}
+            - {name: OK_OBSERVER_TLS_CLIENT_CA_FILE, value: /var/run/producer-tls/client-ca.crt}
+            - {name: OK_OBSERVER_TLS_CLIENT_IDENTITY, value: {{ .Values.tls.clientIdentity | quote }}}
+            {{- end }}
+            {{- with .Values.clusterApiLifecycle }}
+            - {name: OK_OBSERVER_CLUSTER_API, value: {{ . | toJson | quote }}}
+            {{- end }}
+            {{- with .Values.workloadInventory }}
+            - {name: OK_OBSERVER_WORKLOAD_INVENTORY, value: {{ . | toJson | quote }}}
+            {{- end }}
+            {{- with (.Values.vmInventory | default dict).namespaces }}
+            - {name: OK_OBSERVER_VM_INVENTORY_NAMESPACES, value: {{ . | toJson | quote }}}
+            {{- end }}
+          volumeMounts:
+            - {name: tls, mountPath: /var/run/producer-tls, readOnly: true}
+            - {name: ownership, mountPath: /var/run/producer-ownership, readOnly: true}
+            {{- if $hosting.observationsConfigMap }}
+            - {name: catalog, mountPath: /var/run/producer-catalog, readOnly: true}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: https, scheme: {{ ternary "HTTP" "HTTPS" (not (empty .Values.outbound)) }}}
+          livenessProbe:
+            httpGet: {path: /healthz, port: https, scheme: {{ ternary "HTTP" "HTTPS" (not (empty .Values.outbound)) }}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: tls
+          {{- if .Values.tls.clientCaConfigMap }}
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ .Values.tls.existingSecret | quote }}
+                  items:
+                    - {key: tls.crt, path: tls.crt}
+                    - {key: tls.key, path: tls.key}
+              - configMap:
+                  name: {{ .Values.tls.clientCaConfigMap | quote }}
+                  items:
+                    - {key: client-ca.crt, path: client-ca.crt}
+          {{- else }}
+          secret: {secretName: {{ .Values.tls.existingSecret | quote }}, defaultMode: 0440}
+          {{- end }}
+        - name: ownership
+          configMap: {name: {{ default (printf "%s-ownership" .Release.Name) $hosting.ownershipConfigMap | quote }}}
+        {{- with $hosting.observationsConfigMap }}
+        - name: catalog
+          configMap: {name: {{ . | quote }}}
+        {{- end }}
+{{- if not .Values.outbound }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+  ports: [{name: https, port: 8443, targetPort: https}]
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+  policyTypes: [Ingress]
+  {{- with .Values.ingress.from }}
+  ingress:
+    - from: {{- toYaml . | nindent 8 }}
+      ports: [{port: 8443, protocol: TCP}]
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- if and .Values.outbound .Values.outbound.ciliumReceiverEgress }}
+{{- $receiver := required "outbound.ciliumReceiverEgress requires outbound.receiverAddress" .Values.outbound.receiverAddress }}
+{{- $receiverURL := urlParse .Values.outbound.url }}
+{{- if or (not (regexMatch "^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)" $receiver)) (and (contains ":" $receiverURL.host) (not (hasSuffix ":443" $receiverURL.host))) }}
+{{- fail "outbound.ciliumReceiverEgress requires a private IPv4 address and HTTPS port 443" }}
+{{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-outbound-receiver
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+      io.cilium.k8s.policy.serviceaccount: {{ .Release.Name | quote }}
+  egress:
+    - toCIDR: [{{ printf "%s/32" $receiver | quote }}]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+{{- end }}

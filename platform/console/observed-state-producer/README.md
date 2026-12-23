@@ -1,0 +1,254 @@
+# OpenKubes Console observed-state producer
+
+### Hosting workload observations
+
+In hosting-cluster mode, `OK_OBSERVER_WORKLOAD_DEPLOYMENTS` optionally selects
+up to 20 comma-separated Deployment names in `OK_OBSERVER_HOSTING_NAMESPACE`.
+The observer uses named GET requests; grant `get` only for those resourceNames.
+Each observed Deployment produces an existing placement record with an
+`observed-deployment-` ID and its own Evidence. Names include the namespace;
+Evidence revisions carry resourceVersion and available/desired replicas.
+No Pod environment, Secret, logs, or container configuration is projected.
+These records describe current Kubernetes placements, not WorkloadClaims.
+An unavailable API read fails the snapshot instead of preserving a previous
+Ready observation. An empty selection preserves the existing behavior.
+
+This small service is the read-only producer for the Console BFF query
+contracts `observed.openkubes.io/v0alpha1` and
+`observed.openkubes.io/v0alpha2`.
+
+It exposes two GET resources:
+
+```text
+GET /api/console-observed-state/v0alpha1  # API version observed.openkubes.io/v0alpha1
+GET /api/console-observed-state/v0alpha2  # API version observed.openkubes.io/v0alpha2
+```
+
+## Honest semantic boundary
+
+The producer has two explicit source modes. It never discovers or switches a
+mode automatically:
+
+- `kubevirt-claims` reads only namespaced `KubeVirtClusterClaim` resources for
+  the first OpenKubes management-plane adapter;
+- `hosting-cluster` reads only Kubernetes `/version`, the bounded Node list and
+  one explicitly named Console Deployment for the OK-170 Phase B1 path.
+
+The hosting source projects its target as a read-only workload cluster with the
+profile `Console hosting cluster`. It keeps `ok-mgmt` separate and `Unknown`,
+because it observes neither the OpenKubes control plane nor Compositions. Node
+names, addresses, labels, pod data and Deployment templates are discarded.
+
+The current OpenKubes implementation provides cluster Claims and Crossplane
+Conditions, but not a complete Fleet, Capability, workload-placement, findings,
+or historical Evidence read model. Consequently the producer:
+
+- maps only a Claim's `Ready` Condition to workload-cluster readiness;
+- never treats Kubernetes API reachability as management-plane readiness;
+- reports the management plane and unavailable lifecycle semantics as `Unknown`;
+- returns empty Capability/workload/finding projections with `partial: true`;
+- emits redaction-safe Evidence references derived from resource identity,
+  resourceVersion and Condition status;
+- ignores backend Condition messages and reasons; and
+- performs no mutation and never returns Secrets, kubeconfigs, tokens, raw
+  Kubernetes objects, or unrestricted Evidence payloads.
+
+This deliberate partial result prevents the prototype UI from inventing
+platform readiness. Later normative Contracts can extend or replace the source
+projection without changing the Console BFF Presentation Contract.
+
+## v2 ownership projection
+
+The ownership-aware v2 projection assigns a tenant only from the per-object
+ownership file. It does not accept a tenant environment override. The file is
+loaded at process startup, is limited to 64 KiB, and each tenant value must be a
+nonblank string of at most 256 characters. If the file is invalid at startup,
+the service and v1 response remain available while v2 fails closed with a
+generic `503`. The invalid map is retained for the lifetime of the process, so
+restart the pod after correcting the ConfigMap to reload it. The v1 response
+remains unchanged.
+
+The ConfigMap `observed-state-producer-ownership` contains `ownership.json` and
+is mounted read-only at `/var/run/config/openkubes/ownership`; the process reads
+`/var/run/config/openkubes/ownership/ownership.json` from
+`OK_OBSERVER_OWNERSHIP_FILE`. The committed manifest deliberately has no tenant
+assignments. After the tenancy authority is decided, an operator may populate
+the map in this shape:
+
+```json
+{
+  "tenants": {
+    "claim/openkubes-system/name": "tenant-a",
+    "management/ok-mgmt": "tenant-a",
+    "hosting/ok-shared": "tenant-b"
+  }
+}
+```
+
+These keys assign one tenant to one named object. This operator configuration
+is provisional: the tenancy authority is pending the OK-173 tenancy decision
+and is not settled platform policy.
+
+Ownership joins use stable identity fields: Evidence references join
+`clusterId` to the cluster `id`; a Capability belongs to an owner when it
+contains that cluster identity; and a Placement uses canonical
+`targetClusterId`. Placement display text does not establish ownership.
+Neither current source mode emits Capabilities or Placements, so v2 does not
+create coverage or infer available data for them. Per-owner metrics preserve
+the same zero-valued inner counts as the original aggregate and keep
+`metadata.partial: true`.
+
+## Runtime
+
+The service uses only the Python standard library. In-cluster configuration is
+read from the standard ServiceAccount token and CA mounts. Important values:
+
+The runtime image removes `pip`, packaging tools and all third-party
+`site-packages`; dependencies must not be installed dynamically at startup.
+
+| Variable | Default |
+| --- | --- |
+| `OK_OBSERVER_SOURCE_MODE` | `kubevirt-claims` |
+| `OK_OBSERVER_NAMESPACE` | `openkubes-system` |
+| `OK_OBSERVER_MANAGEMENT_NAME` | `ok-mgmt` |
+| `OK_OBSERVER_ENVIRONMENT_ID` | `openkubes-management` |
+| `OK_OBSERVER_ENVIRONMENT_NAME` | `OpenKubes management plane` |
+| `OK_OBSERVER_HOSTING_NAME` | `ok-shared` |
+| `OK_OBSERVER_HOSTING_NAMESPACE` | `openkubes-console` |
+| `OK_OBSERVER_HOSTING_DEPLOYMENT` | `ok-console` |
+| `OK_OBSERVER_HOSTING_REGION` | `unknown` |
+| `OK_OBSERVER_HOSTING_ROLE` | `workload` |
+| `OK_OBSERVER_API_TIMEOUT_SECONDS` | `5` |
+| `OK_OBSERVER_PORT` | `8443` |
+| `OK_OBSERVER_TLS_CERT_FILE` | required mounted server certificate chain |
+| `OK_OBSERVER_TLS_KEY_FILE` | required mounted server private key |
+| `OK_OBSERVER_TLS_CLIENT_CA_FILE` | required mounted CA for Console BFF identities |
+| `OK_OBSERVER_TLS_CLIENT_IDENTITY` | required exact SPIFFE URI SAN for the Console BFF |
+
+`OK_OBSERVER_HOSTING_ROLE` designates the observed hosting cluster explicitly. With the
+default `workload`, the snapshot carries a separate `OK_OBSERVER_MANAGEMENT_NAME` identity
+that this source does not observe, and `metadata.partial` stays `true`. With `management`
+(hosting-cluster mode only), the hosting cluster is the OpenKubes management plane: it is
+reported once with role `Management plane` from its own Kubernetes observation, no separate
+management identity or boundary evidence is emitted, and `metadata.partial` is `false`. The
+designation adds no capability claims and works on any Kubernetes distribution, Kind included.
+Lifecycle stages the source does not observe, such as OpenKubes Compositions, remain `Unknown`.
+
+The remaining management-plane display fields may be supplied through the
+`OK_OBSERVER_MANAGEMENT_*` environment variables. They are descriptive only and
+do not change readiness.
+
+The `hosting-cluster` deployment identity requires only `get/list` on Nodes,
+`get` on the exact Console Deployment, and `get` on the `/version`
+non-resource URL. It must not receive Secret, Pod, mutation, exec, log or broad
+discovery permissions.
+
+Build and test:
+
+```bash
+make -C platform/console/observed-state-producer verify
+podman build -f platform/console/observed-state-producer/Containerfile \
+  platform/console/observed-state-producer
+```
+
+GitHub Actions runs the same deterministic verification and builds the non-root
+container without publishing it.
+
+The separate OK-171 trusted-tag workflow publishes reviewed development
+candidates to `ghcr.io/openkubes/observed-state-producer`. Its immutable image,
+supply-chain, signing and verification contract is documented in
+`OK-171-EVIDENCE.md`. Deployment manifests must use the recorded digest, never
+only the discovery tag.
+
+Before deployment, replace the image placeholder in `manifests.yaml` with a
+reviewed immutable digest and provision `Secret/observed-state-producer-tls`
+with `tls.crt`, `tls.key`, and `client-ca.crt`. Private keys are mounted read
+only; they are never accepted through environment-variable values. The supplied
+NetworkPolicy permits ingress only from pods labelled
+`app.kubernetes.io/name=ok-console` in the same namespace.
+
+The server accepts TLS 1.2 or newer. `/healthz` is an HTTPS-only, non-sensitive
+probe and does not require client identity. The versioned observed-state query
+requires a client certificate that chains to the explicit client CA and carries
+the exact configured SPIFFE URI SAN. Missing or different identity returns a
+bounded 403 and an untrusted certificate fails the TLS handshake. NetworkPolicy
+is defense in depth and is not used as identity.
+
+## Console BFF connection
+
+Configure the BFF with:
+
+```text
+OK_CONSOLE_OBSERVED_STATE_MODE=openkubes
+OK_CONSOLE_OBSERVED_STATE_URL=https://observed-state-producer.openkubes-console.svc:8443/api/console-observed-state/v0alpha1
+```
+
+The corresponding Console profile must trust the issuing server CA and present
+its own narrowly issued client certificate. Certificate issuance, CA custody,
+rotation overlap, revocation strategy, and recovery exercises remain deployment
+responsibilities; this repository does not mint or embed production credentials.
+Fixture rollback remains explicit on the Console side and must never occur
+silently after an identity or TLS failure.
+
+## Observation times
+
+Envelope `metadata.observedAt` is the response-generation time. Claim Evidence
+uses the time immediately before the claim-list API read, regardless of the
+Ready Condition's `lastTransitionTime`. Management boundary Evidence uses that
+same claim-list read start in claims mode and the hosting read start in hosting
+mode. Hosting Evidence uses the read-start
+time before the bounded Kubernetes snapshot; each selected workload Deployment
+Evidence uses the time immediately before its own GET. A slow read therefore
+retains its earlier observation time rather than renewing it during projection.
+
+External bundle entries must carry `observedAt` in strict RFC 3339 form with a
+`T` separator, seconds, an explicit `Z` or ±hh:mm offset and an optional
+fraction of one to six digits. Only uppercase `T` and `Z` are accepted. Offsets
+are limited to ±14:00 (inclusive); leap seconds are rejected. Calendar dates
+must be valid. Parsing constructs the datetime from captured fields so acceptance
+is identical on Python 3.10–3.13. Missing, null, non-string, invalid calendar/offset values and
+times more than 60 seconds ahead of response generation cause that entry to be
+omitted. Entries with non-string readiness are also omitted. Each dropped entry
+emits one stdout line with a sanitized entry name of at most 63 characters
+(`unknown` if unavailable) and a fixed reason code: `invalid-entry`,
+`invalid-name`, `invalid-timestamp`, or `invalid-readiness`. For `invalid-name`
+drops, the line carries the sanitized rejected name (at most 63 characters),
+with characters outside `[a-zA-Z0-9_.-]` replaced by `?`; non-string names use
+`unknown`. Diagnostic lines never contain rejected timestamp or readiness values.
+An invalid management entry preserves the Unknown source boundary.
+Accepted timestamps are passed through verbatim, including old timestamps,
+fractional seconds and offsets. Freshness
+verdicts belong to the consumer; the existing producer classifications, profiles
+and API versions remain unchanged.
+
+## Optional workload inventory
+
+In hosting-cluster mode, set `OK_OBSERVER_WORKLOAD_INVENTORY` to an explicit
+namespace-to-Deployment map such as `{"openkubes-console":["sample-ready","sample-failing"]}`.
+The authenticated v0alpha2 endpoint includes `data.workloadInventory` only for
+`X-OpenKubes-Workload-Inventory: v1` requests. Its versioned projection follows the
+Deployment → ReplicaSet → Pod controller chain by name and UID. Events are scoped
+to the projected object UID. Raw messages, specs, annotations and Secrets are
+excluded. Pagination and failed Deployment, ReplicaSet or Pod reads make the
+inventory unavailable. Event queries select an exact resource UID and have a
+separate count and time budget. A failed, incomplete or skipped Event query
+produces `events: null` for that resource. An empty array records a successful
+query with no matching Events.
+
+Each Deployment includes its observed ReplicaSets, including those without Pods.
+Each Pod references its parent ReplicaSet by name and UID. Consumers can verify
+that relationship within the Deployment without selecting or joining raw Kubernetes
+objects. The contract omits product-specific usage metrics and reporting.
+
+Provide named Deployment GET permissions and namespace-scoped LIST permissions
+for ReplicaSets, Pods and core Events. Use namespaces governed by the hosting
+cluster's authorized tenant scope. The inventory scope is configured by the
+operator and cannot be selected by the query client.
+
+## Virtual Machine Inventory
+
+An authenticated automation client can request `X-OpenKubes-Virtual-Machine-Inventory: v1` on the v0alpha2 query; a producer in Outbound mode includes the inventory in every published snapshot. Enable it on a producer deployed on the KubeVirt cluster in `hosting-cluster` mode. Set `OK_OBSERVER_VM_INVENTORY_NAMESPACES` (chart: `vmInventory.namespaces`) to a JSON list of up to sixteen explicit namespaces, for example `["vm-lab"]`. The inventory inherits the existing `hosting/<name>` tenant ownership. Enable only namespaces this tenant is authorized to see.
+
+The chart renders these Roles for `vmInventory.namespaces`. Otherwise grant the producer's ServiceAccount `list` on `virtualmachines` and `virtualmachineinstances` (`kubevirt.io`), `openkubesvms` (`vm.openkubes.io`), and `persistentvolumeclaims` (core API) and `kubevirtmachines` (`infrastructure.cluster.x-k8s.io`) in those namespaces using Roles and RoleBindings. The OpenKubesVM API may be absent on infrastructure hosting only native VMs. The projected inventory excludes raw objects and credential material. Every KubeVirt VirtualMachine is one inventory row; `management` classifies it from verified relationships, never from names alone: `OpenKubes` when its controller reference is an OpenKubesVM whose status records this VM's UID; `CAPK` when the VM carries the cluster-api-provider-kubevirt labels naming a KubevirtMachine of the same name in its own namespace and that KubevirtMachine exists (with a matching `kubevirt://` provider ID when set; CAPK sets no owner reference); `Unverified` when a claimed owner cannot be verified; `KubeVirt` otherwise. The OpenKubesVM and Cluster API types may be absent. Native OS reporting depends on the guest-agent observation.
+
+A complete read reports `observed` with an observation time and up to 100 VMs; a namespace without VMs contributes none, so an empty list is a valid observation. When more VMs exist, the first 100 in namespace and name order are reported with `truncated: true`. The complete serialized observation (the exact compact JSON body sent over Pull or Outbound) is also budgeted to 1 MiB, the Console's Outbound receiver limit: trailing VM rows are dropped deterministically until the snapshot fits, and the inventory is marked `truncated: true`. A cluster that serves no `kubevirt.io` VirtualMachine API (404) reports no inventory, exactly like an unconfigured producer. Permission errors, incomplete supporting lists (instances, OpenKubesVMs, claims) and deadline failures report `unavailable`. Existing queries retain their original payload.

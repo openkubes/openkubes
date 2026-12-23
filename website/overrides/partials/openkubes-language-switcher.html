@@ -1,0 +1,20 @@
+{% set deutsch = language_switcher.lang == 'de' %}
+<details class="ok-language-switcher">
+  <summary class="ok-language-switcher__trigger" aria-label="{{ 'Sprache: Deutsch' if deutsch else 'Language: English' }}">
+    <span class="ok-language-switcher__globe" aria-hidden="true"></span>
+    {{ language_switcher.lang | upper }}
+  </summary>
+  <div class="ok-language-switcher__options">
+    {% for code, name in [('en', 'English'), ('de', 'Deutsch')] %}
+      {% if code == language_switcher.lang %}
+        <span class="ok-language-switcher__option" lang="{{ code }}" aria-current="true">
+          {{ name }} <span aria-hidden="true">✓</span>
+        </span>
+      {% else %}
+        <a class="ok-language-switcher__option" lang="{{ code }}" hreflang="{{ code }}"
+          href="{{ '/?lang=en' if language_switcher.target == '/' else language_switcher.target }}"
+          {% if language_switcher.paired %} rel="alternate"{% endif %}>{{ language_switcher.label }}</a>
+      {% endif %}
+    {% endfor %}
+  </div>
+</details>

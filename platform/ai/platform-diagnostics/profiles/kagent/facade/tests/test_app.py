@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -8,9 +9,7 @@ import yaml
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, FormatChecker
 
-
-os.environ.setdefault("DIAGNOSTICS_BEARER_TOKEN", "profile-a-contract-test")
-
+from consumer_fixture import ISSUER, SUBJECT, fixture_auth, fixture_token
 from app import (
     AgentError,
     Confidence,
@@ -205,9 +204,20 @@ def assert_contract_response(
 
 class HttpContractTests(unittest.TestCase):
     def setUp(self) -> None:
+        auth = patch.object(
+            app.state, "consumer_auth",
+            fixture_auth("ok-ai", "payments", {
+                "other-offline-caller": [
+                    {"operation": "investigate_workload", "namespace": "operations"}
+                ],
+            }),
+        )
+        auth.start()
+        self.addCleanup(auth.stop)
         self.client = TestClient(app)
+        self.addCleanup(self.client.close)
         self.headers = {
-            "Authorization": "Bearer profile-a-contract-test",
+            "Authorization": f"Bearer {fixture_token()}",
             "X-Request-Id": "profile-a-test-request",
         }
 
@@ -219,14 +229,119 @@ class HttpContractTests(unittest.TestCase):
         )
         return payload
 
-    def test_consumer_identity_is_required_and_error_is_correlated(self) -> None:
-        response = self.client.post("/v1/get_platform_health", json={})
-        self.assertEqual(401, response.status_code)
-        payload = response.json()
-        self.assertEqual("unauthorized", payload["code"])
-        self.assertEqual(
-            response.headers["X-Invocation-Id"], payload["invocation_id"]
+    def test_all_operations_reject_missing_identity_before_tool_use(self) -> None:
+        workload = {"cluster": "ok-ai", "namespace": "payments", "workload": "checkout-api"}
+        operations = {
+            "get_platform_health": {"clusters": ["ok-ai"]},
+            "investigate_workload": workload,
+            "collect_diagnostic_evidence": workload,
+        }
+        with (
+            patch("app.invoke_agent", AsyncMock()) as agent,
+            patch("app._call_read_tool", AsyncMock()) as tool,
+        ):
+            for operation, payload in operations.items():
+                with self.subTest(operation=operation):
+                    response = self.client.post(f"/v1/{operation}", json=payload)
+                    self.assertEqual(401, response.status_code)
+                    self.assertEqual("Bearer", response.headers["WWW-Authenticate"])
+                    self.assertEqual("unauthorized", self.assert_correlated(response)["code"])
+            agent.assert_not_called()
+            tool.assert_not_called()
+
+    def test_invalid_claims_are_rejected_before_tool_use(self) -> None:
+        now = int(time.time())
+        cases = {
+            "issuer": {"iss": "https://other.example.test/diagnostics"},
+            "audience": {"aud": "other-resource"},
+            "expired": {"iat": now - 60, "exp": now - 1},
+            "lifetime": {"iat": now, "exp": now + 3600},
+        }
+        with patch("app.invoke_agent", AsyncMock()) as agent:
+            for name, claims in cases.items():
+                with self.subTest(claim=name):
+                    response = self.client.post(
+                        "/v1/get_platform_health", json={"clusters": ["ok-ai"]},
+                        headers={"Authorization": f"Bearer {fixture_token(**claims)}"},
+                    )
+                    self.assertEqual(401, response.status_code)
+                    self.assertEqual('Bearer error="invalid_token"', response.headers["WWW-Authenticate"])
+                    self.assertEqual("unauthorized", self.assert_correlated(response)["code"])
+            agent.assert_not_called()
+
+    def test_out_of_scope_requests_are_denied_before_tool_use(self) -> None:
+        workload = {"cluster": "ok-ai", "namespace": "payments", "workload": "checkout-api"}
+        cases = (
+            ("investigate_workload", workload, "unregistered-offline-caller"),
+            ("get_platform_health", {"clusters": ["ok-ai", "other"]}, SUBJECT),
+            ("investigate_workload", {**workload, "cluster": "other"}, SUBJECT),
+            ("investigate_workload", {**workload, "namespace": "operations"}, SUBJECT),
+            ("collect_diagnostic_evidence", {**workload, "namespace": "operations"}, "other-offline-caller"),
         )
+        with (
+            patch("app.invoke_agent", AsyncMock()) as agent,
+            patch("app._call_read_tool", AsyncMock()) as tool,
+        ):
+            for operation, payload, subject in cases:
+                with self.subTest(operation=operation, payload=payload, subject=subject):
+                    response = self.client.post(
+                        f"/v1/{operation}", json=payload,
+                        headers={"Authorization": f"Bearer {fixture_token(subject)}"},
+                    )
+                    self.assertEqual(403, response.status_code)
+                    self.assertEqual('Bearer error="insufficient_scope"', response.headers["WWW-Authenticate"])
+                    self.assertEqual("forbidden", self.assert_correlated(response)["code"])
+            agent.assert_not_called()
+            tool.assert_not_called()
+
+    def test_live_profile_is_required_before_any_tool_use(self) -> None:
+        with (
+            patch.object(app.state, "consumer_auth", None),
+            patch("app.invoke_agent", AsyncMock()) as agent,
+            patch("app._call_read_tool", AsyncMock()) as tool,
+        ):
+            response = self.client.post("/v1/get_platform_health", headers=self.headers, json={})
+            self.assertEqual(503, self.client.get("/readyz").status_code)
+            self.assertEqual(200, self.client.get("/healthz").status_code)
+            self.assertEqual(503, response.status_code)
+            self.assertEqual("provider_unavailable", self.assert_correlated(response)["code"])
+            agent.assert_not_called()
+            tool.assert_not_called()
+
+    def test_caller_isolation_and_audit_attribution(self) -> None:
+        cases = (
+            (SUBJECT, "payments", 200, "allowed"),
+            ("other-offline-caller", "operations", 200, "allowed"),
+            ("other-offline-caller", "payments", 403, "forbidden"),
+        )
+        with (
+            patch("app._get_workload_pods", AsyncMock(return_value=[])) as tool,
+            self.assertLogs("platform-diagnostics.invocation", level="INFO") as audit,
+        ):
+            for index, (subject, namespace, status, decision) in enumerate(cases):
+                with self.subTest(subject=subject, namespace=namespace):
+                    token = fixture_token(subject)
+                    request_id = f"caller-audit-{index}"
+                    response = self.client.post(
+                        "/v1/investigate_workload",
+                        json={"cluster": "ok-ai", "namespace": namespace, "workload": "checkout-api"},
+                        headers={"Authorization": f"Bearer {token}", "X-Request-Id": request_id},
+                    )
+                    self.assertEqual(status, response.status_code, response.text)
+                    self.assert_correlated(response)
+                    message = audit.records[-1].getMessage()
+                    event = json.loads(message.removeprefix("diagnostics invocation "))
+                    self.assertEqual(subject, event["consumer_id"])
+                    self.assertEqual(ISSUER, event["issuer"])
+                    self.assertEqual(request_id, event["request_id"])
+                    self.assertEqual(response.headers["X-Invocation-Id"], event["invocation_id"])
+                    self.assertEqual("investigate_workload", event["operation"])
+                    self.assertEqual(decision, event["decision"])
+                    self.assertNotIn(token, message)
+            self.assertEqual(
+                ["payments", "operations"],
+                [call.args[0].namespace for call in tool.await_args_list],
+            )
 
     def test_health_maps_ambiguous_provider_state_to_unknown(self) -> None:
         agent_reply = json.dumps(

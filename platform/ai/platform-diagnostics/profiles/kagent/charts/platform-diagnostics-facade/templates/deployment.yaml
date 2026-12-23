@@ -46,11 +46,16 @@ spec:
               value: {{ .Values.kagent.agent | quote }}
             - name: KAGENT_TOOLS_URL
               value: {{ .Values.kagent.toolsUrl | quote }}
+            {{- if .Values.consumerAuth.profileSecretName }}
+            - name: DIAGNOSTICS_AUTH_PROFILE
+              value: /var/run/diagnostics-auth/profile.json
+            {{- else }}
             - name: DIAGNOSTICS_BEARER_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.consumerAuth.secretName | quote }}
                   key: {{ .Values.consumerAuth.secretKey | quote }}
+            {{- end }}
             {{- if .Values.kagent.token }}
             - name: KAGENT_TOKEN
               valueFrom:
@@ -77,7 +82,20 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.consumerAuth.profileSecretName }}
+            - name: consumer-auth
+              mountPath: /var/run/diagnostics-auth
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- with .Values.consumerAuth.profileSecretName }}
+        - name: consumer-auth
+          secret:
+            secretName: {{ . | quote }}
+            items:
+              - key: profile.json
+                path: profile.json
+        {{- end }}
         # readOnlyRootFilesystem is true; give uvicorn/python a writable /tmp.
         - name: tmp
           emptyDir: {}

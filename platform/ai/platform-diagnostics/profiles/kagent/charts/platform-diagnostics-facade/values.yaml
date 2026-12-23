@@ -21,10 +21,10 @@ kagent:
   # token: injected via Secret if kagent auth is enabled (Makefile handles it).
   token: ""
 
-# Consumer identity required by the normative HTTP contract. The referenced
-# Secret is a provider value and must be created by the environment; never put
-# the real bearer token in this public values file.
+# The current image pin uses the legacy Secret reference. A separately
+# approved identity-aware image uses the profile Secret's profile.json key.
 consumerAuth:
+  profileSecretName: ""
   secretName: platform-diagnostics-mcp-consumer
   secretKey: token
 

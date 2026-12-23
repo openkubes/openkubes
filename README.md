@@ -1,238 +1,177 @@
 # OpenKubes
 
-<!-- SHIELDS -->
-![Release](https://img.shields.io/github/v/release/openkubes/openkubes)
-![License](https://img.shields.io/github/license/openkubes/openkubes)
-![Status](https://img.shields.io/badge/status-community--preview-blue)
+**Learn. Provision. Observe. Operate.**
 
-<div align="center">
+OpenKubes is an open-source framework for building sovereign Kubernetes
+platform distributions. Use the OK CLI to provision and operate clusters on
+infrastructure you control.
 
-### Kubernetes is a platform for building platforms.
+<!-- README animation adapted from docs/media/openkubes-hero-light.mp4. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="./docs/media/openkubes-hero-light-poster.webp">
+    <img src="./docs/media/openkubes-cluster-hero.gif" width="760" alt="OpenKubes animation showing infrastructure, management, shared services and AI clusters">
+  </picture>
+</p>
 
-### OpenKubes builds Kubernetes Platform*S*.
+[Install the OK CLI](#install-the-ok-cli) ·
+[Quick Start](#quick-start) ·
+[Explore the ecosystem](#the-openkubes-ecosystem) ·
+[Project website](https://openkubes.org/)
 
-<sub>The capital S is intentional.</sub>
+## Install the OK CLI
 
-*Bare Metal · Edge · On-Premises · Multi-Cloud*
-
-</div>
-
----
-
-> **OpenKubes is a framework for building sovereign Kubernetes platform distributions.**
-> It defines stable contracts between platform layers — and lets the ecosystem provide the implementations.
-
-> *OpenKubes owns the contracts, not the components.*
-
-> **OpenKubes defines the framework. OKP proves it can run.**
-> **OpenKubes Platform (OKP)** is its official reference distribution and conforms to the OpenKubes contracts. Deploy OKP as provided, adapt it, or use OpenKubes to build your own OpenKubes-conformant distribution.
-> → [Naming &amp; terminology](./NAMING.md)
-
----
-
-## Platform Architecture
-
-![OpenKubes Platform Architecture](./docs/openkubes_platform_architecture.svg)
-
----
-
-## The OpenKubes Family
-
-> The mother owns the contracts, not the components. The children do the work.
-
-[![The OpenKubes Family](./docs/openkubes-family.svg)](./docs/openkubes-family.md)
-
-Each repository owns exactly one capability contract — `ok-linux` (Host OS), `ok-cluster` (Cluster Lifecycle), `ok-storage`, `ok-observability`, `ok-gitops`, `ok-apps` — while this repository holds the contracts, the decisions (ADRs), and the [knowledge graph](https://kubernauts.de/en/openkubes/openkubes_knowledge_graph_force_layout.html) that connects them.
-→ Full story: [The OpenKubes Family](./docs/openkubes-family.md)
-
----
-
-## What OpenKubes ships today
+The stable `ok` CLI is available for macOS and Linux on arm64 and amd64.
+With Homebrew, run the following commands. The trust step applies to Homebrew 7
+and later. [Homebrew tap](https://github.com/openkubes/homebrew-tap#readme)
 
 ```bash
-# Provision a Management Cluster
-make new CLUSTER=ok-mgmt TYPE=talos NODE_SELECTOR=ok-infra WORKERS=2
-make bootstrap CLUSTER=ok-mgmt
-bash bootstrap-mgmt.sh   # Crossplane + CAPI + AI Platform XRDs — ~2 min
-
-# Provision a Workload Cluster
-make new CLUSTER=ok-ai TYPE=talos WORKERS=1
-make bootstrap CLUSTER=ok-ai
-make install-storage CLUSTER=ok-ai
-make register-cluster CLUSTER=ok-ai   # wire it into the management plane (ADR-013)
-
-# Deploy Private AI on the workload cluster — from the management cluster
-make deploy CLUSTER=ok-ai   # → Open WebUI + Ollama in ~90 seconds
+brew tap openkubes/tap
+brew update
+brew trust openkubes/tap  # Homebrew 7 and later
+brew install openkubes/tap/ok
+ok version
 ```
 
-That last command submits a `OpenWebUIClaim` to Crossplane on `ok-mgmt`.
-The platform handles the rest. No Helm expertise needed. No manual configuration.
+For direct installation, use the bundle, installer, and checksums from the
+[latest stable OK CLI release](https://github.com/openkubes/ok-cluster/releases/latest).
+See the [installation guide](https://github.com/openkubes/ok-cluster/blob/main/docs/byoh-installation.md)
+for activation, upgrades, and operator requirements.
 
----
+## Quick Start
 
-## Platform Components
-
-| Repository | Contract | Status |
-|---|---|---|
-| [`openkubes/openkubes`](https://github.com/openkubes/openkubes) | Platform Distribution, ADRs, XRDs, AI Platform | ✅ v0.15.0 |
-| [`openkubes/ok-cluster`](https://github.com/openkubes/ok-cluster) | Cluster Lifecycle Contract | ✅ v0.15.0 |
-| [`openkubes/ok-linux`](https://github.com/openkubes/ok-linux) | OS Capability Contract (Talos + Flatcar) | ✅ v0.3.0 |
-| [`openkubes/ok-storage`](https://github.com/openkubes/ok-storage) | Persistent Storage Contract | ✅ v0.2.0 |
-| [`openkubes/ok-local`](https://github.com/openkubes/ok-local) | Local Multipass and Crossplane learning environment | ✅ v0.1.0 |
-| [`openkubes/ok-observability`](https://github.com/openkubes/ok-observability) | Observability Capability Contract | ✅ v0.14.0 (ADR-Platform-018) |
-| `openkubes/ok-gitops` | GitOps Contract | 📋 planned |
-| `openkubes/ok-apps` | Application Contract | 📋 planned |
-
----
-
-## OpenKubes AI — Private GPT, On-Prem, Sovereign
-
-Every workload cluster can receive its own private AI workspace through the same declarative platform that provisions Kubernetes itself.
-
-```yaml
-apiVersion: platform.openkubes.ai/v1alpha1
-kind: OpenWebUIClaim
-metadata:
-  name: my-team
-  namespace: openkubes-system
-spec:
-  clusterRef: ok-ai
-  ollamaEndpoint: http://<ollama-ip>:11434
-  namespace: open-webui
-```
+The Bring Your Own Host (BYOH) quickstart uses three Ubuntu AMD64 hosts for
+management, control plane, and worker roles. Prepare root SSH access, verified
+host fingerprints, and an audit collector. The signed runtime runs on macOS
+arm64 and Linux arm64 or amd64. [BYOH quickstart and prerequisites](https://github.com/openkubes/ok-cluster/blob/main/docs/byoh-quickstart.md)
 
 ```bash
-kubectl apply -f claim.yaml
-# → Open WebUI running in ~90 seconds, connected to GPU-accelerated Ollama
+ok init
+ok up
+ok status
 ```
 
-- Central Ollama with GPU (RTX 4000 Ada, 20GB VRAM) — one GPU, shared across all teams
-- mistral, llama3, codellama — fully on your own infrastructure
-- MCP Connectors for Jira + Confluence — coming next
+`ok init` verifies the signed runtime and saves the installation context.
+Review the plan presented by `ok up` and confirm it to provision the cluster.
+Use `ok status` to check the result. To explore Kubernetes on your workstation,
+start with the [OK Local tutorials](https://github.com/openkubes/ok-local#tutorials).
 
-→ [`platform/ai/README.md`](./platform/ai/README.md)
+## The OpenKubes ecosystem
 
----
+### Released tools and public learning resources
 
-## Architecture Decisions
+| Component | Purpose | Start here |
+| --- | --- | --- |
+| [OpenKubes Academy](https://github.com/openkubes/ok-academy) | Guided lessons and practice in English and German | [Operator Trainer](https://trainer.openkubes.org/) |
+| [OK Local](https://github.com/openkubes/ok-local) · [Oki](https://github.com/openkubes/oki) | Local Kubernetes tutorials and an illustrated guide | [Local tutorials](https://github.com/openkubes/ok-local#tutorials) · [Oki guide](https://oki.openkubes.org/) |
+| [OK Cluster](https://github.com/openkubes/ok-cluster) | The `ok` CLI for provisioning, upgrading, and retiring BYOH clusters | [CLI releases](https://github.com/openkubes/ok-cluster/releases/latest) · [BYOH quickstart](https://github.com/openkubes/ok-cluster/blob/main/docs/byoh-quickstart.md) |
+| [OK Fleet](https://github.com/openkubes/ok-fleet) | The `ok2` terminal UI for viewing Kubernetes fleets | [Fleet documentation](https://github.com/openkubes/ok-fleet#readme) · [Fleet releases](https://github.com/openkubes/ok-fleet/releases/latest) |
+| [OK Linux](https://github.com/openkubes/ok-linux) · [OK Storage](https://github.com/openkubes/ok-storage) · [OK Observability](https://github.com/openkubes/ok-observability) | Host OS profiles, storage contracts, and observability | [OS profiles](https://github.com/openkubes/ok-linux#profiles) · [Storage guide](https://github.com/openkubes/ok-storage#readme) · [Observability docs](https://openkubes.org/observability/) |
 
-OpenKubes is built on 23 documented platform-level decisions:
+### Reference implementations and work in progress
+
+- **[OKLab](https://github.com/openkubes/ok-lab)** and **[OpenKubes BYOH](https://github.com/openkubes/ok-baremetal-byoh)** document the lifecycle runtime and Cluster API provider for existing Linux hosts. [OKLab Day-0 guide](https://github.com/openkubes/ok-lab/blob/main/docs/day0-deployment.md) · [BYOH Advanced Guide](https://openkubes.org/docs/byoh/advanced-guide/)
+- **[OK Console](https://github.com/openkubes/ok-console)** offers a local preview of fleet visibility, workload evidence, and access workflows using recorded fixtures. [Console evaluation guide](https://openkubes.org/console/)
+- **[OK VM](https://github.com/openkubes/ok-vm)** is developing Kubernetes-native VM lifecycle management with KubeVirt. [VM architecture](https://github.com/openkubes/ok-vm/blob/main/docs/architecture.md)
+- **[OK AI](https://openkubes.org/ai/)** documents self-hosted AI services and previews agent integrations. [AI architecture and examples](./platform/ai/README.md)
+
+### Roadmap
+
+The architecture backlog includes a proposed GitOps capability contract and
+proposed virtual-cluster models. Follow the decisions for their status and scope.
+[GitOps ADR](./architecture/decisions/ADR-Platform-011-gitops.md) ·
+[Virtual-cluster models ADR](./architecture/decisions/ADR-Platform-050-virtual-cluster-models.md)
+
+## Architecture
+
+OpenKubes defines versioned contracts for platform capabilities. Each capability
+can use implementation profiles suited to its environment and conformance tests
+for its guarantees. **OpenKubes Platform (OKP)** is the reference distribution.
+[Naming and terminology](./NAMING.md) ·
+[Platform engineering method](./docs/platform-engineering-method.md)
+
+[![OpenKubes platform architecture](./docs/openkubes_platform_architecture.svg)](https://openkubes.org/architecture/)
+
+[OpenKubes project family](./docs/openkubes-family.md) ·
+[Architecture documentation](https://openkubes.org/architecture/) ·
+[ADR index](./architecture/decisions/) ·
+[Knowledge Graph data](./docs/knowledge-graph.json)
+
+See how the contracts apply to storage, ingress, observability, and cluster
+registration in the [Open-RMF integration ADR](./architecture/decisions/ADR-Platform-019-robotics-fleet-orchestration.md).
+
+<details>
+<summary>Selected platform architecture decisions</summary>
+
+See each ADR for its current status and scope.
 
 | ADR | Decision |
-|---|---|
-| [ADR-Platform-001](./architecture/decisions/ADR-Platform-001-contracts-not-components.md) | OpenKubes owns the contracts, not the components |
+| --- | --- |
+| [ADR-Platform-001](./architecture/decisions/ADR-Platform-001-contracts-not-components.md) | Framework ownership of capability contracts |
 | [ADR-Platform-002](./architecture/decisions/ADR-Platform-002-distribution-layer.md) | openkubes/openkubes is the Distribution and Integration Layer |
 | [ADR-Platform-003](./architecture/decisions/ADR-Platform-003-capi-platform-v4.2-prototype.md) | capi-platform-v4.2 is the historical Platform Orchestrator prototype |
 | [ADR-Platform-004](./architecture/decisions/ADR-Platform-004-runner-is-implementation-detail.md) | Runner is an implementation detail — ok-cluster as shared backend |
 | [ADR-Platform-005](./architecture/decisions/ADR-Platform-005-shared-ai-services.md) | Shared AI Services Layer |
 | [ADR-Platform-006](./architecture/decisions/ADR-Platform-006-mgmt-cluster.md) | ok-mgmt as the OpenKubes Management Cluster |
-| [ADR-Platform-007](./architecture/decisions/ADR-Platform-007-capi-responsibility-split.md) | CAPI responsibility split: ok-infra bootstraps, ok-mgmt operates |
-| [ADR-Platform-008](./architecture/decisions/ADR-Platform-008-mgmt-cluster-type.md) | TYPE=talos-mgmt as dedicated cluster type in ok-cluster |
+| [ADR-Platform-007](./architecture/decisions/ADR-Platform-007-capi-responsibility-split.md) | Cluster API responsibility split between infrastructure bootstrap and cluster operations |
+| [ADR-Platform-008](./architecture/decisions/ADR-Platform-008-mgmt-cluster-type.md) | Management-cluster type for Talos |
 | [ADR-Platform-009](./architecture/decisions/ADR-Platform-009-storage-contract.md) | Storage contract — Longhorn as v1 implementation, three storage classes |
-| [ADR-Platform-010](./architecture/decisions/ADR-Platform-010-ingress-contract.md) | Ingress contract — ok-ingress class, Traefik as v1 implementation |
-| [ADR-Platform-011](./architecture/decisions/ADR-Platform-011-gitops.md) | GitOps platform capability *(proposed)* |
-| [ADR-Platform-012](./architecture/decisions/ADR-Platform-012-air-gapped-image-mirroring.md) | Air-gapped image mirroring — ok-linux golden images, no runtime Factory dependency *(proposed)* |
-| [ADR-Platform-013](./architecture/decisions/ADR-Platform-013-workload-cluster-registration.md) | Workload cluster registration contract — one cluster, one name, one credential source |
-| [ADR-Platform-014](./architecture/decisions/ADR-Platform-014-constrained-edge-profile.md) | Constrained edge implementation profile — Constraint Envelope concept *(draft, spike required)* |
-| [ADR-Platform-015](./architecture/decisions/ADR-Platform-015-agentic-ai.md) | Agentic AI capability — Agent Interface Contract, read-only boundary *(proposed)* |
+| [ADR-Platform-010](./architecture/decisions/ADR-Platform-010-ingress-contract.md) | Ingress capability contract and the reference ingress class |
+| [ADR-Platform-011](./architecture/decisions/ADR-Platform-011-gitops.md) | GitOps platform capability |
+| [ADR-Platform-012](./architecture/decisions/ADR-Platform-012-air-gapped-image-mirroring.md) | Air-gapped image mirroring — ok-linux golden images, no runtime Factory dependency |
+| [ADR-Platform-013](./architecture/decisions/ADR-Platform-013-workload-cluster-registration.md) | Workload cluster registration contract and credential ownership |
+| [ADR-Platform-014](./architecture/decisions/ADR-Platform-014-constrained-edge-profile.md) | Constrained edge implementation profile — Constraint Envelope concept |
+| [ADR-Platform-015](./architecture/decisions/ADR-Platform-015-agentic-ai.md) | Agentic AI capability — Agent Interface Contract, read-only boundary |
 | [ADR-Platform-016](./architecture/decisions/ADR-Platform-016-os-capability-contract.md) | OS Capability Contract |
 | [ADR-Platform-017](./architecture/decisions/ADR-Platform-017-constraint-envelopes.md) | Constraint Envelopes — envelope-scoped guarantees |
 | [ADR-Platform-018](./architecture/decisions/ADR-Platform-018-observability-capability.md) | Observability capability — per-cluster stack with provisioning readiness gate |
 | [ADR-Platform-019](./architecture/decisions/ADR-Platform-019-robotics-fleet-orchestration.md) | Robotics Fleet Orchestration — Open-RMF profile on OpenKubes contracts |
-| [ADR-Platform-020](./architecture/decisions/ADR-Platform-020-shared-platform-services.md) | Shared Platform Services capability (ok-shared) — accepted via forcing consumer |
-| [ADR-Platform-021](./architecture/decisions/ADR-Platform-021-read-only-platform-diagnostics-contract.md) | Read-Only Platform Diagnostics Contract *(draft)* |
-| [ADR-Platform-022](./architecture/decisions/ADR-Platform-022-distribution-framework-not-a-distribution.md) | OpenKubes is a distribution framework, not a distribution *(draft)* |
+| [ADR-Platform-020](./architecture/decisions/ADR-Platform-020-shared-platform-services.md) | Shared platform services capability |
+| [ADR-Platform-021](./architecture/decisions/ADR-Platform-021-read-only-platform-diagnostics-contract.md) | Read-Only Platform Diagnostics Contract |
+| [ADR-Platform-022](./architecture/decisions/ADR-Platform-022-distribution-framework-not-a-distribution.md) | OpenKubes framework and platform distributions |
 | [ADR-Platform-023](./architecture/decisions/ADR-Platform-023-capi-infrastructure-providers-as-implementation-profiles.md) | CAPI infrastructure providers as Implementation Profiles |
+| [ADR-Platform-024](./architecture/decisions/ADR-Platform-024-observability-install-as-opt-in-gated-command.md) | Observability install and readiness gate as an opt-in ok-cluster command |
+| [ADR-Platform-025](./architecture/decisions/ADR-Platform-025-datacenter-secret-sync-profile.md) | Datacenter secret-sync profile using Vault and Vault Secrets Operator |
+| [ADR-Platform-026](./architecture/decisions/ADR-Platform-026-vertical-layer.md) | Vertical Layer — ok-robotics / ok-ai / ok-iot as forcing consumers |
+| [ADR-Platform-027](./architecture/decisions/ADR-Platform-027-observability-gate-assurance-scope.md) | Assurance scope of the observability contract gate — control-plane-mediated reachability only |
+| [ADR-Platform-028](./architecture/decisions/ADR-Platform-028-artifact-registry-capability.md) | Artifact Registry Capability — zot as v1 implementation |
+| [ADR-Platform-029](./architecture/decisions/ADR-Platform-029-ok-messaging-capability.md) | ok-messaging capability — broker-agnostic pub/sub &amp; streaming contract |
+| [ADR-Platform-030](./architecture/decisions/ADR-Platform-030-control-plane-execution-model.md) | Cluster Lifecycle Control-Plane Execution Model |
+| [ADR-Platform-031](./architecture/decisions/ADR-Platform-031-ok-mgmt-disaster-recovery.md) | ok-mgmt protection and disaster recovery |
+| [ADR-Platform-032](./architecture/decisions/ADR-Platform-032-openkubes-dbaas.md) | OpenKubes DBaaS — Database Platform Contracts (PostgreSQL reference) |
+| [ADR-Platform-033](./architecture/decisions/ADR-Platform-033-openkubes-okp-single.md) | OpenKubes OKP Single — Capability Placement and Autonomy |
+| [ADR-Platform-034](./architecture/decisions/ADR-Platform-034-ok-up.md) | `ok up` Convergence UX and Authorized Desired-State Transitions |
+| [ADR-Platform-035](./architecture/decisions/ADR-Platform-035-hybrid-intent-and-control-plane-execution.md) | Hybrid Intent and Control-Plane Execution Architecture for cluster lifecycle management |
+| [ADR-Platform-036](./architecture/decisions/ADR-Platform-036-openkubes-console-architecture.md) | Native OpenKubes Console — curated first delivery and evolution toward contract-adaptive UI |
+| [ADR-Platform-037](./architecture/decisions/ADR-Platform-037-console-authentication-and-identity-federation.md) | Console authentication, identity federation, and break-glass access |
+| [ADR-Platform-038](./architecture/decisions/ADR-Platform-038-console-session-store.md) | Console Session Store Contract and PostgreSQL reference profile |
+| [ADR-Platform-040](./architecture/decisions/ADR-Platform-040-openstack-iaas-composition.md) | OpenStack as an optional OpenKubes IaaS composition |
 
-→ [`architecture/decisions/`](./architecture/decisions/)
+</details>
 
----
+## KISS Engineering Manifesto
 
-## Built with OpenKubes
+We build OpenKubes step by step. These principles apply to everyone who
+contributes, people and AI assistants alike.
 
-A framework is only real once someone else builds on it. The contracts already have consumers beyond the core team:
+- Start small. Solve one real problem at a time, with working software over speculative architecture.
+- Add abstractions, dependencies, documents and processes only when a real need justifies them.
+- Keep security, correctness and evidence non-negotiable.
+- Keep issues and pull requests small and clear: one objective, with Goal, Scope and Acceptance Criteria in about 15 lines. Link specifications, ADRs and evidence instead of repeating them.
+- Review for simplicity as well as correctness. Ask: can it be shorter, can it be clearer, do we need it now?
+- Challenge unnecessary complexity, including complexity introduced by AI assistants.
 
-- **Robotics Fleet Orchestration (Open-RMF)** — [ADR-Platform-019](./architecture/decisions/ADR-Platform-019-robotics-fleet-orchestration.md), authored by an external contributor. Open-RMF runs against OpenKubes capability contracts (storage, ingress, observability, cluster registration) instead of its upstream k3s reference stack.
-- **`ok2-rmf`** — an externally owned cluster registered with the platform. Its arrival with a central identity requirement was the forcing consumer that turned [ADR-Platform-020](./architecture/decisions/ADR-Platform-020-shared-platform-services.md) from Draft to Accepted — the contract-first process working as designed.
+We do not need to be perfect from day one. We need to be useful, trustworthy
+and capable of evolving.
 
----
+**Think big. Start small. Learn fast. Build step by step.**
 
-## Why OpenKubes?
+## Community
 
-Most Kubernetes platforms force a choice: cloud flexibility *or* on-prem control.
-OpenKubes gives you both — through a contract-based architecture that runs identically on bare metal, KubeVirt, or cloud.
-
-- **Declarative everything** — clusters, AI workspaces, storage via `kubectl apply`
-- **Self-service** — teams claim their own resources without involving ops
-- **Sovereign** — runs entirely on your hardware, your network, your rules
-- **Extensible** — swap implementations without changing the contract
-- **Production-proven** — 50+ clusters across automotive, industrial, financial environments
-
-> The architecture was developed in a three-way review between Arash Kaffamanesh, Claude (Anthropic) and GPT-4 — two days of ADRs, archaeology of old prototypes, and deliberate design decisions.
-
----
-
-## Quick Start
-
-### Prerequisites
-
-| Tool | Version |
-|---|---|
-| kubectl | latest |
-| clusterctl | latest |
-| helm | ≥ 3.14 |
-| make | ≥ 3.81 |
-| talosctl | latest |
-
-### Bootstrap a full stack
-
-```bash
-# 1. Clone the repos as siblings
-git clone https://github.com/openkubes/openkubes
-git clone https://github.com/openkubes/ok-cluster
-git clone https://github.com/openkubes/ok-linux
-git clone https://github.com/openkubes/ok-storage
-
-# 2. Provision Management Cluster (on your host cluster)
-cd ok-cluster
-NODE_SELECTOR=<infra-node> make new CLUSTER=ok-mgmt TYPE=talos WORKERS=2
-make bootstrap CLUSTER=ok-mgmt
-make kubeconfig CLUSTER=ok-mgmt
-
-# 3. Install management stack
-KUBECONFIG=~/.kube/ok-mgmt.yaml \
-INFRA_KUBECONFIG_PATH=~/.kube/<host-cluster>.yaml \
-OPENKUBES_PATH=../openkubes \
-bash templates/talos-mgmt/bootstrap-mgmt.sh.tpl
-
-# 4. Provision Workload Cluster
-make new CLUSTER=ok-ai TYPE=talos WORKERS=1
-make bootstrap CLUSTER=ok-ai
-make install-storage CLUSTER=ok-ai
-
-# 5. Register the workload cluster with the management plane (ADR-013)
-make register-cluster CLUSTER=ok1-talos
-
-# 6. Deploy Open WebUI from management cluster
-export KUBECONFIG=~/.kube/ok-mgmt.yaml
-kubectl apply -f ../openkubes/platform/ai/open-webui/crossplane/examples/ok-ai.yaml
-```
-
-→ Full guide: [`docs/getting-started/README.md`](./docs/getting-started/README.md)
-
----
-
-## Community & Support
-
-| | |
-|---|---|
-| 🌐 Website | [kubernauts.de](https://kubernauts.de) |
-| 🤖 OpenKubes AI | [kubernauts.de/openkubes-ai](https://kubernauts.de/de/openkubes/openkubes-ai/) |
-| 🌍 Meetup | [meetup.com/kubernauts](https://www.meetup.com/kubernauts/) |
-| 📺 YouTube | [youtube.com/c/kubernautsio](https://www.youtube.com/c/kubernautsio) |
-
----
+Ask questions, report reproducible issues, or contribute to the repository
+that owns the capability. [Community](https://openkubes.org/community/) ·
+[Contributing](./CONTRIBUTING.md) · [Framework issues](https://github.com/openkubes/openkubes/issues)
 
 ## License
 
-[Apache 2.0](./LICENSE) · Built for the Kommunity · Cologne, Germany
+[Apache 2.0](./LICENSE)

@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenKubes Release & Deployment Inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["$schema", "version", "inventoryAsOf", "releases", "deployments", "acceptance"],
+  "properties": {
+    "$schema": {"const": "./inventory.schema.json"},
+    "version": {"const": 1},
+    "inventoryAsOf": {"$ref": "#/$defs/timestamp"},
+    "releases": {"type": "array", "items": {"$ref": "#/$defs/release"}},
+    "deployments": {"type": "array", "items": {"$ref": "#/$defs/deployment"}},
+    "acceptance": {"type": "array", "items": {"$ref": "#/$defs/acceptance"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$"},
+    "releaseId": {"type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9][a-z0-9.-]*$"},
+    "evidenceId": {"type": "string", "pattern": "^ee-[a-z0-9][a-z0-9-]*$"},
+    "revision": {"type": "integer", "minimum": 1},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "publicUrl": {"type": "string", "pattern": "^https://github\\.com/openkubes/[^\\s]+$"},
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "digest": {"$ref": "#/$defs/digest"},
+        "url": {"$ref": "#/$defs/publicUrl"},
+        "ref": {"type": "string", "pattern": "^ghcr\\.io/openkubes/[^\\s]+$"},
+        "verification": {"enum": ["verified", "checksum-only"]},
+        "platformDigests": {
+          "type": "object",
+          "propertyNames": {"enum": ["linux/amd64", "linux/arm64"]},
+          "additionalProperties": {"$ref": "#/$defs/digest"}
+        }
+      }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "component", "repository", "version", "commit", "merge", "includedPRs", "publication", "qualification"],
+      "properties": {
+        "id": {"$ref": "#/$defs/releaseId"},
+        "component": {"enum": ["cli", "cli-source", "console", "console-demo", "producer", "installer", "helm-chart", "ok-vm", "platform-source"]},
+        "repository": {"type": "string", "pattern": "^openkubes/[a-z0-9-]+$"},
+        "version": {"$ref": "#/$defs/text"},
+        "commit": {"$ref": "#/$defs/commit"},
+        "merge": {"enum": ["on-main", "equivalent-merged-tree", "not-on-main", "unverified"]},
+        "mergedTreeCommit": {"$ref": "#/$defs/commit"},
+        "runtimeCommit": {"$ref": "#/$defs/commit"},
+        "tag": {"$ref": "#/$defs/text"},
+        "comparedWith": {"$ref": "#/$defs/text"},
+        "includedPRs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/revision"}},
+        "publication": {"$ref": "#/$defs/publication"},
+        "qualification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["passed", "failed", "partial", "unverified"]},
+            "scope": {"$ref": "#/$defs/text"}
+          }
+        },
+        "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+        "limitations": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "evidenceIds": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/evidenceId"}}
+      }
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "signature", "registryManifest"],
+      "properties": {
+        "status": {"enum": ["published", "private-candidate", "hosted-ci", "unverified"]},
+        "signature": {"enum": ["verified", "checksum-only", "not-found", "unverified"]},
+        "registryManifest": {"enum": ["reachable", "not-found", "not-checked", "unverified"]},
+        "releaseUrl": {"$ref": "#/$defs/publicUrl"},
+        "publishedAt": {"$ref": "#/$defs/timestamp"},
+        "workflows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "conclusion"],
+            "properties": {
+              "url": {"$ref": "#/$defs/publicUrl"},
+              "conclusion": {"$ref": "#/$defs/id"}
+            }
+          }
+        }
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "environment", "workload", "status", "releases"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "environment": {"$ref": "#/$defs/id"},
+        "workload": {"$ref": "#/$defs/id"},
+        "status": {"enum": ["current", "historical", "rolled-back", "retained-template"]},
+        "releases": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/releaseId"}},
+        "revision": {"$ref": "#/$defs/revision"},
+        "image": {"type": "string", "pattern": "^ghcr\\.io/openkubes/[a-z0-9/-]+@sha256:[0-9a-f]{64}$"},
+        "configurationChanges": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["commit", "pullRequest", "appliedAt", "summary", "evidenceId"],
+            "properties": {
+              "commit": {"$ref": "#/$defs/commit"},
+              "pullRequest": {"$ref": "#/$defs/publicUrl"},
+              "appliedAt": {"$ref": "#/$defs/timestamp"},
+              "summary": {"$ref": "#/$defs/text"},
+              "evidenceId": {"$ref": "#/$defs/evidenceId"}
+            }
+          }
+        }
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "scope", "evidenceId"],
+      "anyOf": [{"required": ["deploymentIds"]}, {"required": ["releaseIds"]}],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "status": {"enum": ["accepted", "testing-approved", "partial"]},
+        "scope": {"$ref": "#/$defs/text"},
+        "evidenceId": {"$ref": "#/$defs/evidenceId"},
+        "recordedAt": {"$ref": "#/$defs/timestamp"},
+        "deploymentIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "releaseIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/releaseId"}}
+      }
+    }
+  }
+}

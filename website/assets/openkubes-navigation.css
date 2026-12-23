@@ -1,0 +1,101 @@
+.ok-global-nav{background:#101c30;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;position:sticky;top:0;z-index:1000;padding:.75rem 1.5rem;box-sizing:border-box;border-bottom:1px solid #34465f}
+.ok-global-nav *{box-sizing:border-box}
+.ok-global-nav__inner{max-width:1160px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.ok-global-nav__brand{display:flex;align-items:center;gap:.6rem;color:#fff!important;font-weight:750;font-size:1.05rem;text-decoration:none!important}
+.ok-global-nav__links{display:flex;align-items:center;gap:.25rem;flex-wrap:wrap}
+.ok-global-nav__links a{color:#e2e8f0!important;text-decoration:none!important;border-radius:.4rem;padding:.43rem .65rem;font-size:.88rem;font-weight:600;white-space:nowrap}
+.ok-global-nav__links a:hover,.ok-global-nav__links a:focus-visible{background:#273955;color:#fff!important}
+.ok-global-nav__links a[aria-current=page]{background:#284d80;color:#fff!important}
+@media(max-width:720px){.ok-global-nav{padding:.65rem 1rem}.ok-global-nav__inner{justify-content:center}.ok-global-nav__links{justify-content:center}.ok-global-nav__links a{font-size:.83rem;padding:.4rem .48rem}}
+
+/* Repository icon remains aligned after Community on desktop and mobile. */
+.ok-global-nav__github{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:38px;min-height:38px;padding:.45rem;color:#e2e8f0!important;border-radius:.45rem;text-decoration:none!important}
+.ok-global-nav__github:hover,.ok-global-nav__github:focus-visible{background:#273955;color:#fff!important}
+.ok-global-nav__github:focus-visible{outline:2px solid #76d1ff;outline-offset:2px}
+.ok-global-nav__github svg{display:block;width:20px;height:20px}
+
+/* Social links: GitHub, Slack and X form one compact responsive icon row. */
+.ok-global-nav__slack,.ok-global-nav__x{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:38px;min-height:38px;padding:.45rem;color:#e2e8f0!important;border-radius:.45rem;text-decoration:none!important}
+.ok-global-nav__slack:hover,.ok-global-nav__slack:focus-visible,.ok-global-nav__x:hover,.ok-global-nav__x:focus-visible{background:#273955;color:#fff!important}
+.ok-global-nav__slack:focus-visible,.ok-global-nav__x:focus-visible{outline:2px solid #76d1ff;outline-offset:2px}
+.ok-global-nav__slack svg,.ok-global-nav__x svg{display:block;width:20px;height:20px}
+@media(max-width:720px){.ok-global-nav__github,.ok-global-nav__slack,.ok-global-nav__x{min-width:36px;min-height:36px}}
+
+/* Keep the navigation and social icons together instead of distributing each icon across the header. */
+.ok-global-nav__inner{justify-content:flex-start;gap:.25rem}
+.ok-global-nav__links{margin-left:auto}
+.ok-global-nav__socials{display:flex;align-items:center;justify-content:center;gap:.12rem;margin-left:.25rem;flex:0 0 auto}
+@media(max-width:720px){.ok-global-nav__links{margin-left:0}.ok-global-nav__socials{margin-left:.1rem}}
+
+/* Bluesky completes the compact community icon group. */
+.ok-global-nav__bluesky{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:38px;min-height:38px;padding:.45rem;color:#e2e8f0!important;border-radius:.45rem;text-decoration:none!important}
+.ok-global-nav__bluesky:hover,.ok-global-nav__bluesky:focus-visible{background:#273955;color:#fff!important}
+.ok-global-nav__bluesky:focus-visible{outline:2px solid #76d1ff;outline-offset:2px}
+.ok-global-nav__bluesky svg{display:block;width:20px;height:20px}
+@media(max-width:720px){.ok-global-nav__bluesky{min-width:36px;min-height:36px}}
+
+/* Normalize Bluesky with the other monochrome social glyphs.
+   Explicit SVG fill also overrides theme-level SVG/anchor coloring. */
+.ok-global-nav .ok-global-nav__bluesky,
+.ok-global-nav .ok-global-nav__bluesky svg,
+.ok-global-nav .ok-global-nav__bluesky svg path{
+  color:#e2e8f0!important;
+  fill:#e2e8f0!important;
+}
+.ok-global-nav .ok-global-nav__bluesky svg{
+  width:18px;
+  height:18px;
+  transform:translateY(1px);
+}
+.ok-global-nav .ok-global-nav__bluesky:hover svg,
+.ok-global-nav .ok-global-nav__bluesky:hover svg path,
+.ok-global-nav .ok-global-nav__bluesky:focus-visible svg,
+.ok-global-nav .ok-global-nav__bluesky:focus-visible svg path{
+  color:#fff!important;
+  fill:#fff!important;
+}
+
+
+/* Wide desktop header: three deliberate columns prevent the social group
+   from being wrapped below the brand by the flex layout. Keep the navigation
+   aligned with the end of its flexible middle column, including on ultrawide
+   monitors. Narrower viewports continue using the existing responsive flex
+   layout so we do not change the compact navigation behavior. */
+@media (min-width:1080px){
+  .ok-global-nav__inner{
+    max-width:1360px;
+    display:grid;
+    grid-template-columns:max-content minmax(0,1fr) max-content;
+    align-items:center;
+    column-gap:1rem;
+  }
+  .ok-global-nav__links{
+    margin-left:0;
+    justify-content:flex-end;
+    flex-wrap:nowrap;
+    min-width:0;
+  }
+  .ok-global-nav__socials{
+    margin-left:0;
+    flex-wrap:nowrap;
+    white-space:nowrap;
+  }
+}
+
+/* Keep the shared navigation visible while scrolling.
+   The legacy homepage has no separate Material header, so it sticks at 0.
+   Material content pages retain their compact search/header bar above it. */
+.ok-global-nav--material{
+  position:sticky;
+  top:var(--md-header-height, 2.4rem);
+  z-index:1001;
+}
+
+/* Knowledge and Research: retain the compact wide layout at intermediate desktop sizes. */
+@media (min-width:1080px) and (max-width:1399px){
+  .ok-global-nav__inner{column-gap:.35rem}
+  .ok-global-nav__links{gap:0}
+  .ok-global-nav__links a{font-size:.78rem;padding:.4rem .38rem}
+  .ok-global-nav__socials{gap:0}
+  .ok-global-nav__github,.ok-global-nav__slack,.ok-global-nav__x,.ok-global-nav__bluesky{min-width:32px;padding:.3rem}
+}

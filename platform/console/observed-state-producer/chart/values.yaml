@@ -1,0 +1,28 @@
+image: ""
+clusterName: ""
+environmentId: ""
+tenantId: ""
+tls:
+  existingSecret: ""
+  # Optional: a public ConfigMap containing client-ca.crt. Leave unset to use the Secret.
+  # clientCaConfigMap: producer-client-ca
+ingress:
+  from: []
+outbound: null
+workloadInventory: {}
+# Optional read-only VirtualMachine inventory: one to sixteen namespaces on this cluster. The producer
+# reports at most 100 VMs and marks the inventory truncated when more exist. A cluster without
+# KubeVirt reports no inventory.
+vmInventory: {}
+clusterApiLifecycle: {}
+hosting: null
+# workload: this cluster is a workload cluster and the management plane is a separate, unobserved identity.
+# management: this cluster is itself the OpenKubes management plane (any Kubernetes distribution, Kind included).
+clusterRole: workload
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi

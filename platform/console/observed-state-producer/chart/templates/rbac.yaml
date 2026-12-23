@@ -1,0 +1,132 @@
+{{- $name := .Release.Name -}}
+{{- $namespace := .Release.Namespace -}}
+{{- $globalName := printf "%s-%s-observer" $namespace $name -}}
+{{- $hosting := .Values.hosting | default dict -}}
+{{- $hostingDeployments := concat (list (default $name $hosting.deployment)) (default (list) $hosting.placementDeployments) | uniq -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $globalName }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames: [kube-system]
+    verbs: [get]
+  - nonResourceURLs: [/version]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $globalName }}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $globalName }}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: {{ $hostingDeployments | toJson }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}}
+{{- range $scope, $deployments := .Values.workloadInventory }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $globalName }}-inventory
+  namespace: {{ $scope }}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: {{ $deployments | toJson }}
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $globalName }}-inventory
+  namespace: {{ $scope }}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-inventory}
+{{- end }}
+{{- range (.Values.vmInventory | default dict).namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $globalName }}-vm-inventory
+  namespace: {{ . }}
+rules:
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines, virtualmachineinstances]
+    verbs: [list]
+  - apiGroups: [vm.openkubes.io]
+    resources: [openkubesvms]
+    verbs: [list]
+  - apiGroups: [infrastructure.cluster.x-k8s.io]
+    resources: [kubevirtmachines]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $globalName }}-vm-inventory
+  namespace: {{ . }}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-vm-inventory}
+{{- end }}
+{{- $clusterApiUIDs := dict }}
+{{- range $scope, $clusters := .Values.clusterApiLifecycle }}
+{{- range $cluster, $uid := $clusters }}
+{{- if hasKey $clusterApiUIDs $uid }}
+{{- fail "clusterApiLifecycle requires unique Cluster UIDs" }}
+{{- end }}
+{{- $_ := set $clusterApiUIDs $uid true }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $globalName }}-cluster-api
+  namespace: {{ $scope }}
+rules:
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters]
+    resourceNames: {{ keys $clusters | sortAlpha | toJson }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $globalName }}-cluster-api
+  namespace: {{ $scope }}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-cluster-api}
+{{- end }}
+{{- if gt (len $clusterApiUIDs) 3 }}
+{{- fail "clusterApiLifecycle supports at most three Cluster resources" }}
+{{- end }}

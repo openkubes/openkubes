@@ -1,0 +1,84 @@
+Home: Startseite
+Getting Started: Erste Schritte
+Features: Funktionen
+Open Universe: Open Universe
+Overview: Übersicht
+Full Family & Technology Guide: Projektfamilie und Technologien
+Architecture: Architektur
+Lifecycle Engine: Lifecycle Engine
+Security First: Security First
+Architecture Series: Architekturserie
+Series Overview: Übersicht der Serie
+The Sovereign Kubernetes Stack: Der souveräne Kubernetes-Stack
+Context Grounds: Kontextgrundlagen
+Autonomous Software Engineering: Autonome Softwareentwicklung
+CAPI Overview: CAPI-Übersicht
+CAPI Architecture Blueprint: CAPI-Architekturentwurf
+CAPI Architecture Decisions: CAPI-Architekturentscheidungen
+ADR-CAPI-001 Management Topologies: ADR-CAPI-001 Management-Topologien
+ADR-CAPI-002 Git Source of Truth: ADR-CAPI-002 Git als maßgebliche Quelle
+ADR-CAPI-003 Ownership and Fencing: ADR-CAPI-003 Zuständigkeit und Fencing
+ADR-CAPI-004 Disposable Bootstrap: ADR-CAPI-004 Temporärer Bootstrap
+ADR-CAPI-005 Git and Velero Recovery: ADR-CAPI-005 Wiederherstellung mit Git und Velero
+ADR-CAPI-006 Blue/Green Handover: ADR-CAPI-006 Blue/Green-Übergabe
+ADR-CAPI-007 Disaster Recovery: ADR-CAPI-007 Disaster Recovery
+BYOH Advanced Guide: Vertiefender BYOH-Leitfaden
+Introduction: Einführung
+Infrastructure Requirements: Infrastrukturanforderungen
+Management Cluster: Management-Cluster
+Host Registration: Host-Registrierung
+Cluster Provisioning: Cluster-Bereitstellung
+Networking: Netzwerk
+Cluster Operations: Cluster-Betrieb
+In-Place Upgrade: In-Place-Upgrade
+Safety & Recovery: Sicherheit und Wiederherstellung
+Cluster Lifecycle: Cluster-Lebenszyklus
+Validation & Limitations: Validierung und Grenzen
+Knowledge: Wissen
+Research: Forschung
+Security & Trust: Sicherheit und Vertrauen
+Research Paper 001 — Policy-Bounded Autonomy: Forschungsarbeit 001 – Richtliniengebundene Autonomie
+Experiments & Evidence: Experimente und Nachweise
+OK AI: OK AI
+AI Roadmap: KI-Roadmap
+Chat UI Preview: Vorschau der Chat-Oberfläche
+Open WebUI: Open WebUI
+OpenClaw: OpenClaw
+kagent & Platform Diagnostics: kagent und Plattformdiagnostik
+Agentic Operations: Agentengestützter Betrieb
+Agentic Operations Hands-on: Praxisübung für agentengestützten Betrieb
+AI Glossary: KI-Glossar
+OK Observability: OK Observability
+Observability Stack: Observability-Stack
+Capability Contract: Funktionsvertrag
+Installation & Verification: Installation und Überprüfung
+OK Console: OK Console
+Local Kind Installation: Lokale Installation mit kind
+Tutorials: Anleitungen
+HITL & HOTL — AI-Driven Kubernetes Recovery: HITL und HOTL – KI-gestützte Kubernetes-Wiederherstellung
+OK CLI v1.0.1 Getting Started: Erste Schritte mit OK CLI v1.0.1
+Local CAPD Developer Environment: Lokale CAPD-Entwicklungsumgebung
+Developer Workspace: Entwicklungsumgebungen
+Your First AI Coding Workspace: Ihre erste KI-Entwicklungsumgebung
+Architecture & Contract: Architektur und Vertrag
+OpenCode & Coding Agents: OpenCode und Coding-Agenten
+Validation & Roadmap: Validierung und Roadmap
+Blog: Blog
+"Kubeception V2: Kubernetes Inside Kubernetes": "Kubeception V2: Kubernetes in Kubernetes"
+Bring Your Own Host. Keep Your Own Host.: Eigene Hosts mitbringen und behalten
+Why We Built the OpenKubes BYOH Controller: Warum wir den OpenKubes-BYOH-Controller entwickelt haben
+"NVIDIA Confidential Containers: Who Controls the Agent?": "NVIDIA Confidential Containers: Wer kontrolliert den Agenten?"
+If We Built Kubernetes Today: Wenn wir Kubernetes heute bauen würden
+OpenShell Meets OpenKubes: OpenShell trifft OpenKubes
+Learn from BEAM. Build on OpenKubes.: Von BEAM lernen, auf OpenKubes aufbauen
+"Developer Workspaces: Bounded Authority for Coding Agents": "Entwicklungsumgebungen: Begrenzte Befugnisse für Coding-Agenten"
+Vault Secret Contract: Vault-Secret-Vertrag
+The Contract is the Guardrail: Der Vertrag als Leitplanke
+The Immortal Mind: Das dauerhafte Wissen
+The Immortal Platform: Die widerstandsfähige Plattform
+Kubernetes Anywhere: Kubernetes überall
+Community: Community
+How to update the docs: Dokumentation aktualisieren
+Legal: Rechtliches
+Imprint: Impressum
+Privacy Notice: Datenschutzhinweise

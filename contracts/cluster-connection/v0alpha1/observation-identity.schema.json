@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openkubes.io/schemas/cluster-connection/v0alpha1/observation-identity.schema.json",
+  "title": "Kubernetes Cluster Identity v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kubeSystemUid"],
+  "properties": {
+    "schema": {"const": "openkubes.cluster-identity/v1"},
+    "kubeSystemUid": {"type": "string", "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}
+  }
+}

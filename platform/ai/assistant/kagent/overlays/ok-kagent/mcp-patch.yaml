@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openkubes-docs-search
+  namespace: openkubes-assistant
+spec:
+  template:
+    spec:
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: docs-search
+          image: ghcr.io/openkubes/docs-search@sha256:013ecff99e7db43a8d7d05c0d17e5385dac22254403561905b189a2bc9c2afb1

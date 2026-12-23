@@ -1,0 +1,270 @@
+:root {
+  --md-primary-fg-color: #101c30;
+  --md-primary-fg-color--light: #273955;
+  --md-primary-fg-color--dark: #101c30;
+  --md-accent-fg-color: #0969da;
+}
+.md-header { background: #101c30; }
+
+.md-main__inner { margin-top: 1.2rem; }
+.md-content h1 { font-weight: 650; color: #1f2328; }
+.md-content h2 { font-weight: 550; }
+.md-sidebar { font-size: .86rem; }
+.md-typeset a { color: #0969da; }
+.md-typeset a:hover { color: #074c9e; }
+.ok-global-nav { width: 100%; }
+.ok-global-nav--material .ok-global-nav__inner { justify-content: flex-end; }
+@media (max-width: 720px) {
+  .md-main__inner { margin-top: .6rem; }
+}
+
+/* Material keeps its search and accessible controls in the upper row.
+   The primary navigation uses a simple text wordmark with no image. */
+.md-header__button.md-logo, .md-header__title { display: none; }
+.md-header__inner { justify-content: flex-end; }
+.ok-global-nav--material .ok-global-nav__inner { justify-content: space-between; }
+.ok-global-nav__brand--text {
+  color: #ffffff !important;
+  font-size: 1.25rem;
+  font-weight: 750;
+  line-height: 1.4;
+  letter-spacing: -.025em;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .ok-global-nav__brand--text { font-size: 1.1rem; }
+}
+
+/* OK AI roadmap: isolated responsive cards, including dark Material palette. */
+.ok-ai-roadmap{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;margin:1.8rem 0 2rem}
+.ok-ai-roadmap__card{min-width:0;display:flex;flex-direction:column;gap:.7rem;position:relative;padding:1.45rem;border:1px solid var(--md-default-fg-color--lightest,#e2e8f0);border-radius:1rem;background:var(--md-default-bg-color,#fff);box-shadow:0 12px 35px rgba(18,40,73,.07);overflow:hidden}
+.ok-ai-roadmap__card--docs{border-color:#77d8af;box-shadow:0 13px 34px rgba(9,140,90,.1)}
+.ok-ai-roadmap__card--diagnostics{border-top:3px solid #3b82f6}
+.ok-ai-roadmap__card--operations{border-top:3px solid #8061d7}
+.ok-ai-roadmap__top{display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem;flex-wrap:wrap}
+.ok-ai-roadmap__icon{display:grid;place-items:center;width:3rem;height:3rem;font-size:1.4rem;border-radius:.85rem;background:#eafaf2}
+.ok-ai-roadmap__card--diagnostics .ok-ai-roadmap__icon{background:#eaf2ff}
+.ok-ai-roadmap__card--operations .ok-ai-roadmap__icon{background:#f2ecff}
+.ok-ai-roadmap__status{display:inline-block;padding:.32rem .6rem;font-size:.65rem;line-height:1.35;font-weight:700;border-radius:999px;background:#dff9eb;color:#075b38;max-width:100%}
+.ok-ai-roadmap__status--planned{background:var(--md-code-bg-color,#edf1f6);color:var(--md-default-fg-color--light,#536275)}
+.md-typeset .ok-ai-roadmap__phase{margin:.35rem 0 0;font-size:.75rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:var(--md-default-fg-color--light,#667085)}
+.md-typeset .ok-ai-roadmap__card h2{margin:0;font-size:1.18rem;font-weight:750;line-height:1.25;color:var(--md-default-fg-color,#17243b)}
+.md-typeset .ok-ai-roadmap__card p:not(.ok-ai-roadmap__phase){margin:0;font-size:.79rem;line-height:1.7}
+.md-typeset .ok-ai-roadmap__boundary{padding:.7rem .8rem;border-radius:.55rem;background:var(--md-code-bg-color,#f3f6fa);font-weight:600}
+.md-typeset .ok-ai-roadmap__card a{margin-top:auto;font-size:.76rem;font-weight:700;padding-top:.5rem}
+@media(max-width:1100px){.ok-ai-roadmap__card{padding:1.2rem}}
+@media(min-width:1101px){.md-content:has(.ok-ai-roadmap) .md-content__inner{max-width:70rem}.md-content:has(.ok-ai-roadmap){min-width:0}}
+
+/* Blog editorial provenance, rendered from explicit metadata or Git history. */
+.md-typeset .ok-editorial-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem .5rem;
+  align-items: baseline;
+  margin: .35rem 0 1.25rem;
+  color: var(--md-default-fg-color--light, #52657d);
+  font-size: .72rem;
+  line-height: 1.6;
+}
+.md-typeset .ok-editorial-dates time { font-variant-numeric: tabular-nums; }
+.md-typeset .ok-editorial-dates__separator { opacity: .65; }
+@media (max-width: 600px) {
+  .md-typeset .ok-editorial-dates { font-size: .68rem; }
+}
+
+
+/* Compact, clickable model comparison in the Security First architecture article. */
+.ok-security-models-figure {
+  width: 75%;
+  max-width: 760px;
+  margin: 1.5rem auto 1.25rem;
+  text-align: center;
+}
+.ok-security-models-figure a {
+  display: block;
+}
+.ok-security-models-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.6rem;
+  border: 1px solid rgba(91, 132, 173, 0.24);
+}
+.ok-security-models-figure p {
+  margin: 0.65rem 0 0;
+  color: #586e86;
+}
+@media (max-width: 768px) {
+  .ok-security-models-figure {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+/* GitHub-renderable Markdown images: MkDocs rewrites relative .svg links. */
+.md-typeset a:has(> img[src*="policy-bounded-autonomy.svg"]) {
+  display:block;width:92%;max-width:1000px;margin:1.4rem auto 0;
+}
+.md-typeset a:has(> img[src*="policy-bounded-autonomy.svg"]) > img {
+  display:block;width:100%;height:auto;border-radius:.65rem;
+  border:1px solid rgba(91,132,173,.23);background:#fff;
+}
+.md-typeset .md-content__inner > p:has(a > img[src*="policy-bounded-autonomy.svg"]) {
+  text-align:center;
+}
+@media(max-width:768px){
+  .md-typeset a:has(> img[src*="policy-bounded-autonomy.svg"]){width:100%;max-width:none}
+}
+
+/* Enlarged Research SVG: in-page, accessible modal; no navigation or scroll position loss. */
+.ok-research-lightbox {
+  width: min(96vw, 1800px);
+  max-width: 96vw;
+  max-height: 94vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #9fb5d2;
+  border-radius: .75rem;
+  background: #fff;
+  box-shadow: 0 18px 60px rgba(9, 20, 42, .25);
+}
+.ok-research-lightbox::backdrop { background: rgba(8, 20, 41, .78); }
+.ok-research-lightbox__inner { position: relative; max-height: 94vh; overflow: auto; padding: 3.25rem .65rem .8rem; }
+.ok-research-lightbox__close {
+  position: sticky; top: -2.55rem; float: right; z-index: 2;
+  padding: .42rem .8rem; margin: -.35rem .45rem .2rem 0;
+  border: 1px solid #b91c1c; border-radius: .4rem;
+  background: #dc2626; color: #fff; font: 600 .9rem system-ui, sans-serif;
+  cursor: pointer;
+}
+.ok-research-lightbox__close:hover { background: #b91c1c; border-color: #991b1b; }
+.ok-research-lightbox__close:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+.ok-research-lightbox__image { display: block; width: max(100%, 1040px); height: auto; }
+@media(max-width:768px) {
+  .ok-research-lightbox { width: 98vw; max-width: 98vw; max-height: 92vh; }
+  .ok-research-lightbox__inner { max-height: 92vh; }
+  .ok-research-lightbox__image { width: max(100%, 980px); }
+}
+
+/* Shared diagram lightbox: SVGs in rendered article content, not logos or chrome. */
+.md-content .ok-svg-lightbox-trigger,
+.md-content a[href$=".svg"]:has(> img[src$=".svg"]) {
+  cursor: zoom-in;
+}
+.md-content .ok-svg-lightbox-trigger:focus-visible,
+.md-content a[href$=".svg"]:has(> img[src$=".svg"]):focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 4px;
+  border-radius: .5rem;
+}
+.ok-research-lightbox__image { max-width: none; }
+
+/* OK AI v2: four independent agent tracks, responsive 2x2 desktop layout. */
+.ok-ai-roadmap{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.ok-ai-roadmap__card--security{border-top:3px solid #eaa461}
+.ok-ai-roadmap__card--security .ok-ai-roadmap__icon{background:#fff4e5}
+.ok-ai-roadmap__card--operations{border-top-color:#8966db}
+.md-typeset .ok-ai-roadmap__milestone{font-size:.72rem;line-height:1.55;color:var(--md-default-fg-color--light,#536275)}
+.md-typeset .ok-ai-roadmap__card h2{font-size:1.12rem}
+@media(max-width:950px){.ok-ai-roadmap{grid-template-columns:minmax(0,1fr)}}
+.md-content a[href$="ai-four-agents-security-architecture.svg"]>img{display:block;width:100%;height:auto;border:1px solid #bcd0e5;border-radius:.65rem;background:#fff}
+
+/* AI Roadmap v2.1: concise, equal-height cards with clear mobile and desktop hierarchy. */
+.ok-ai-roadmap{gap:.85rem;margin:1.1rem 0 1.6rem}
+.ok-ai-roadmap__card{gap:.45rem;padding:1.05rem 1.15rem;box-shadow:0 7px 22px rgba(18,40,73,.05)}
+.ok-ai-roadmap__top{align-items:center}
+.ok-ai-roadmap__icon{width:2.35rem;height:2.35rem;font-size:1.1rem;border-radius:.65rem}
+.md-typeset .ok-ai-roadmap__card h3{margin:.1rem 0;font-size:1.09rem;line-height:1.3;font-weight:750}
+.md-typeset .ok-ai-roadmap__card p:not(.ok-ai-roadmap__phase){margin:0;font-size:.75rem;line-height:1.48}
+.md-typeset .ok-ai-roadmap__card p.ok-ai-roadmap__phase{margin:0;font-size:.64rem;letter-spacing:.07em;text-transform:uppercase;font-weight:700;color:var(--md-default-fg-color--light,#667085)}
+.md-typeset .ok-ai-roadmap__card p.ok-ai-roadmap__boundary{padding:.55rem .65rem;border-radius:.5rem;background:var(--md-code-bg-color,#f3f6fa);font-weight:400}
+.md-typeset .ok-ai-roadmap__card a{font-size:.72rem;margin-top:auto;padding-top:.35rem}
+.ok-ai-roadmap__status{font-size:.59rem;padding:.25rem .48rem}
+.ok-ai-oversight{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;margin:1rem 0 1.25rem}
+.ok-ai-oversight__item{border:1px solid #95bfe9;border-radius:.7rem;padding:1rem 1.1rem;background:rgba(48,129,207,.055)}
+.ok-ai-oversight__item--future{border-color:#e9bb7c;background:rgba(227,151,50,.06)}
+.md-typeset .ok-ai-oversight__item h3{font-size:1rem;margin:0 0 .45rem}
+.md-typeset .ok-ai-oversight__item p{margin:.4rem 0;font-size:.78rem;line-height:1.5}
+.md-typeset .ok-ai-oversight__example{color:var(--md-default-fg-color--light,#526275)}
+@media(max-width:900px){.ok-ai-roadmap,.ok-ai-oversight{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:901px){.ok-ai-roadmap{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.ok-ai-roadmap__card{padding:.9rem}.ok-ai-oversight__item{padding:.85rem}}
+
+/* BYOH source-owned diagrams: use the available article width, including mobile. */
+.md-content a[href*="/advanced-guide/images/"]:has(> img),
+.md-content a[href^="../images/"]:has(> img) { display: block; max-width: 100%; }
+.md-content a[href*="/advanced-guide/images/"] > img,
+.md-content a[href^="../images/"] > img { display: block; width: 100%; height: auto; }
+
+/* Features: responsive capability overview, no additional runtime dependencies. */
+.md-typeset .ok-features-hero,.md-typeset .ok-features-ecosystem{padding:clamp(1rem,3vw,1.8rem);border:1px solid #c4dfe9;border-radius:.8rem;background:#eff8fc;color:#17365b;margin:1rem 0 1.8rem}
+.md-typeset .ok-features-hero h2,.md-typeset .ok-features-ecosystem h3{color:#17365b;font-weight:750;margin:.3rem 0 .6rem}
+.md-typeset .ok-features-kicker{color:#076e79;font-size:.7rem;letter-spacing:.07em;font-weight:750;margin:0}
+.ok-features-actions{display:flex;flex-wrap:wrap;gap:.65rem}
+.md-typeset .ok-features-actions a{display:inline-block;padding:.5rem .8rem;border:1px solid #2375a5;border-radius:.4rem;color:#18598b;font-weight:650}
+.md-typeset .ok-features-actions a.ok-features-primary{background:#17689b;color:#fff}
+.ok-features-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem;margin:1rem 0 1.6rem}
+.md-typeset .ok-feature-card,.md-typeset .ok-feature-model{display:flex;flex-direction:column;gap:.5rem;min-width:0;padding:1rem;border:1px solid #c4dfe9;border-radius:.75rem;background:var(--md-default-bg-color,#fff);box-shadow:0 4px 16px rgba(23,54,91,.045)}
+.ok-feature-icon{display:grid;place-items:center;width:2.5rem;height:2.5rem;background:#e6f6fa;color:#087e96;border-radius:.6rem}
+.md-typeset .ok-feature-card h3,.md-typeset .ok-feature-model h3{margin:0;font-weight:700;font-size:1rem}
+.md-typeset .ok-feature-card p,.md-typeset .ok-feature-model p{margin:0;font-size:.8rem;line-height:1.6}
+.md-typeset .ok-feature-card a{margin-top:auto;padding-top:.4rem;font-weight:650;font-size:.75rem;overflow-wrap:anywhere}
+.md-typeset .ok-feature-model{background:#eaf4ff;color:#17365b}
+.md-typeset .ok-feature-model:nth-child(even){background:#e9faf4}
+.md-typeset .ok-feature-model h3{color:#17365b}
+.ok-features-tech{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
+.ok-features-tech span{background:#fff;border:1px solid #d5e7ef;padding:.5rem;border-radius:.4rem;text-align:center;font-size:.75rem;overflow-wrap:anywhere}
+.md-content a[href$="platform-capabilities.svg"]>img{display:block;width:100%;height:auto}
+@media(max-width:700px){.ok-features-grid{grid-template-columns:minmax(0,1fr)}.ok-features-tech{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Getting Started shares the Features components and color system. */
+.ok-getting-started-principles{display:grid;gap:.65rem;margin:1rem 0}
+.md-typeset .ok-getting-started-principles .ok-feature-card{flex-direction:row;align-items:center}
+.ok-getting-started-principles .ok-feature-icon{flex:none}
+.md-typeset .ok-getting-started-principles .ok-feature-card a{font-size:inherit;padding:0}
+.md-content a[href$="learning-journey.svg"]{display:block;width:min(100%,480px);margin-inline:auto}
+.md-content a[href$="learning-journey.svg"]>img{display:block;width:100%;height:auto}
+
+/* Architecture Series: full-width editorial overview, four cards per desktop row. */
+.ok-series-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.85rem;margin:1.5rem 0 1.8rem}
+.md-typeset .ok-series-card{--series-accent:#0969da;display:flex;flex-direction:column;gap:.55rem;min-width:0;padding:1rem;border:1px solid #d1dfed;border-top:4px solid var(--series-accent);border-radius:.65rem;background:#fff;color:#101c30;text-decoration:none;box-shadow:0 4px 16px rgba(23,54,91,.05);overflow-wrap:anywhere}
+.md-typeset .ok-series-card--02,.md-typeset .ok-series-card--06{--series-accent:#21966a}
+.md-typeset .ok-series-card--03,.md-typeset .ok-series-card--07{--series-accent:#1686a9}
+.md-typeset .ok-series-card--04,.md-typeset .ok-series-card--08{--series-accent:#c47a23}
+.md-typeset .ok-series-card--01{background:#edf5ff}
+.md-typeset .ok-series-card--planned{background:#f5f7fa;border-style:dashed;border-top-style:solid}
+.md-typeset .ok-series-card__chapter{font-size:.65rem;letter-spacing:.045em;text-transform:uppercase;color:#53657b;font-weight:750}
+.md-typeset .ok-series-card h2{font-size:1rem;line-height:1.3;font-weight:750;color:#101c30;margin:0}
+.md-typeset .ok-series-card p{font-size:.76rem;line-height:1.55;color:#40546e;margin:0}
+.md-typeset .ok-series-card__action{margin-top:auto;padding-top:.5rem;font-size:.72rem;font-weight:700;color:#0969da}
+.md-typeset .ok-series-card--planned .ok-series-card__action{color:#53657b}
+.md-typeset a.ok-series-card:hover{border-color:var(--series-accent);background:#f0f7ff;box-shadow:0 6px 18px rgba(23,54,91,.1)}
+.md-typeset a.ok-series-card:focus-visible{outline:3px solid #0969da;outline-offset:3px}
+@media(max-width:1000px){.ok-series-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ok-series-grid{grid-template-columns:minmax(0,1fr)}}
+
+.md-typeset .ok-article-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem 1rem;
+  margin: -.5rem 0 1.2rem;
+}
+
+.md-typeset .ok-article-byline .ok-editorial-dates {
+  margin: 0;
+}
+
+.md-typeset .ok-article-languages {
+  display: flex;
+  gap: .75rem;
+  font-size: .75rem;
+}
+
+.md-typeset .ok-article-languages a {
+  text-decoration: underline;
+}
+
+.md-typeset .ok-article-languages [aria-current] {
+  font-weight: 600;
+}

@@ -1,0 +1,118 @@
+name: OK-196 MkDocs preview (artifact only)
+on:
+  pull_request:
+    paths:
+      - 'mkdocs.yml'
+      - 'mkdocs.i18n-*.yml'
+      - 'docs/index.html'
+      - 'docs/**/*.md'
+      - 'docs/**/*.svg'
+      - 'website/**'
+      - '.github/workflows/ok196-mkdocs-preview.yml'
+      - '.github/workflows/ok196-pages-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout website repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert pre-cutover GitHub Pages rollback baseline
+        run: bash website/scripts/check-legacy-rollback.sh
+      - name: Checkout pinned ok-cluster documentation
+        uses: actions/checkout@v4
+        with:
+          repository: openkubes/ok-cluster
+          ref: e73de4f4c4e7b421785ded992881a6074005c6bd
+          path: .ok196-sources/ok-cluster
+          persist-credentials: false
+      - name: Checkout pinned BYOH guide
+        uses: actions/checkout@v4
+        with:
+          repository: openkubes/ok-baremetal-byoh
+          ref: 562f7e4cbaee6cdf935a17107e9bfce75b9d8d46
+          path: .ok196-sources/ok-baremetal-byoh
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash -n website/scripts/publish.sh
+      - run: pip install -r website/requirements-mkdocs.txt
+      - run: python -m unittest discover -s website/tests -p 'test_byoh_guide.py'
+      - run: python website/scripts/build-docs.py
+      - run: python website/scripts/stage-legacy.py --preview-autonomy
+      - run: node --test website/tests/test_*.cjs
+      - run: mkdocs build --strict
+      - run: python website/scripts/preserve-homepage.py
+      - run: python website/scripts/render-navigation.py
+      - run: python website/scripts/restore-legacy-urls.py
+      - run: python website/scripts/render-legacy-html.py
+      - run: python website/scripts/check-preview.py
+      - run: python website/scripts/check-features.py
+      - run: python website/scripts/check-getting-started.py
+      - run: python website/scripts/audit-url-compatibility.py
+      - name: Upload preview HTML (not deploy)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ok196-unified-navigation-preview
+          path: .mkdocs-site/
+          if-no-files-found: error
+          include-hidden-files: true
+      - name: Capture and check the bilingual Blog preview
+        timeout-minutes: 5
+        run: |
+          pip install playwright==1.59.0
+          python -m playwright install --with-deps chromium
+          python website/tests/capture_founder_article.py .mkdocs-site "$RUNNER_TEMP/wp01-screenshots"
+      - name: Upload desktop and mobile Blog screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp01-autonomy-blog-screenshots
+          path: ${{ runner.temp }}/wp01-screenshots/
+          if-no-files-found: error
+      - name: Build and verify the bilingual website
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cp -a .mkdocs-site "$RUNNER_TEMP/wp01-i18n-baseline"
+          evidence="$RUNNER_TEMP/wp01-i18n-evidence"
+          mkdir -p "$evidence"
+          bash website/scripts/build-i18n-preview.sh --preview-autonomy |& tee "$evidence/build.log"
+          python website/tests/check_i18n_preview.py "$RUNNER_TEMP/wp01-i18n-baseline" | tee "$evidence/static-checks.log"
+          cp .mkdocs-staging-de/.locale-routes.json "$evidence/locale-routes.json"
+          python website/tests/capture_i18n_preview.py .mkdocs-site "$evidence/screenshots" | tee "$evidence/browser-checks.log"
+      - name: Upload bilingual website preview HTML
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp01-website-i18n-preview
+          path: .mkdocs-site/
+          if-no-files-found: error
+          include-hidden-files: true
+      - name: Upload bilingual website screenshots and build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp01-website-i18n-evidence
+          path: ${{ runner.temp }}/wp01-i18n-evidence/
+          if-no-files-found: error
+
+      - name: Build GitHub Pages candidate (no publication)
+        run: |
+          bash website/scripts/build-github-pages.sh
+          python website/tests/check_i18n_preview.py "$RUNNER_TEMP/wp01-i18n-baseline"
+      - name: Upload GitHub Pages production candidate (not deploy)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ok196-github-pages-candidate
+          path: .mkdocs-site/
+          if-no-files-found: error
+          include-hidden-files: true
+
+      # CI validates the exact built candidate and publishes downloadable artifacts.
+      # No external preview hosting or deployment is triggered.

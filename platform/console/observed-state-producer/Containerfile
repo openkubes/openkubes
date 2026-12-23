@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1.7
+
+FROM --platform=${TARGETPLATFORM} gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
+
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.source="https://github.com/openkubes/openkubes" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.title="OpenKubes observed-state producer"
+
+WORKDIR /app
+COPY app.py /app/app.py
+COPY workload_inventory.py virtual_machine_inventory.py /app/
+USER 65532:65532
+RUN ["/usr/bin/python3", "-c", "import importlib.util, os, ssl, urllib.request; assert os.getuid() == os.getgid() == 65532; assert importlib.util.find_spec('pip') is None; assert not os.path.exists('/bin/sh'); assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0"]
+EXPOSE 8443
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/bin/python3", "/app/app.py"]

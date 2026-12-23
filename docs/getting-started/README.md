@@ -1,145 +1,77 @@
 # Getting Started with OpenKubes
 
-Step-by-step setup from bare metal to running workload clusters.
+<div class="ok-features-hero">
+<p class="ok-features-kicker">START YOUR OPENKUBES JOURNEY</p>
+<h2>Your first step towards sovereign Kubernetes.</h2>
+<p>Explore OpenKubes on your local machine, provision Kubernetes clusters, connect your own infrastructure or discover AI-powered platform capabilities.</p>
+<p><strong>Start small. Build with confidence. Scale on your own terms.</strong></p>
+</div>
 
----
+## Learn and install OK CLI v1.2.0
 
-## Prerequisites
+Start with the [OpenKubes Trainer](https://trainer.openkubes.org/) for guided learning.
 
-- Bare metal servers (3+ nodes recommended), RKE2 installed and running
-- MetalLB configured with an IP pool
-- `kubectl`, `helm`, `clusterctl`, `jq`, `docker` installed locally
+- [BYOH Quickstart](https://github.com/openkubes/ok-cluster#quickstart--bring-your-own-hosts-byoh) — the maintained CLI entry point.
+- [Installation guide v1.2.0](https://github.com/openkubes/ok-cluster/blob/v1.2.0/docs/byoh-installation.md) — prerequisites, installation and verification.
+- [Release v1.2.0](https://github.com/openkubes/ok-cluster/releases/tag/v1.2.0) — platform bundles, SHA-256 checksums and artifact attestation instructions.
 
----
+Review the release scope and authorization requirements before live operations. The older v1.0.1 Same-Plane tutorial remains a historical reference.
 
-## Step 1 — Install KubeVirt on the Infra Cluster
+## Choose your path
 
-KubeVirt enables running Virtual Machines as Kubernetes workloads.
+<div class="ok-features-grid ok-getting-started-paths">
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="13" rx="2"/><path d="m4 16-2 4h20l-2-4M9 20h6"/></svg></span><h3>Explore OpenKubes Locally</h3><p>Start with Docker, kind and Cluster API on your workstation. No bare-metal infrastructure required. CAPD creates disposable clusters; it does not install the BYOH controller.</p><a href="/tutorials/capd-local-dev-environment/">Local CAPD Tutorial →</a></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 4 3-4 3m7 0h5"/></svg></span><h3>Provision Your First Cluster</h3><p>Install OK CLI v1.2.0 and explore the documented BYOH workflow.</p><a href="https://github.com/openkubes/ok-cluster#quickstart--bring-your-own-hosts-byoh">OK CLI BYOH Quickstart →</a></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg></span><h3>Bring Your Own Hosts</h3><p>Explore native Cluster API integration for existing bare-metal servers and virtual machines. Review the Alpha maturity and security limitations before live operations.</p><a href="/docs/byoh/advanced-guide/">BYOH Advanced Guide →</a></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 22h8m-4-4v4M6 14l4-4 3 2 5-5"/></svg></span><h3>Explore the Platform Console</h3><p>Run the local Console evaluation and discover platform visibility and rehearsals of guarded operations using fixture data.</p><a href="/console/">OK Console →</a></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4"/><circle cx="12" cy="12" r="2"/></svg></span><h3>Discover AI &amp; Agentic Operations</h3><p>Explore self-hosted AI services, read-only diagnostics and policy-bounded agents. Autonomous production operations are not approved.</p><a href="/ai/">OK AI →</a></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/></svg></span><h3>Your First AI Coding Workspace</h3><p>Explore Kubernetes-native developer workspaces with OpenCode and explicit resource, identity and lifecycle boundaries in disposable environments.</p><a href="/developer-workspace/tutorial/">Developer Workspace Tutorial →</a></article>
+</div>
 
-```sh
-kubectl apply -f https://github.com/kubevirt/kubevirt/releases/download/v1.8.1/kubevirt-operator.yaml
-kubectl apply -f https://github.com/kubevirt/kubevirt/releases/download/v1.8.1/kubevirt-cr.yaml
-kubectl apply -f https://github.com/kubevirt/containerized-data-importer/releases/latest/download/cdi-operator.yaml
-kubectl apply -f https://github.com/kubevirt/containerized-data-importer/releases/latest/download/cdi-cr.yaml
+## Your learning journey
 
-kubectl -n kubevirt wait kubevirt kubevirt --for=condition=Available --timeout=300s
-kubectl get pods -n kubevirt
-kubectl get pods -n cdi
-```
+[![Five illustrative learning stages: explore, experiment, provision, operate and extend, with Security First throughout.](learning-journey.svg)](learning-journey.svg)
 
-→ [`../../platform/virtualization/kubevirt/README.md`](../../platform/virtualization/kubevirt/README.md)
+*Illustrative learning path — each capability can also be explored independently. Progress between stages requires the prerequisites and authorization of the selected environment.*
 
----
+## Recommended starting points
 
-## Step 2 — Deploy Management VMs
+| Your goal | Recommended path |
+| --- | --- |
+| Understand OpenKubes | [Features](/features/) and [Architecture](/architecture/) |
+| Learn Cluster API | [Local CAPD Tutorial](/tutorials/capd-local-dev-environment/) |
+| Create a Kubernetes cluster | [OK CLI v1.2.0](https://github.com/openkubes/ok-cluster#quickstart--bring-your-own-hosts-byoh) |
+| Use existing physical servers or VMs | [BYOH Advanced Guide](/docs/byoh/advanced-guide/) |
+| Monitor Kubernetes | [OK Observability](/observability/) |
+| Explore platform management | [OK Console](/console/) |
+| Run self-hosted AI | [OK AI](/ai/) |
+| Develop with coding agents | [Developer Workspace](/developer-workspace/tutorial/) |
 
-Deploy the three VMs (`ok1-vm`, `ok2-vm`, `ok3-vm`) that will form the Management Cluster.
+## Start with the right environment
 
-```sh
-kubectl apply -f ok-vms/
-kubectl get dv -n kubevirt -w    # watch disk import
-kubectl get vms -n kubevirt -w   # watch VMs come up
-```
+<div class="ok-features-grid ok-getting-started-environments">
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="13" rx="2"/><path d="m4 16-2 4h20l-2-4M9 20h6"/></svg></span><h3>Local development</h3><p>Docker, kind, kubectl, clusterctl and tutorial-specific prerequisites. Use an isolated development environment; check the documented operating system and architecture scope.</p><p>For learning and disposable development clusters.</p><a href="/tutorials/capd-local-dev-environment/">Review CAPD prerequisites →</a></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg></span><h3>Infrastructure environments</h3><p>A prepared management cluster, supported infrastructure, networking and authorized access. Follow the versioned installation guide for management infrastructure prerequisites.</p><p>For controlled cluster lifecycle evaluation.</p><a href="https://github.com/openkubes/ok-cluster/blob/v1.2.0/docs/byoh-installation.md">Review CLI prerequisites →</a></article>
+</div>
 
-Expected output:
+The older Multipass/K3s-based [OpenKubes Local repository](https://github.com/openkubes/ok-local) remains available as a separate exploration path. CAPD is the recommended local entry point for learning Cluster API and contributing to the BYOH provider. The two workflows are not interchangeable.
 
-```
-NAME     STATUS    READY
-ok1-vm   Running   True
-ok2-vm   Running   True
-ok3-vm   Running   True
-```
+## Understand before you operate
 
-→ [`../../platform/hardware/README.md`](../../platform/hardware/README.md)
+<div class="ok-getting-started-principles">
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2 3 6v6c0 5 4 8 9 10 5-2 9-5 9-10V6zM8 12l3 3 5-6"/></svg></span><div><h3><a href="/architecture/security-first/">Security First</a></h3><p>Infrastructure access does not imply operational authorization.</p></div></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span><div><h3><a href="/docs/byoh/advanced-guide/12-validation-limitations/">Evidence over claims</a></h3><p>Review prerequisites, validation results and known limitations. A successful development proof is not production approval.</p></div></article>
+<article class="ok-feature-card"><span class="ok-feature-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/></svg></span><div><h3><a href="/community/how-to-update-docs/">Open Source</a></h3><p>Explore the source repositories and participate in development.</p></div></article>
+</div>
 
----
+**Your Kubernetes Framework. Built for the Age of AI.**
 
-## Step 3 — Install Cluster API + CAPK
+[Explore all Tutorials](/tutorials/) · [Platform Features](/features/) · [GitHub organization](https://github.com/openkubes)
 
-Bootstrap CAPI with the KubeVirt Infrastructure Provider on the Management Cluster.
+Component-specific commands and prerequisites remain in the maintained tutorials and source repositories. This page is an orientation guide, not a production installation procedure.
 
-```sh
-# Install cert-manager first
-kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
-kubectl -n cert-manager wait deployment cert-manager --for=condition=Available --timeout=120s
+## Alternative local walkthrough
 
-# Init CAPI + CAPK
-clusterctl init --infrastructure kubevirt:v0.11.2 -v5
+The older Multipass/K3s OpenKubes Local workflow has a [video walkthrough on YouTube](https://youtu.be/_LJ8tCLHrO0) and [source-owned video tutorials](https://github.com/openkubes/ok-local#video-tutorials--getting-started-with-openkubes-local). These are separate from CAPD; opening the video leaves this site.
 
-# Connect to Infra Cluster
-kubectl -n capk-system create secret generic external-infra-kubeconfig \
-  --from-file=kubeconfig=$HOME/.kube/knautic-bare-metal.yaml \
-  --from-literal=namespace=capi-workload
-```
-
-→ [`../../platform/cluster-management/cluster-api/README.md`](../../platform/cluster-management/cluster-api/README.md)
-
----
-
-## Step 4 — Deploy Crossplane & Provision Workload Clusters
-
-Apply the Crossplane stack (XRDs, Compositions, RBAC):
-
-```sh
-cd platform/cluster-management
-make setup
-```
-
-Provision a workload cluster:
-
-```sh
-make deploy cluster=ok1
-make status cluster=ok1
-make logs   cluster=ok1
-```
-
-Get the kubeconfig:
-
-```sh
-make kubeconfig cluster=ok1
-KUBECONFIG=~/.kube/ok1.kubeconfig kubectl get nodes
-```
-
-→ [`../../platform/cluster-management/crossplane/README.md`](../../platform/cluster-management/crossplane/README.md)
-
----
-
-## Cluster Lifecycle (make Targets)
-
-All cluster operations go through `platform/cluster-management/`:
-
-```sh
-cd platform/cluster-management
-make help                                          # show all targets
-make setup                                         # one-time: apply XRDs + Compositions
-make deploy      cluster=ok1                       # deploy a cluster
-make status      cluster=ok1                       # show cluster status
-make logs        cluster=ok1                       # follow deploy job logs
-make kubeconfig  cluster=ok1                       # get workload kubeconfig
-make upgrade     cluster=ok1 kubernetes-version=v1.34.1
-make delete      cluster=ok1                       # clean delete
-make check       cluster=ok1                       # check for leftover resources
-make force-clean cluster=ok1                       # emergency cleanup
-```
-
----
-
-## What You Get
-
-After completing all steps:
-
-```sh
-kubectl get cluster -A
-
-NAMESPACE    NAME         AVAILABLE   PHASE         VERSION
-ok1-xxxxx    ok1-xxxxx    True        Provisioned   v1.34.1
-ok2-xxxxx    ok2-xxxxx    True        Provisioned   v1.34.1
-```
-
-Each cluster has 1 control plane node, 2 worker nodes, Calico CNI, and a dedicated MetalLB LoadBalancer IP.
-
----
-
-## Architecture
-
-→ [`../../architecture/README.md`](../../architecture/README.md)
+[Historical OK CLI v1.0.1 tutorial](/tutorials/ok-cli-v1.0.1-getting-started/)
