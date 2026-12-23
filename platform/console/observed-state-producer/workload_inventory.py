@@ -73,6 +73,7 @@ def container_status(resource):
             "reason": reason if isinstance(reason, str) and reason in REASONS else None,
             "ready": raw["ready"] if type(raw.get("ready")) is bool else None,
             "restartCount": integer(raw.get("restartCount")),
+            "previousExitCode": integer(object_data(object_data(raw.get("lastState")).get("terminated")).get("exitCode")),
         })
     return containers
 
@@ -96,11 +97,20 @@ def scoped_events(events, namespace, kind, target, parse_timestamp):
             stamp = parse_timestamp(stamp).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         except (ValueError, TypeError):
             stamp = None
-        result.append({
+        item = {
             "uid": uid, "type": category,
             "reason": reason if isinstance(reason, str) and reason in REASONS else None,
             "observedAt": stamp, "count": integer(event.get("count")),
-        })
+        }
+        message = event.get("message")
+        if (kind == "Pod" and category == "Warning" and reason in {"Failed", "ErrImagePull"}
+                and (event.get("reportingComponent") == "kubelet"
+                     or object_data(event.get("source")).get("component") == "kubelet")
+                and stamp and isinstance(message, str) and len(message) <= 4096
+                and re.search(r"\bdial tcp [^\s]+: connect: connection refused\b", message)
+                and "failed to pull" in message.lower()):
+            item["registryConnectionRefused"] = True
+        result.append(item)
     return result
 
 
@@ -166,9 +176,14 @@ def namespace_inventory(collection, namespace, deployment_readiness, ready_condi
                 "events": read_events(namespace, "Pod", pod),
             })
         readiness, desired, available = deployment_readiness(deployment)
+        status = object_data(deployment.get("status"))
+        generation = object_data(deployment.get("metadata")).get("generation")
+        observed = type(generation) is int and status.get("observedGeneration") == generation
+        ready = integer(status.get("readyReplicas", 0)) if observed else None
         result.append({
             **target, "namespace": namespace, "readiness": readiness,
             "desiredReplicas": integer(desired), "availableReplicas": integer(available),
+            "readyReplicas": ready,
             "replicaSets": sorted(sets.values(), key=lambda item: item["name"]),
             "pods": sorted(owned_pods, key=lambda item: item["name"]),
             "events": deployment_events,
@@ -198,3 +213,60 @@ def read_namespace(client, namespace, names):
         raise ValueError("Inventory Deployment identity differs from its configured scope.")
     return (bounded_items(client.get_inventory_collection(f"{apps}/replicasets", 24), 24),
             bounded_items(client.get_inventory_collection(f"{core}/pods", 40), 40), deployments)
+
+
+def service_observation(client, namespace, name, *, deadline):
+    """Observe only a configured Service and complete, controller-bound EndpointSlices."""
+    ns, svc = quote(namespace, safe=""), quote(name, safe="")
+    path = f"/api/v1/namespaces/{ns}/services/{svc}"
+
+    def remaining():
+        seconds = deadline - monotonic()
+        if seconds <= 0:
+            raise TimeoutError("Service observation budget exhausted.")
+        return seconds
+
+    service = client.read_inventory_service(path, timeout=remaining())
+    target = identity(service, namespace)
+    if service.get("kind") != "Service" or not target or target["name"] != name:
+        raise ValueError("Invalid Service identity.")
+    spec = object_data(service.get("spec"))
+    if spec.get("type") == "ExternalName" or not isinstance(spec.get("selector"), dict) or not spec["selector"]:
+        raise ValueError("Service is outside the selector-backed observation scope.")
+    endpoint_path = f"/apis/discovery.k8s.io/v1/namespaces/{ns}/endpointslices"
+    listing = client.get_service_endpoint_slices(endpoint_path, name, timeout=remaining())
+    if listing.get("kind") != "EndpointSliceList" or listing.get("apiVersion") != "discovery.k8s.io/v1":
+        raise ValueError("Invalid EndpointSlice list identity.")
+    slices = bounded_items(listing, 24)
+    if not slices:
+        raise ValueError("No controller-bound EndpointSlice has been observed.")
+    identities = []
+    endpoints = set()
+    for part in slices:
+        ref = identity(part, namespace)
+        meta = object_data(part.get("metadata"))
+        raw_owners = meta.get("ownerReferences")
+        owners = [owner for owner in raw_owners if object_data(owner).get("controller") is True] if isinstance(raw_owners, list) else []
+        if (part.get("kind", "EndpointSlice") != "EndpointSlice" or not ref or len(owners) != 1
+                or any(owners[0].get(key) != value for key, value in
+                       {"kind": "Service", "apiVersion": "v1", "name": name, "uid": target["uid"]}.items())
+                or object_data(meta.get("labels")).get("kubernetes.io/service-name") != name):
+            raise ValueError("EndpointSlice ownership differs from its Service.")
+        records = part.get("endpoints")
+        if records is None:
+            records = []
+        if not isinstance(records, list) or len(records) > 100:
+            raise ValueError("Invalid bounded EndpointSlice.")
+        for endpoint in records:
+            ready = object_data(object_data(endpoint).get("conditions")).get("ready")
+            addresses = object_data(endpoint).get("addresses")
+            if (ready is not None and type(ready) is not bool or not isinstance(addresses, list)
+                    or not 1 <= len(addresses) <= 4 or any(not isinstance(a, str) or not 1 <= len(a) <= 253 for a in addresses)):
+                raise ValueError("Invalid endpoint observation.")
+            if ready is not False:
+                endpoints.update(addresses)
+        identities.append(ref)
+    if identity(client.read_inventory_service(path, timeout=remaining()), namespace) != target:
+        raise ValueError("Service changed during EndpointSlice observation.")
+    return {**target, "namespace": namespace, "readyEndpoints": len(endpoints),
+            "endpointSlices": sorted(identities, key=lambda ref: ref["name"])}

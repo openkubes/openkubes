@@ -57,6 +57,10 @@
       "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},
       "additionalProperties": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/label"}}
     },
+    "diagnosticServices": {
+      "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},
+      "additionalProperties": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/label"}}
+    },
     "clusterRole": {"enum": ["workload", "management"]},
     "vmInventory": {
       "type": "object", "additionalProperties": false,

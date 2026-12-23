@@ -21,7 +21,7 @@ from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener, urlopen
 
-from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace
+from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace, service_observation
 from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
@@ -163,6 +163,7 @@ class ProducerConfig:
     cluster_observations_file: str = ""
     workload_deployments: tuple[str, ...] = ()
     inventory_namespaces: dict[str, tuple[str, ...]] | None = None
+    diagnostic_services: dict[str, tuple[str, ...]] | None = None
     vm_inventory_namespaces: tuple[str, ...] = ()
     cluster_api_targets: tuple[tuple[str, str, str], ...] = ()
 
@@ -203,6 +204,15 @@ class ProducerConfig:
         raw_inventory = environment.get("OK_OBSERVER_WORKLOAD_INVENTORY")
         if raw_inventory is not None and (source_mode != "hosting-cluster" or len(raw_inventory) > 2048):
             raise ValueError("Workload inventory requires a bounded hosting-cluster scope.")
+        scopes = inventory_scope(json.loads(raw_inventory)) if raw_inventory is not None else None
+        raw_services = environment.get("OK_OBSERVER_DIAGNOSTIC_SERVICES")
+        services = None
+        if raw_services is not None:
+            if not scopes or len(raw_services) > 2048:
+                raise ValueError("Diagnostic Services require bounded workload inventory.")
+            services = inventory_scope(json.loads(raw_services))
+            if not services.keys() <= scopes.keys():
+                raise ValueError("Diagnostic Services must use opted-in inventory namespaces.")
         cluster_api = environment.get("OK_OBSERVER_CLUSTER_API")
         return cls(
             source_mode=source_mode,
@@ -225,7 +235,8 @@ class ProducerConfig:
             hosting_profile=bounded_string(environment.get("OK_OBSERVER_HOSTING_PROFILE"), "Console hosting cluster"),
             hosting_role=hosting_role,
             cluster_identity_enabled=identity_enabled == "true",
-            inventory_namespaces=inventory_scope(json.loads(raw_inventory)) if raw_inventory is not None else None,
+            inventory_namespaces=scopes,
+            diagnostic_services=services,
             vm_inventory_namespaces=configured_namespaces(environment.get("OK_OBSERVER_VM_INVENTORY_NAMESPACES"), source_mode),
         )
 
@@ -485,6 +496,13 @@ class KubernetesApiClient:
 
     def get_inventory_collection(self, path: str, limit: int, *, timeout: float | None = None) -> dict[str, Any]:
         return self._get_json(f"{path}?limit={limit}", timeout=timeout)
+
+    def get_service_endpoint_slices(self, path: str, name: str, *, timeout: float) -> dict[str, Any]:
+        query = urlencode({"limit": 24, "labelSelector": f"kubernetes.io/service-name={name}"})
+        return self._get_json(f"{path}?{query}", timeout=timeout)
+
+    def read_inventory_service(self, path: str, *, timeout: float) -> dict[str, Any]:
+        return self._get_json(path, timeout=timeout)
 
     def get_inventory_events(self, namespace: str, uid: str, limit: int, timeout: float) -> dict[str, Any]:
         query = urlencode({"limit": limit, "fieldSelector": f"involvedObject.uid={uid}"})
@@ -1180,6 +1198,17 @@ class ObservedStateProducer:
             except Exception:
                 # Preserve the independently collected cluster projection without claiming an empty inventory.
                 print("observed-state-producer workload inventory unavailable", flush=True)
+            if self.config.diagnostic_services:
+                services = []
+                deadline = monotonic() + 1
+                for namespace, names in self.config.diagnostic_services.items():
+                    for name in names:
+                        try:
+                            services.append({"status": "observed", "observedAt": isoformat(self.now()),
+                                             **service_observation(self.client, namespace, name, deadline=deadline)})
+                        except (OSError, ValueError, RuntimeError):
+                            services.append({"status": "unavailable", "namespace": namespace, "name": name})
+                inventory["services"] = services
             snapshot["data"]["workloadInventory"] = inventory
         if include_vm_inventory and self.config.vm_inventory_namespaces:
             cluster_id = f"cluster-{self.config.hosting_name}"
