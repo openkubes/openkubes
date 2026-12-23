@@ -2,6 +2,7 @@ import json
 import os
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -368,7 +369,11 @@ class HttpContractTests(unittest.TestCase):
         assert_contract_response(self, "/v1/get_platform_health", payload)
 
     def test_inventory_investigation_is_self_describing_and_conformant(self) -> None:
-        with patch("app._get_workload_pods", AsyncMock(return_value=[])):
+        observed_at = datetime(2026, 8, 11, 12, tzinfo=timezone.utc)
+        with (
+            patch("app._now", return_value=observed_at),
+            patch("app._get_workload_pods", AsyncMock(return_value=[])),
+        ):
             response = self.client.post(
                 "/v1/investigate_workload",
                 headers=self.headers,
@@ -383,6 +388,10 @@ class HttpContractTests(unittest.TestCase):
         payload = self.assert_correlated(response)
         self.assertEqual("payments", payload["namespace"])
         self.assertTrue(payload["evidence"][0]["id"])
+        self.assertEqual(
+            {"start": "2026-08-11T12:00:00Z", "end": "2026-08-11T12:00:00Z"},
+            payload["effective_time_range"],
+        )
         assert_contract_response(self, "/v1/investigate_workload", payload)
 
     def test_investigation_provider_failure_is_a_correlated_503(self) -> None:
@@ -415,20 +424,9 @@ class HttpContractTests(unittest.TestCase):
         self.assertEqual([], [error.message for error in errors])
 
     def test_evidence_bundle_is_self_describing_and_conformant(self) -> None:
-        collected = EvidenceRef(
-            id="ev-events",
-            type="events",
-            source="k8s_get_events",
-            status=EvidenceStatus.available,
-            reason="matched_events=0",
-            uri="k8s://ok-ai/namespaces/payments/workloads/checkout-api/events",
-        )
         with (
             patch("app._get_workload_pods", AsyncMock(return_value=[])),
-            patch(
-                "app._collect_workload_observations",
-                AsyncMock(return_value=({}, [collected])),
-            ),
+            patch("app._call_read_tool", AsyncMock(return_value={"items": []})),
         ):
             response = self.client.post(
                 "/v1/collect_diagnostic_evidence",
@@ -452,6 +450,152 @@ class HttpContractTests(unittest.TestCase):
         self.assertNotIn("uri", unavailable)
         assert_contract_response(
             self, "/v1/collect_diagnostic_evidence", payload
+        )
+
+    def test_exported_provider_failures_have_safe_reasons(self) -> None:
+        internal_detail = "fixture-only provider diagnostic"
+        request = {"cluster": "ok-ai", "namespace": "payments", "workload": "checkout-api"}
+        with (
+            patch("app.invoke_agent", AsyncMock(side_effect=AgentError(internal_detail))),
+            patch("app._get_workload_pods", AsyncMock(side_effect=AgentError(internal_detail))),
+        ):
+            health = self.client.post("/v1/get_platform_health", headers=self.headers, json={})
+            bundle = self.client.post(
+                "/v1/collect_diagnostic_evidence", headers=self.headers, json=request
+            )
+
+        self.assertEqual(200, health.status_code)
+        self.assertEqual(200, bundle.status_code)
+        self.assertNotIn(internal_detail, health.text)
+        self.assertNotIn(internal_detail, bundle.text)
+        self.assertEqual("unknown", self.assert_correlated(health)["clusters"][0]["status"])
+        evidence = self.assert_correlated(bundle)["evidence"]
+        self.assertTrue(evidence)
+        self.assertTrue(all(item["status"] == "unavailable" and item["reason"] for item in evidence))
+
+    def test_unexpected_error_is_generic_and_correlated(self) -> None:
+        internal_detail = "fixture-only internal detail"
+        with (
+            patch("app._get_workload_pods", AsyncMock(side_effect=RuntimeError(internal_detail))),
+            self.assertLogs("platform-diagnostics.invocation", level="ERROR") as audit,
+        ):
+            response = self.client.post(
+                "/v1/investigate_workload",
+                headers=self.headers,
+                json={"cluster": "ok-ai", "namespace": "payments", "workload": "checkout-api"},
+            )
+
+        self.assertEqual(500, response.status_code)
+        payload = self.assert_correlated(response)
+        self.assertEqual("internal_error", payload["code"])
+        self.assertEqual("diagnostics provider failed", payload["message"])
+        self.assertIn(payload["invocation_id"], audit.output[-1])
+        self.assertNotIn(internal_detail, audit.output[-1])
+        Draft202012Validator({
+            "components": SPEC["components"],
+            "$ref": "#/components/schemas/Error",
+        }).validate(payload)
+
+    def test_windowed_results_exclude_untimed_logs_and_use_retained_events(self) -> None:
+        observed_at = datetime(2026, 8, 11, 12, tzinfo=timezone.utc)
+        request = {
+            "cluster": "ok-ai", "namespace": "payments", "workload": "checkout-api",
+            "time_range": "PT30M",
+        }
+        pod = {
+            "metadata": {"name": "checkout-api-1"},
+            "spec": {"containers": [{"name": "api"}]},
+            "status": {
+                "phase": "Running",
+                "containerStatuses": [{"name": "api", "ready": False, "restartCount": 1}],
+            },
+        }
+
+        def event(reason, **timestamps):
+            return {
+                "regarding": {"name": "checkout-api-1", "kind": "Pod"},
+                "reason": reason,
+                "message": "fixture raw event message",
+                **timestamps,
+            }
+
+        events = [
+            event("ProbeFailed", eventTime="2026-08-11T11:55:00Z"),
+            event("Old", lastTimestamp="2026-08-11T11:20:00Z"),
+            event("Repeated", eventTime="2026-08-11T11:20:00Z",
+                  series={"lastObservedTime": "2026-08-11T11:48:00Z"}),
+            event("Future", eventTime="2026-08-11T12:00:01Z"),
+            event("Untimed"),
+        ]
+
+        async def read_tool(name, arguments):
+            if name == "k8s_get_events":
+                return {"items": events}
+            self.assertIn(name, {"k8s_describe_resource", "k8s_get_pod_logs"})
+            return "fixture raw tool output"
+
+        unsafe_summary = "password=offline-only-fixture"
+
+        async def diagnose(prompt):
+            _, _, observation_text = prompt.partition("FACADE-COLLECTED OBSERVATIONS (authoritative):\n")
+            observations, _ = json.JSONDecoder().raw_decode(observation_text)
+            self.assertEqual(["Repeated", "ProbeFailed"], [item["reason"] for item in observations["events"]])
+            self.assertNotIn("fixture raw", prompt)
+            for entry in observations["evidence_catalog"]:
+                self.assertNotEqual("pod_logs", entry["type"])
+            return json.dumps({
+                "summary": unsafe_summary,
+                "symptoms": ["Readiness probe failed"],
+                "probable_causes": [{
+                    "hypothesis": "The readiness probe failed",
+                    "confidence": "medium",
+                    "evidence_refs": [observations["allowed_evidence_ids"][0]],
+                    "counter_evidence_status": "none_found",
+                }],
+                "recommended_next_steps": [unsafe_summary, "Review workload readiness"],
+                "references": ["data:text/plain,fixture", "ADR-021"],
+            })
+
+        with (
+            patch("app._now", return_value=observed_at),
+            patch("app._get_workload_pods", AsyncMock(return_value=[pod])),
+            patch("app._call_read_tool", AsyncMock(side_effect=read_tool)) as tool,
+            patch("app.invoke_agent", AsyncMock(side_effect=diagnose)),
+        ):
+            investigation = self.client.post(
+                "/v1/investigate_workload", headers=self.headers, json=request
+            )
+            bundle = self.client.post(
+                "/v1/collect_diagnostic_evidence", headers=self.headers, json=request
+            )
+            tool.reset_mock()
+            logs_only = self.client.post(
+                "/v1/collect_diagnostic_evidence",
+                headers=self.headers,
+                json={**request, "evidence_types": ["logs"]},
+            )
+            self.assertEqual(["k8s_get_pod_logs"], [call.args[0] for call in tool.await_args_list])
+
+        expected = {"start": "2026-08-11T11:48:00Z", "end": "2026-08-11T12:00:00Z"}
+        for operation, response in (
+            ("investigate_workload", investigation), ("collect_diagnostic_evidence", bundle)
+        ):
+            with self.subTest(operation=operation):
+                self.assertEqual(200, response.status_code, response.text)
+                payload = self.assert_correlated(response)
+                self.assertEqual(expected, payload["effective_time_range"])
+                log = next(item for item in payload["evidence"] if item["type"] in {"logs", "pod_logs"})
+                self.assertEqual("partial", log["status"])
+                self.assertTrue(log["uri"])
+                self.assertNotIn("fixture raw", response.text)
+                self.assertNotIn(unsafe_summary, response.text)
+                assert_contract_response(self, f"/v1/{operation}", payload)
+        self.assertEqual(["Review workload readiness"], investigation.json()["recommended_next_steps"])
+        self.assertEqual(["ADR-021"], investigation.json()["references"])
+        self.assertEqual(200, logs_only.status_code)
+        self.assertEqual(
+            {"start": expected["end"], "end": expected["end"]},
+            logs_only.json()["effective_time_range"],
         )
 
 

@@ -12,9 +12,9 @@ interchangeable behind/in front of it — that replaceability is the whole point
 ```
  Consumers                        Contract                     Providers
  ─────────                        ────────                     ─────────
- OpenClaw (conversational)  ┐                            ┌ Profile A: kagent
- ok CLI (OK-76)             ├─►  HTTP + OpenAPI  ◄────────┤ Profile B: deterministic stub
- Slack / incident tooling   ┘   (+ MCP adapter)          └   (backend-swap proof)
+ OKAI                       ┐                            ┌ Profile A: kagent
+ Console / OK CLI           ├─►  HTTP + OpenAPI  ◄────────┤ Profile B: deterministic stub
+ Future authorized clients  ┘   (+ optional MCP)         └   (backend-swap proof)
                                      │
                                      ▼  the three public functions
                 get_platform_health · investigate_workload · collect_diagnostic_evidence
@@ -30,7 +30,7 @@ test, not a convention.
 ```
 platform/ai/platform-diagnostics/
 ├── consumer/
-│   └── openclaw/             # first consumer, MCP-only and credential-less  ← OK-94
+│   └── openclaw/              # retired PoC artifacts (OK-94)
 ├── contract/
 │   ├── openapi.yaml           # normative Phase-1 HTTP contract (v1.1.0)
 │   ├── mcp-adapter/           # generated agent-facing adapter, DERIVED from openapi.yaml (OK-93)
@@ -46,6 +46,7 @@ platform/ai/platform-diagnostics/
         ├── rbac.yaml                  # read-only ClusterRole (get/list/watch, secrets EXCLUDED)
         ├── facade/                    # HTTP shim: OpenAPI function → kagent invocation → ADR-021 schema
         ├── charts/                    # Helm chart bundling CRDs + facade + RBAC
+        ├── conformance/               # Talos/RKE2 RBAC + capability-delta matrix  ← OK-95
         └── README.md
 ```
 
@@ -57,7 +58,8 @@ platform/ai/platform-diagnostics/
 | `contract/tests/` + Profile B stub | **OK-91** (executable provider-neutral conformance suite) | `openkubes` (this repo) |
 | `contract/mcp-adapter/` | **OK-93** (adapter derived from the accepted OpenAPI) | `openkubes` (this repo) |
 | `profiles/kagent/` (Profile A implementation) | **OK-92** (integrate kagent as first provider profile) | `openkubes` (generic) + `ok-cluster` (provider values) |
-| OpenClaw as first **consumer** (diagnostics skill via MCP adapter) | **OK-94** | `openkubes` + `ok-cluster` |
+| `profiles/kagent/conformance/` (Talos/RKE2 delta) | **OK-95** (RBAC audit, capability declarations, evidence behavior) | `openkubes` (generic matrix + evidence) |
+| OpenClaw consumer PoC (historical) | **OK-94** | [PoC evidence](../../../docs/ok-14-openclaw-open-webui-evidence-2026-07-29.md) |
 
 `contract/openapi.yaml` is the **normative, machine-readable Phase-1 contract**.
 It defines the three public operations and their input, output, evidence,
@@ -79,10 +81,11 @@ evidence hygiene, backend swap, capability deltas, and counter-evidence.
 
 ## What lives where (generic vs. provider values)
 
-Same convention as `platform/ai/openclaw`: reusable component here in
-`openkubes`; concrete, cluster-specific values (real Ollama endpoint, model,
-cluster refs, credentials, Claims) in the private `ok-cluster` repo under
-`ok-cluster/kagent/`.
+Reusable diagnostics components live in this repository. Operator-provisioned
+provider profiles hold deployment-specific configuration and credentials.
+[OKAI #2](https://github.com/openkubes/ok-ai/issues/2) tracks contract delivery.
+[OKAI #1](https://github.com/openkubes/ok-ai/issues/1) tracks the synthetic Console
+Pod Investigation fixture, with live activation gated separately.
 
 ## Stop rule (guideline Part C) — reminder for this component
 
@@ -100,3 +103,4 @@ chat backend.
 - [Implementation guideline](../../../docs/agentic-ai-poc-guideline.md)
 - [Problem statement](../../../docs/problem-statement-platform-diagnostics-contract.md)
 - [OK-89](https://kubernauts.atlassian.net/browse/OK-89) · [OK-90](https://kubernauts.atlassian.net/browse/OK-90) · [OK-91](https://kubernauts.atlassian.net/browse/OK-91) · [OK-92](https://kubernauts.atlassian.net/browse/OK-92) · [OK-93](https://kubernauts.atlassian.net/browse/OK-93) · [OK-94](https://kubernauts.atlassian.net/browse/OK-94)
+- [OK-95](https://kubernauts.atlassian.net/browse/OK-95)
