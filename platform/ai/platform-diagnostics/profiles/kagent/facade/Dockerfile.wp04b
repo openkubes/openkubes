@@ -1,6 +1,10 @@
 # The qualified private Core is supplied as a read-only runtime mount.
 FROM docker.io/library/node@sha256:e0e989b967dacc279681ed81774b2ce9eeebbb0efb8e0c427573235bebf1eda1 AS node
 FROM ghcr.io/openkubes/platform-diagnostics-facade@sha256:ab3bac27706e5a2ed3f982d95de0f4909683169516973c139fa5fe621f17c256
+USER 0
+RUN python -m pip install --no-cache-dir fastapi==0.137.1 starlette==1.11.2 mcp==1.30.0 \
+    && python -m pip check
+USER 1000
 COPY --from=node --chmod=0755 /usr/local/bin/node /usr/local/bin/node
 ARG VCS_REF
 LABEL org.opencontainers.image.source="https://github.com/openkubes/openkubes" \
