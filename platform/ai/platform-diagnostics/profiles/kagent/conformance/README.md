@@ -35,9 +35,10 @@ profile therefore carries a `provenance` block, and `verify.py` reports it:
 | Talos (`ok-ai`) | `measured`, 2026-08-11 | a running provider was audited and a live `collect_diagnostic_evidence` response observed |
 | RKE2 (`ok-infra`) | `out-of-scope`, decided 2026-08-18 | Profile A is not deployed on `ok-infra` and is not planned to be; live validation is not an OK-95 acceptance criterion |
 
-`make verify` reports this and exits zero, so CI keeps running the static
-checks. `make verify-measured` is the acceptance gate: it fails while any
-in-scope distribution is still an assumption. An `assumed` profile must name
+`make verify` runs the static and negative tests. `make verify-measured` is the
+acceptance gate: it fails while any in-scope distribution is still an
+assumption. The diagnostics workflow runs both targets against the checked-in
+fixtures and evidence record. An `assumed` profile must name
 the steps that would close the gap — an open gap without a route to close it
 is not a plan. An `out-of-scope` profile must instead name the decision that
 excluded it — a decision reference is what keeps the exclusion from being a
