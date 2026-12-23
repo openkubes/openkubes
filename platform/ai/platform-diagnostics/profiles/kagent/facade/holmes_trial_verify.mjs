@@ -4,7 +4,8 @@ import { pathToFileURL } from 'node:url'
 const { verifyInvestigation } = await import(pathToFileURL(process.argv[2]))
 const chunks = []
 for await (const chunk of process.stdin) chunks.push(chunk)
-const { target, evidence, decision } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+const { target, evidence, decision, source } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+if (!["wp02-recorded-fixture", "wp04b-live-synthetic"].includes(source)) process.exit(2)
 const base = [target.cluster, target.namespace, target.workload].map(encodeURIComponent)
 const expected = `k8s://${base[0]}/namespaces/${base[1]}/workloads/${base[2]}/`
 const byField = new Map()
@@ -28,7 +29,8 @@ const gates = {
     counter: [['ready_replicas', 1, 'gte']],
   },
   selector_mismatch: {
-    supporting: [['window_covered', true], ['matching_pods', 0], ['endpoints', 0]],
+    supporting: source === 'wp04b-live-synthetic' ? [['window_covered', true], ['endpoints', 0]]
+      : [['window_covered', true], ['matching_pods', 0], ['endpoints', 0]],
     counter: [['endpoints', 1, 'gte']],
   },
 }
@@ -47,7 +49,7 @@ const verify = (terms) => verifyInvestigation({
     }],
     recommendations: [],
   },
-}, { bindEvidenceTarget: (_, item) => item.source === 'wp02-recorded-fixture' && item.uri === expected + item.type })
+}, { bindEvidenceTarget: (_, item) => item.source === source && item.uri === expected + item.type })
 const integrity = verify([])
 if (integrity.verification.basis !== 'established') process.exit(2)
 let result = null
