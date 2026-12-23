@@ -187,9 +187,31 @@ class InventoryTests(unittest.TestCase):
         def observe():
             return service_observation(client, NAMESPACE, "api", deadline=monotonic()+2)
         self.assertEqual(observe()["readyEndpoints"], 0)
+        part["endpoints"] = [
+            {"addresses": ["192.0.2.3"], "conditions": {"ready": True}},
+            {"addresses": ["192.0.2.4"], "conditions": {"ready": False}},
+        ]
+        self.assertEqual(observe()["readyEndpoints"], 1)
+        replaced = {**item, "metadata": {**item["metadata"], "uid": "replacement"}}
+        client.read_inventory_service.side_effect = [item, replaced]
+        with self.assertRaisesRegex(ValueError, "Service changed"):
+            observe()
+        client.read_inventory_service.side_effect = None
         part["metadata"]["ownerReferences"][0]["uid"] = "wrong"
         with self.assertRaisesRegex(ValueError, "ownership"):
             observe()
         listing["items"] = []
         with self.assertRaisesRegex(ValueError, "No controller-bound"):
             observe()
+
+
+    def test_diagnostic_services_require_the_same_inventory_namespace(self):
+        env = {
+            "OK_OBSERVER_SOURCE_MODE": "hosting-cluster",
+            "OK_OBSERVER_WORKLOAD_INVENTORY": '{"demo-apps":["app"]}',
+            "OK_OBSERVER_DIAGNOSTIC_SERVICES": '{"different-ns":["api"]}',
+        }
+        with self.assertRaisesRegex(ValueError, "opted-in inventory namespaces"):
+            ProducerConfig.from_environment(env)
+        env["OK_OBSERVER_DIAGNOSTIC_SERVICES"] = '{"demo-apps":["api"]}'
+        self.assertEqual(ProducerConfig.from_environment(env).diagnostic_services, {"demo-apps": ("api",)})
