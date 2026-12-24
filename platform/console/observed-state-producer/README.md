@@ -256,3 +256,31 @@ A complete read reports `observed` with an observation time and up to 100 VMs; a
 For diagnostic consumers, the workload projection includes `readyReplicas` when the Deployment controller has observed the current generation. An omitted ready count in that generation means zero. An unobserved generation reports `null`. Containers expose a bounded `previousExitCode`, when present. A UID-matched kubelet Warning for a refused image registry connection carries `registryConnectionRefused: true`. The Producer keeps the Event message and registry address out of the projection. An absent marker does not establish that the registry was reachable.
 
 Set `OK_OBSERVER_DIAGNOSTIC_SERVICES` (Helm `diagnosticServices`) to explicit Service names in already enabled workload inventory namespaces. Service reads are named GETs. EndpointSlice LIST is scoped to the enabled namespace and the Service label. The Producer accepts a complete set of slices with the expected controller UID and rechecks the Service before projecting the deduplicated ready endpoint address count. The projection lists only resource identities, timestamps and counts. Omitted, denied, incomplete or misbound observations report `unavailable`. A validated empty slice can report zero. Optional Service reads have a fixed one-second budget for the inventory request.
+
+### Local synthetic log evidence
+
+The disabled-by-default local Slice 2 fixture can set
+`OK_OBSERVER_SYNTHETIC_LOG_TARGET` to a JSON object with `cluster_uid`,
+`namespace`, `deployment`, `deployment_uid`, `pod`, `pod_uid`, and
+`container`. Only the `wp14-log` Deployment in
+`okai-diagnostics-synthetic` is eligible. Require cluster identity, workload
+inventory for that Deployment, the reserved wp14-log Pod prefix and fixture
+container, the numeric local Kind API loopback, and the authenticated v0alpha2 request header
+`X-OpenKubes-Synthetic-Log-Uid` with its exact Deployment UID. Ordinary
+inventory requests and the outbound publisher do not read logs.
+
+The same Producer identity and Kubernetes API TLS trust are used for named
+Deployment, ReplicaSet and Pod checks. A local fixture Role must explicitly
+allow GET for the exact objects and GET pods/log for the exact synthetic Pod;
+the chart and existing roles do not grant these permissions by default.
+Verify ownership, Pod UID, and the current running container instance around
+one log request, limited to 30 seconds, fewer than 20 returned lines, fewer
+than 8 KiB and a two-second source budget. Only the exact synthetic marker
+is recognized. Raw lines stay within the source process, never entering
+the inventory, error body or audit stream. A limit-sized reply, malformed
+timestamps, unavailable source or identity churn withholds the signal.
+
+Kubernetes addresses Pod logs by name. Identity checks before and after the
+read prevent publication across churn but cannot make the source request
+atomic by UID. Keep this option confined to the reserved local synthetic
+fixture. The design does not qualify historical or production log collection.
