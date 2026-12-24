@@ -10,17 +10,21 @@ import logging
 import os
 import re
 import ssl
+import socket
+from contextlib import closing
+from http.client import HTTPException, HTTPSConnection
 from stat import S_ISREG
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Thread, Timer
 from time import monotonic, sleep
 from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener, urlopen
 
+from synthetic_logs import HEADER as SYNTHETIC_LOG_HEADER, SyntheticLogTarget, observe_synthetic_log
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace, service_observation
 from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
@@ -166,6 +170,7 @@ class ProducerConfig:
     diagnostic_services: dict[str, tuple[str, ...]] | None = None
     vm_inventory_namespaces: tuple[str, ...] = ()
     cluster_api_targets: tuple[tuple[str, str, str], ...] = ()
+    synthetic_log_target: SyntheticLogTarget | None = None
 
     @classmethod
     def from_environment(cls, environment: dict[str, str] | os._Environ[str] = os.environ) -> "ProducerConfig":
@@ -213,6 +218,14 @@ class ProducerConfig:
             services = inventory_scope(json.loads(raw_services))
             if not services.keys() <= scopes.keys():
                 raise ValueError("Diagnostic Services must use opted-in inventory namespaces.")
+        log_config = environment.get("OK_OBSERVER_SYNTHETIC_LOG_TARGET")
+        log_target = None
+        if log_config is not None:
+            if len(log_config) > 1024 or not scopes or identity_enabled != "true":
+                raise ValueError("Synthetic log evidence requires explicit inventory and cluster identity.")
+            log_target = SyntheticLogTarget(**json.loads(log_config))
+            if log_target.deployment not in scopes.get(log_target.namespace, ()):
+                raise ValueError("Synthetic log target is outside the inventory.")
         cluster_api = environment.get("OK_OBSERVER_CLUSTER_API")
         return cls(
             source_mode=source_mode,
@@ -237,6 +250,7 @@ class ProducerConfig:
             cluster_identity_enabled=identity_enabled == "true",
             inventory_namespaces=scopes,
             diagnostic_services=services,
+            synthetic_log_target=log_target,
             vm_inventory_namespaces=configured_namespaces(environment.get("OK_OBSERVER_VM_INVENTORY_NAMESPACES"), source_mode),
         )
 
@@ -474,6 +488,72 @@ class KubernetesApiClient:
         if not isinstance(payload, dict):
             raise RuntimeError("The Kubernetes API returned an incompatible response.")
         return payload
+
+    def read_synthetic_log(self, path: str, deadline: float, limit: int) -> bytes:
+        # The API server negotiates the request before returning a text/plain stream.
+        return self._read_synthetic_api(path, deadline, limit, "*/*", "text/plain")
+
+    def read_synthetic_log_metadata(self, path: str, deadline: float) -> dict[str, Any]:
+        limit = 128 * 1024
+        body = self._read_synthetic_api(path, deadline, limit, "application/json", "application/json")
+        if len(body) > limit:
+            raise RuntimeError("Synthetic log metadata exceeds its bound.")
+        result = json.loads(body)
+        if not isinstance(result, dict):
+            raise RuntimeError("Synthetic log metadata is invalid.")
+        return result
+
+    def _read_synthetic_api(self, path: str, deadline: float, limit: int,
+                            accept: str, content_type: str) -> bytes:
+        # Reuse the API identity and verified TLS. No redirects. Bound the complete
+        # request/body exchange even if a peer trickles metadata or log bytes.
+        address = urlsplit(self.base_url)
+        if address.hostname != "127.0.0.1":
+            raise ValueError("Synthetic log reads require the local Kind API loopback.")
+        with self.token_file.open("rb") as source:
+            token = source.read(16385)
+        if len(token) > 16384:
+            raise RuntimeError("Synthetic log source unavailable.")
+        token = token.decode("ascii").strip()
+        remaining = deadline - monotonic()
+        if not token or remaining <= 0:
+            raise RuntimeError("Synthetic log source unavailable.")
+        # One numeric TCP endpoint avoids DNS. The socket timeout bounds the
+        # connect, then a deadline timer interrupts the TLS and HTTP exchange.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as raw:
+            raw.settimeout(remaining)
+            raw.connect(("127.0.0.1", address.port))
+            with self.context.wrap_socket(raw, server_hostname="127.0.0.1", do_handshake_on_connect=False) as tls:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Synthetic log budget exhausted.")
+
+                def interrupt():
+                    try:
+                        tls.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+                timer = Timer(remaining, interrupt)
+                timer.daemon = True
+                timer.start()
+                try:
+                    tls.do_handshake()
+                    with closing(HTTPSConnection("127.0.0.1", address.port)) as connection:
+                        connection.sock = tls
+                        connection.request("GET", path, headers={"Accept": accept, "Authorization": f"Bearer {token}"})
+                        with connection.getresponse() as response:
+                            if response.status != 200 or response.headers.get_content_type() != content_type:
+                                raise RuntimeError("Synthetic log source unavailable.")
+                            body = response.read(limit + 1)
+                            if monotonic() >= deadline:
+                                raise TimeoutError("Synthetic log budget exhausted.")
+                            return body
+                except HTTPException:
+                    raise RuntimeError("Synthetic log source unavailable.") from None
+                finally:
+                    timer.cancel()
+                    timer.join()
 
     def read_cluster_uid(self) -> str:
         payload = self._get_json("/api/v1/namespaces/kube-system")
@@ -1156,6 +1236,7 @@ class ObservedStateProducer:
 
     def snapshot_v2(
         self, *, include_inventory: bool = False, include_vm_inventory: bool = False, include_cluster_identity: bool = False,
+        include_synthetic_log: bool = False,
     ) -> dict[str, Any]:
         snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
         if include_cluster_identity:
@@ -1210,6 +1291,12 @@ class ObservedStateProducer:
                             services.append({"status": "unavailable", "namespace": namespace, "name": name})
                 inventory["services"] = services
             snapshot["data"]["workloadInventory"] = inventory
+            if include_synthetic_log and include_cluster_identity and self.config.synthetic_log_target:
+                cluster_uid = snapshot["data"]["clusterIdentity"]["kubeSystemUid"]
+                snapshot["data"]["workloadLog"] = observe_synthetic_log(
+                    self.client, self.config.synthetic_log_target, inventory, cluster_uid,
+                    self.now, parse_observation_timestamp, isoformat,
+                )
         if include_vm_inventory and self.config.vm_inventory_namespaces:
             cluster_id = f"cluster-{self.config.hosting_name}"
             if any(cluster["id"] == cluster_id for cluster in snapshot["data"]["clusters"]):
@@ -1331,6 +1418,15 @@ def handler_for(
                 options = {"include_cluster_identity": True} if cluster_identity else {}
                 if self.headers.get("X-OpenKubes-Workload-Inventory") == "v1":
                     options["include_inventory"] = True
+                log_uid = self.headers.get_all(SYNTHETIC_LOG_HEADER, [])
+                if log_uid:
+                    target = producer.config.synthetic_log_target
+                    if (not require_client_identity or not options.get("include_inventory")
+                            or not options.get("include_cluster_identity") or target is None
+                            or log_uid != [target.deployment_uid]):
+                        self.send_json(400, {"error": "synthetic_log_unavailable"})
+                        return
+                    options["include_synthetic_log"] = True
                 if self.headers.get(VM_INVENTORY_HEADER) == "v1":
                     options["include_vm_inventory"] = True
                 payload = producer.snapshot_v2(**options) if self.path == QUERY_V2_PATH else producer.snapshot()
