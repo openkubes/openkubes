@@ -284,3 +284,14 @@ Kubernetes addresses Pod logs by name. Identity checks before and after the
 read prevent publication across churn but cannot make the source request
 atomic by UID. Keep this option confined to the reserved local synthetic
 fixture. The design does not qualify historical or production log collection.
+
+### Kind-only development memory evidence
+
+The optional `OK_OBSERVER_SYNTHETIC_MEMORY_TARGET` is restricted to the
+`wp14-metrics` fixture in `okai-wp06-a`. It defaults off. Configure the
+enrolled cluster and Deployment UIDs, exact Pod name and UID, and the
+loopback port of the isolated OK Observability Prometheus process.
+The mTLS inventory request must supply the enrolled Deployment UID in
+`X-OpenKubes-Synthetic-Memory-Uid`. The projection is a development
+observation with unqualified Prometheus provenance. Other inventory
+consumers receive no additional field.
