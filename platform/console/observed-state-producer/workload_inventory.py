@@ -98,7 +98,7 @@ def scoped_events(events, namespace, kind, target, parse_timestamp):
         except (ValueError, TypeError):
             stamp = None
         item = {
-            "uid": uid, "type": category,
+            "uid": uid, "involvedObjectUid": subject["uid"], "type": category,
             "reason": reason if isinstance(reason, str) and reason in REASONS else None,
             "observedAt": stamp, "count": integer(event.get("count")),
         }
