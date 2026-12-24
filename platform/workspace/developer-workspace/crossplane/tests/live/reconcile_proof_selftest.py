@@ -1407,12 +1407,24 @@ class ReconcileProofAssertionsTest(unittest.TestCase):
         actions = []
         proof.target = lambda: {'context': 'offline'}
         def fake_run(args, **_kwargs):
-            return completed(list(args), returncode=1 if args[:2] == ['helm', 'status'] else 0)
+            actions.append(tuple(args[:2]))
+            return completed(list(args))
         def fake_kubectl(args, **_kwargs):
             if args[:2] == ['get', 'developerworkspaces']:
                 return completed(args, stdout=json.dumps({'items': []}))
             if args[:2] == ['get', 'crd']:
+                names = ('environmentconfigs.apiextensions.crossplane.io',
+                         'providerrevisions.pkg.crossplane.io', 'locks.pkg.crossplane.io')
+                return completed(args, stdout=json.dumps({'items': [
+                    {'metadata': {'name': name}, 'spec': {'group': 'pkg.crossplane.io'}}
+                    for name in names if 'crds-deleted' not in actions]}))
+            if args[:2] == ['get', 'providerrevisions.pkg.crossplane.io']:
+                actions.append('revisions-cleared')
                 return completed(args, stdout=json.dumps({'items': []}))
+            if args[:2] == ['delete', 'locks.pkg.crossplane.io']:
+                actions.append('lock-cleared')
+            if args[:2] == ['delete', 'crd']:
+                actions.append('crds-deleted')
             if args[0] == 'delete' and '-f' in args:
                 relative = str(Path(args[args.index('-f') + 1]).relative_to(proof.CAPABILITY))
                 deleted.append(relative)
@@ -1426,6 +1438,10 @@ class ReconcileProofAssertionsTest(unittest.TestCase):
             self.assertIn('install/provider-steering-guard.yaml', deleted)
             self.assertLess(actions.index('receipt-invalidated'),
                             actions.index('install/provider-steering-guard.yaml'))
+            self.assertLess(actions.index('tests/functions.yaml'), actions.index('revisions-cleared'))
+            self.assertLess(actions.index('revisions-cleared'), actions.index('lock-cleared'))
+            self.assertLess(actions.index('lock-cleared'), actions.index(('helm', 'uninstall')))
+            self.assertLess(actions.index(('helm', 'uninstall')), actions.index('crds-deleted'))
             print('CONTROL PASS: uninstall recipe deletes the provider steering policy and binding')
         finally:
             proof.target = original_target
