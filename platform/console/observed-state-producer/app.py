@@ -25,6 +25,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener, urlopen
 
 from synthetic_logs import HEADER as SYNTHETIC_LOG_HEADER, SyntheticLogTarget, observe_synthetic_log
+from synthetic_memory import CLUSTER as MEMORY_CLUSTER, HEADER as MEMORY_HEADER, SyntheticMemoryTarget, observe_memory
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace, service_observation
 from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
@@ -171,6 +172,7 @@ class ProducerConfig:
     vm_inventory_namespaces: tuple[str, ...] = ()
     cluster_api_targets: tuple[tuple[str, str, str], ...] = ()
     synthetic_log_target: SyntheticLogTarget | None = None
+    synthetic_memory_target: SyntheticMemoryTarget | None = None
 
     @classmethod
     def from_environment(cls, environment: dict[str, str] | os._Environ[str] = os.environ) -> "ProducerConfig":
@@ -226,6 +228,14 @@ class ProducerConfig:
             log_target = SyntheticLogTarget(**json.loads(log_config))
             if log_target.deployment not in scopes.get(log_target.namespace, ()):
                 raise ValueError("Synthetic log target is outside the inventory.")
+        memory_config = environment.get("OK_OBSERVER_SYNTHETIC_MEMORY_TARGET")
+        memory_target = None
+        if memory_config is not None:
+            if len(memory_config) > 1024 or not scopes or identity_enabled != "true" or hosting_name != MEMORY_CLUSTER:
+                raise ValueError("Synthetic memory requires the retained Kind fixture and explicit inventory.")
+            memory_target = SyntheticMemoryTarget(**json.loads(memory_config))
+            if memory_target.deployment not in scopes.get(memory_target.namespace, ()):
+                raise ValueError("Synthetic memory target is outside the inventory.")
         cluster_api = environment.get("OK_OBSERVER_CLUSTER_API")
         return cls(
             source_mode=source_mode,
@@ -251,6 +261,7 @@ class ProducerConfig:
             inventory_namespaces=scopes,
             diagnostic_services=services,
             synthetic_log_target=log_target,
+            synthetic_memory_target=memory_target,
             vm_inventory_namespaces=configured_namespaces(environment.get("OK_OBSERVER_VM_INVENTORY_NAMESPACES"), source_mode),
         )
 
@@ -1236,7 +1247,7 @@ class ObservedStateProducer:
 
     def snapshot_v2(
         self, *, include_inventory: bool = False, include_vm_inventory: bool = False, include_cluster_identity: bool = False,
-        include_synthetic_log: bool = False,
+        include_synthetic_log: bool = False, include_synthetic_memory: bool = False,
     ) -> dict[str, Any]:
         snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
         if include_cluster_identity:
@@ -1295,6 +1306,13 @@ class ObservedStateProducer:
                 cluster_uid = snapshot["data"]["clusterIdentity"]["kubeSystemUid"]
                 snapshot["data"]["workloadLog"] = observe_synthetic_log(
                     self.client, self.config.synthetic_log_target, inventory, cluster_uid,
+                    self.now, parse_observation_timestamp, isoformat,
+                )
+            if (include_synthetic_memory and include_cluster_identity and self.config.synthetic_memory_target
+                    and self.config.hosting_name == MEMORY_CLUSTER):
+                cluster_uid = snapshot["data"]["clusterIdentity"]["kubeSystemUid"]
+                snapshot["data"]["workloadMemory"] = observe_memory(
+                    self.client, self.config.synthetic_memory_target, inventory, cluster_uid,
                     self.now, parse_observation_timestamp, isoformat,
                 )
         if include_vm_inventory and self.config.vm_inventory_namespaces:
@@ -1427,6 +1445,16 @@ def handler_for(
                         self.send_json(400, {"error": "synthetic_log_unavailable"})
                         return
                     options["include_synthetic_log"] = True
+                memory_uid = self.headers.get_all(MEMORY_HEADER, [])
+                if memory_uid:
+                    target = producer.config.synthetic_memory_target
+                    if (not require_client_identity or not options.get("include_inventory")
+                            or not options.get("include_cluster_identity") or target is None
+                            or producer.config.hosting_name != MEMORY_CLUSTER
+                            or memory_uid != [target.deployment_uid]):
+                        self.send_json(400, {"error": "synthetic_memory_unavailable"})
+                        return
+                    options["include_synthetic_memory"] = True
                 if self.headers.get(VM_INVENTORY_HEADER) == "v1":
                     options["include_vm_inventory"] = True
                 payload = producer.snapshot_v2(**options) if self.path == QUERY_V2_PATH else producer.snapshot()
