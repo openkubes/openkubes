@@ -228,7 +228,7 @@ namespace-to-Deployment map such as `{"openkubes-console":["sample-ready","sampl
 The authenticated v0alpha2 endpoint includes `data.workloadInventory` only for
 `X-OpenKubes-Workload-Inventory: v1` requests. Its versioned projection follows the
 Deployment → ReplicaSet → Pod controller chain by name and UID. Events are scoped
-to the projected object UID. Raw messages, specs, annotations and Secrets are
+to the projected object UID and retain that UID as involvedObjectUid. Raw messages, specs, annotations and Secrets are
 excluded. Pagination and failed Deployment, ReplicaSet or Pod reads make the
 inventory unavailable. Event queries select an exact resource UID and have a
 separate count and time budget. A failed, incomplete or skipped Event query

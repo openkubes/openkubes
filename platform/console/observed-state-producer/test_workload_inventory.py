@@ -68,7 +68,8 @@ class InventoryTests(unittest.TestCase):
             {"name": "worker", "state": "unknown", "ready": None, "restartCount": None, "reason": None, "previousExitCode": None},
         ])
         self.assertEqual(pods[0]["events"], [{
-            "uid": "own", "type": "Warning", "reason": "BackOff", "count": 2, "observedAt": "2026-01-03T01:01:00Z",
+            "uid": "own", "involvedObjectUid": "pod-uid", "type": "Warning", "reason": "BackOff",
+            "count": 2, "observedAt": "2026-01-03T01:01:00Z",
         }])
         self.assertNotIn("fixture-only-secret-marker", json.dumps(result))
 
@@ -150,6 +151,10 @@ class InventoryTests(unittest.TestCase):
         target = {"name": "app-pod", "uid": "pod-uid"}
         result, = scoped_events([item], NAMESPACE, "Pod", target, parse_observation_timestamp)
         self.assertTrue(result["registryConnectionRefused"])
+        self.assertEqual(result["involvedObjectUid"], "pod-uid")
+        self.assertEqual(result["uid"], "one")
+        self.assertEqual(scoped_events([item], NAMESPACE, "Pod", {**target, "uid": "replacement"},
+                                       parse_observation_timestamp), [])
         self.assertNotIn("message", result)
         item["source"] = {"component": "untrusted"}
         result, = scoped_events([item], NAMESPACE, "Pod", target, parse_observation_timestamp)
