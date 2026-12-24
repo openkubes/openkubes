@@ -1,6 +1,6 @@
 apiVersion: v2
 name: openkubes-observed-state-producer
 description: Read-only, mutually authenticated OpenKubes Kubernetes observations
-version: 0.6.0
+version: 0.6.1
 appVersion: v0alpha2
 type: application
