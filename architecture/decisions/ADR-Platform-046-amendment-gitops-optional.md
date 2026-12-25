@@ -1,8 +1,10 @@
 # ADR-Platform-046 amendment · GitOps optional: direct and declarative access management
 
 **Date:** 2026-12-25
-**Status:** Proposed. Founder decision 2026-12-25; awaiting independent review and owner approval. Not approved for implementation of the direct write path. Amends ADR-Platform-046 D-046-3, D-046-6,
-§5, §14 and §16 Decision 3. Everything else in ADR-046, its amendments and the federated identity contracts is unchanged.
+**Status:** Accepted in principle by the founder (2026-12-25). Approves implementation of the direct write path (I2a) under
+the decisions below; each capability is still enabled only after its evidence (open items) is recorded. Amends
+ADR-Platform-046 D-046-3, D-046-6, §5, §14 and §16 Decision 3. Everything else in ADR-046, its amendments and the
+federated identity contracts is unchanged.
 
 ## Context
 ADR-046 made Git the only store for access intent and stopped direct mutation (§5 B). The product must work after a
