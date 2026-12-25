@@ -1,7 +1,8 @@
 # ADR-Platform-046 amendment · Standalone installation: Local identity, first administrator and PostgreSQL
 
 **Date:** 2026-12-25
-**Status:** Accepted by founder decision (2026-12-25, "Helm installation: External IdP optional"; "PostgreSQL").
+**Status:** Accepted by founder decision (2026-12-25, "Helm installation: External IdP optional"; "PostgreSQL"; architectural
+direction approved by the founder on PR #642).
 Resolves ADR-Platform-046 §16 Decision 1 for standalone installs under the §3.3 baseline and extends INV-037-1
 accordingly. Each capability is enabled only after the evidence listed below is recorded. Everything else in
 ADR-046, its amendments and ADR-037 is unchanged.
@@ -14,7 +15,9 @@ certificate or the single-operator DEV waiver (OK-258).
 ## Decision
 1. **Local and OIDC, one security model.** A standalone install supports Local accounts, OIDC, or both (D-046-1).
    Authorization is identical: R1 assignments verified by Kubernetes authorization, server-side, fail-closed.
-   There is no environment-specific security logic; the same codebase and chart run everywhere.
+   There is no environment-specific security logic; the same codebase and chart run everywhere. Access is managed
+   directly or through GitOps for both identity sources ([GitOps optional](ADR-Platform-046-amendment-gitops-optional.md)),
+   and the direct path's records live in the same PostgreSQL (decision 4).
 2. **Local MFA is mandatory.** Every Local account authenticates with password plus a possession factor:
    - TOTP (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step), enrolled at first sign-in before any other API is usable;
    - or a pinned browser client certificate (existing OK-258 profile).
