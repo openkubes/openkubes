@@ -298,9 +298,10 @@ consumers receive no additional field.
 
 ## Default resource inventory (`openkubes.resource-inventory/v1`)
 
-With `OK_OBSERVER_RESOURCE_INVENTORY=true` (chart default, hosting-cluster mode only) the producer lists exactly twelve
+With `OK_OBSERVER_RESOURCE_INVENTORY=true` (chart default, hosting-cluster mode only) the producer lists exactly nineteen
 kinds cluster-wide with its own ServiceAccount: `nodes, namespaces, pods, deployments, replicasets, statefulsets,
-daemonsets, services, jobs, cronjobs, persistentvolumeclaims, events`. Outbound includes `data.resourceInventory` in
+daemonsets, services, jobs, cronjobs, persistentvolumeclaims, events, ingresses, networkpolicies,
+horizontalpodautoscalers, poddisruptionbudgets, serviceaccounts, persistentvolumes, storageclasses`. Outbound includes `data.resourceInventory` in
 every published snapshot; a Pull client requests it with `X-OpenKubes-Resource-Inventory: v1` on v0alpha2 (released
 Consoles keep their payload and their 2 MiB reader limit). `openkubes.workload-inventory/v1` is unchanged.
 
@@ -309,10 +310,35 @@ Every item is rebuilt from a closed field list (`resource_inventory.py`): common
 annotations, env/envFrom, command/args, volumes, probes, managedFields, event messages and Pod/host IPs are never
 emitted. Pod and node `ready` is the `Ready` condition status (`True`, `False`, `Unknown`).
 
+The seven low-sensitivity kinds added in chart 0.9.0 (additive within v1; an older Console drops unknown kinds) carry
+`ownerRefs` and these fields only:
+
+- `ingresses`: `className`, `hosts` (≤8 unique, from `rules[].host`), `services` (≤16 unique backend Service names),
+  `tls` (boolean, whether `spec.tls` is declared), `external` (≤4 unique load-balancer IPs or hostnames). The TLS
+  Secret name is never copied.
+- `networkpolicies`: `podSelector` (match labels; `{}` selects every Pod in the namespace), `selectorExpressions`
+  (count), `policyTypes` (`Ingress`, `Egress`), `ingressRules` and `egressRules` (rule counts or null). Peers and
+  ports are not copied.
+- `horizontalpodautoscalers` (`autoscaling/v2`): `target` (`{kind, name}`; an item without a valid target is
+  skipped), `minReplicas`, `maxReplicas`, `currentReplicas`, `desiredReplicas`, `conditions` (`AbleToScale`,
+  `ScalingActive`, `ScalingLimited` with their status). Metrics and condition messages are not copied.
+- `poddisruptionbudgets` (`policy/v1`): `selector`, `selectorExpressions`, `minAvailable` and `maxUnavailable` (decimal
+  or percent string), `currentHealthy`, `desiredHealthy`, `disruptionsAllowed`, `expectedPods`.
+- `serviceaccounts`: `automountToken` only. `secrets[]`, `imagePullSecrets[]` and token data are never copied.
+- `persistentvolumes` (cluster-scoped): `phase`, `capacity`, `accessModes`, `reclaimPolicy`, `storageClass`,
+  `volumeMode`, `claim` (`{namespace, name}` without UID). Volume source details (CSI volume attributes,
+  `nodePublishSecretRef`, `hostPath`, NFS server) are never copied.
+- `storageclasses` (cluster-scoped): `provisioner` (an item with an invalid provisioner is skipped), `reclaimPolicy`,
+  `volumeBindingMode`, `allowVolumeExpansion`, `isDefault` (from the `is-default-class` annotation, the only
+  annotation read). `parameters` and `mountOptions` are never copied.
+
+Secrets and ConfigMaps remain excluded: the chart grants neither, and the chart test fails if any role does.
+A cluster without `autoscaling/v2` or `policy/v1` reports that kind as `unavailable`; the other kinds are unaffected.
+
 Bounds: at most 500 items per kind (nodes and events 200; events are Warnings first, then newest first, chosen from at
 most 1000 read), labels 16 per object (key and value at most 63 characters), ownerRefs 4, containers 8, ports 16,
-conditions 8, external addresses 4. Each kind carries `truncated: true` when anything was cut. A kind the producer
+conditions 8, external addresses 4, Ingress hosts 8 and backend Services 16. Each kind carries `truncated: true` when anything was cut. A kind the producer
 cannot list is `forbidden` (401/403) or `unavailable` (404, error, deadline) without `items`, never an empty list.
-A collection makes at most 32 paged list requests within 3 s and is reused for 10 s across requests. The whole
+A collection makes at most 48 paged list requests within 3 s (paging every kind to its bound takes 43) and is reused for 10 s across requests. The whole
 snapshot carrying the inventory is budgeted to 4 MiB by dropping trailing items of the largest kind (marked
 truncated); the Outbound body cap is 4 MiB.

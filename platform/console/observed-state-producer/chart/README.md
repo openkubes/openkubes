@@ -14,10 +14,13 @@ The Service is a ClusterIP. Provide a private route and select only its source i
 
 By default (`resourceInventory.enabled: true`, no other values) the chart grants a separate ClusterRole with only
 `get` and `list` on Nodes, Namespaces, Pods, Deployments, ReplicaSets, StatefulSets, DaemonSets, Services, Jobs,
-CronJobs, PersistentVolumeClaims and Events. It never grants Secrets, ConfigMaps, `watch` or write verbs. The
-producer emits `data.resourceInventory` (`openkubes.resource-inventory/v1`) with closed, bounded fields per kind;
-see the producer README. No namespace or Deployment allowlist is needed. Set `resourceInventory.enabled: false` to
-opt out. Chart 0.8.0 adds this inventory; `appVersion` stays `v0alpha2` because the query API is unchanged.
+CronJobs, PersistentVolumeClaims, Events, Ingresses, NetworkPolicies, HorizontalPodAutoscalers,
+PodDisruptionBudgets, ServiceAccounts, PersistentVolumes and StorageClasses. It never grants Secrets, ConfigMaps,
+wildcards, `watch` or write verbs. The producer emits `data.resourceInventory` (`openkubes.resource-inventory/v1`)
+with closed, bounded fields per kind; it never copies Ingress TLS Secret names, ServiceAccount secret references,
+StorageClass parameters or PersistentVolume volume source details (see the producer README). No namespace or
+Deployment allowlist is needed. Set `resourceInventory.enabled: false` to opt out. Chart 0.8.0 adds this inventory
+and chart 0.9.0 adds the last seven kinds; `appVersion` stays `v0alpha2` because the query API is unchanged.
 
 ## Legacy workload inventory
 

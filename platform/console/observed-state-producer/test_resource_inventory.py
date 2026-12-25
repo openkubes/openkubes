@@ -64,7 +64,7 @@ def pod(name, namespace="demo", containers=1):
 
 
 def full_cluster():
-    return {
+    return {**new_kinds(),
         "/api/v1/nodes": [{"metadata": {**meta("node-a", "node-uid"), "labels": {"node-role.kubernetes.io/control-plane": ""}},
                            "spec": {"taints": [{"key": "a", "effect": "NoSchedule"}], "providerID": SECRET},
                            "status": {"conditions": [{"type": "Ready", "status": "True", "message": SECRET},
@@ -107,6 +107,92 @@ def full_cluster():
     }
 
 
+NEW_KINDS = ("ingresses", "networkpolicies", "horizontalpodautoscalers", "poddisruptionbudgets", "serviceaccounts",
+             "persistentvolumes", "storageclasses")
+
+
+def ingress(name="web", namespace="demo", **spec):
+    return {"metadata": meta(name, f"{name}-ing-uid", namespace),
+            "spec": {"ingressClassName": "nginx",
+                     "defaultBackend": {"service": {"name": "fallback", "port": {"number": 80}}},
+                     "tls": [{"hosts": ["app.example.org"], "secretName": SECRET}],
+                     "rules": [{"host": "app.example.org", "http": {"paths": [
+                                   {"path": "/", "pathType": "Prefix", "backend": {"service": {"name": "web", "port": {"number": 80}}}},
+                                   {"path": "/api", "pathType": "Prefix", "backend": {"service": {"name": "api", "port": {"name": "http"}}}},
+                                   {"path": "/bucket", "pathType": "Prefix", "backend": {"resource": {"apiGroup": "x.io", "kind": "Bucket", "name": SECRET}}}]}},
+                               {"host": "*.apps.example.org", "http": {"paths": [{"backend": {"service": {"name": "web"}}}]}},
+                               {"host": "app.example.org"}, {"host": "Bad_Host!"}, {"host": "*"}],
+                     **spec},
+            "status": {"loadBalancer": {"ingress": [{"ip": "192.0.2.7", "ports": [{"port": 443, "error": SECRET}]},
+                                                    {"hostname": "lb.example.org"}, {"ip": "192.0.2.7"}]}}}
+
+
+def storage_class(name, annotations=None, **fields):
+    metadata = meta(name, f"{name}-sc-uid")
+    metadata.pop("ownerReferences")
+    metadata["annotations"] = {"secret": SECRET, **(annotations or {})}
+    return {"metadata": metadata, "provisioner": "rancher.io/local-path", "reclaimPolicy": "Delete",
+            "volumeBindingMode": "WaitForFirstConsumer", "allowVolumeExpansion": True,
+            "parameters": {"csi.storage.k8s.io/provisioner-secret-name": SECRET, "nodePath": "/srv/secret"},
+            "mountOptions": [f"password={SECRET}"], **fields}
+
+
+def new_kinds():
+    pv_meta = meta("pv-data", "pv-uid")
+    pv_meta.pop("ownerReferences")
+    return {
+        "/apis/networking.k8s.io/v1/ingresses": [ingress()],
+        "/apis/networking.k8s.io/v1/networkpolicies": [
+            {"metadata": meta("deny-all", "np-uid", "demo"),
+             "spec": {"podSelector": {}, "policyTypes": ["Ingress", "Egress", "Ingress", "Other"],
+                      "ingress": [{"from": [{"ipBlock": {"cidr": "10.0.0.0/8", "except": ["10.9.9.9/32"]}}],
+                                   "ports": [{"port": 5432}]}]}},
+            {"metadata": meta("web-only", "np2-uid", "demo"),
+             "spec": {"podSelector": {"matchLabels": {"app": "web"},
+                                      "matchExpressions": [{"key": "tier", "operator": "In", "values": [SECRET]}]}}}],
+        "/apis/autoscaling/v2/horizontalpodautoscalers": [
+            {"metadata": meta("web", "hpa-uid", "demo"),
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"},
+                      "minReplicas": 2, "maxReplicas": 10,
+                      "metrics": [{"type": "External", "external": {"metric": {"name": SECRET}}}]},
+             "status": {"currentReplicas": 3, "desiredReplicas": 4, "currentMetrics": [{"type": SECRET}],
+                        "conditions": [{"type": "AbleToScale", "status": "True", "reason": "ReadyForNewScale", "message": SECRET},
+                                       {"type": "ScalingActive", "status": "Maybe"},
+                                       {"type": "AbleToScale", "status": "False"},
+                                       {"type": "Custom", "status": "True"}]}},
+            {"metadata": meta("broken", "hpa2-uid", "demo"), "spec": {"scaleTargetRef": {"kind": "deployment", "name": "web"}}}],
+        "/apis/policy/v1/poddisruptionbudgets": [
+            {"metadata": meta("web", "pdb-uid", "demo"),
+             "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": "web"}, "matchExpressions": [{"key": "a"}, {"key": "b"}]},
+                      "unhealthyPodEvictionPolicy": "AlwaysAllow"},
+             "status": {"currentHealthy": 2, "desiredHealthy": 1, "disruptionsAllowed": 1, "expectedPods": 2,
+                        "disruptedPods": {"web-1": TS}, "conditions": [{"message": SECRET}]}},
+            {"metadata": meta("api", "pdb2-uid", "demo"), "spec": {"maxUnavailable": "25%", "minAvailable": "-1"}}],
+        "/api/v1/serviceaccounts": [
+            {"metadata": meta("builder", "sa-uid", "demo"), "automountServiceAccountToken": False,
+             "secrets": [{"name": SECRET}], "imagePullSecrets": [{"name": SECRET}]},
+            {"metadata": meta("default", "sa2-uid", "demo")}],
+        "/api/v1/persistentvolumes": [
+            {"metadata": pv_meta,
+             "spec": {"capacity": {"storage": "10Gi"}, "accessModes": ["ReadWriteOnce", "Bogus"],
+                      "persistentVolumeReclaimPolicy": "Retain", "storageClassName": "standard", "volumeMode": "Filesystem",
+                      "claimRef": {"kind": "PersistentVolumeClaim", "namespace": "demo", "name": "data", "uid": SECRET,
+                                   "resourceVersion": "9"},
+                      "csi": {"driver": "secrets.example", "volumeHandle": SECRET, "volumeAttributes": {"token": SECRET},
+                              "nodePublishSecretRef": {"name": SECRET, "namespace": "kube-system"}},
+                      "hostPath": {"path": "/var/lib/" + SECRET}, "nfs": {"server": "nfs.internal", "path": "/" + SECRET},
+                      "mountOptions": [SECRET], "nodeAffinity": {"required": {"nodeSelectorTerms": [{"matchExpressions": [{"values": [SECRET]}]}]}}},
+             "status": {"phase": "Bound", "message": SECRET}}],
+        "/apis/storage.k8s.io/v1/storageclasses": [
+            storage_class("standard", {"storageclass.kubernetes.io/is-default-class": "true"}),
+            storage_class("beta-default", {"storageclass.beta.kubernetes.io/is-default-class": "true"},
+                          reclaimPolicy="Recycle", volumeBindingMode="Immediate"),
+            storage_class("other", {"example.io/is-default-class": "true", "storageclass.kubernetes.io/is-default-class": "yes"},
+                          allowVolumeExpansion="yes"),
+            storage_class("invalid", provisioner="bad provisioner!")],
+    }
+
+
 class ResourceInventoryTests(unittest.TestCase):
     def test_all_kinds_with_closed_fields_only(self):
         inventory = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)
@@ -114,7 +200,9 @@ class ResourceInventoryTests(unittest.TestCase):
         self.assertEqual(inventory["status"], "observed")
         body = json.dumps(inventory)
         for leaked in (SECRET, "PASSWORD", "annotations", "managedFields", "env", "args", "command", "volumeMounts", "\"volumes", "volumeName", "secretName",
-                       "Probe", "message", "podIP", "hostIP", "10.244.0.9", "172.18.0.2", "serviceAccount", "machineID"):
+                       "Probe", "message", "podIP", "hostIP", "10.244.0.9", "172.18.0.2", "serviceAccount", "machineID",
+                       "imagePullSecrets", "\"secrets", "parameters", "mountOptions", "csi", "nodePublishSecretRef", "hostPath",
+                       "nfs", "volumeHandle", "volumeAttributes", "metrics", "Bucket", "10.0.0.0/8", "nodeAffinity", "/srv/secret"):
             self.assertNotIn(leaked, body)
         kinds = inventory["kinds"]
         self.assertTrue(all(kind["status"] == "observed" and not kind["truncated"] for kind in kinds.values()))
@@ -133,6 +221,145 @@ class ResourceInventoryTests(unittest.TestCase):
                          [{"type": "Available", "status": "False", "reason": "MinimumReplicasUnavailable"}])
         self.assertEqual(kinds["cronjobs"]["items"][0]["active"], 1)
         self.assertEqual(kinds["persistentvolumeclaims"]["items"][0]["capacity"], "1Gi")
+
+    def test_ingress_projection(self):
+        kinds = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)["kinds"]
+        self.assertEqual(kinds["ingresses"], {"status": "observed", "truncated": False, "items": [{
+            "name": "web", "namespace": "demo", "uid": "web-ing-uid", "createdAt": TS,
+            "labels": {"app": "web"},
+            "ownerRefs": [{"kind": "ReplicaSet", "name": "web-rs", "uid": "rs-uid"}],
+            "className": "nginx", "hosts": ["app.example.org", "*.apps.example.org"], "services": ["fallback", "web", "api"],
+            "tls": True, "external": ["192.0.2.7", "lb.example.org"]}]})
+        bare = ingress(ingressClassName="Not A Class")
+        bare["spec"].pop("tls")
+        item = resource_inventory.ingress(bare, resource_inventory.Bounded())
+        self.assertEqual((item["className"], item["tls"]), (None, False))
+        self.assertFalse(resource_inventory.ingress(ingress(tls=[]), resource_inventory.Bounded())["tls"])
+
+    def test_ingress_lists_are_bounded(self):
+        resource = ingress(rules=[{"host": f"h{i}.example.org", "http": {"paths": [
+            {"backend": {"service": {"name": f"svc-{i}-{j}"}}} for j in range(2)]}} for i in range(12)])
+        resource["status"]["loadBalancer"]["ingress"] = [{"ip": f"192.0.2.{i}"} for i in range(6)]
+        bound = resource_inventory.Bounded()
+        item = resource_inventory.ingress(resource, bound)
+        self.assertEqual((len(item["hosts"]), len(item["services"]), len(item["external"])), (8, 16, 4))
+        self.assertEqual(item["services"][0], "fallback")
+        self.assertTrue(bound.truncated)
+
+    def test_network_policy_projection(self):
+        items = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)["kinds"]["networkpolicies"]["items"]
+        common = {"labels", "ownerRefs", "createdAt", "uid", "namespace", "name"}
+        self.assertEqual([{key: value for key, value in item.items() if key not in common} for item in items], [
+            {"podSelector": {}, "selectorExpressions": 0, "policyTypes": ["Ingress", "Egress"], "ingressRules": 1, "egressRules": None},
+            {"podSelector": {"app": "web"}, "selectorExpressions": 1, "policyTypes": [], "ingressRules": None, "egressRules": None}])
+
+    def test_autoscaler_projection(self):
+        kind = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)["kinds"]["horizontalpodautoscalers"]
+        self.assertEqual(len(kind["items"]), 1, "an autoscaler without a valid target kind is skipped")
+        item = kind["items"][0]
+        self.assertEqual(set(item), {"name", "namespace", "uid", "createdAt", "labels", "ownerRefs", "target", "minReplicas",
+                                     "maxReplicas", "currentReplicas", "desiredReplicas", "conditions"})
+        self.assertEqual((item["target"], item["minReplicas"], item["maxReplicas"], item["currentReplicas"], item["desiredReplicas"]),
+                         ({"kind": "Deployment", "name": "web"}, 2, 10, 3, 4))
+        self.assertEqual(item["conditions"], [{"type": "AbleToScale", "status": "True"}, {"type": "ScalingActive", "status": "Unknown"}])
+        empty = {"metadata": meta("idle", "hpa3-uid", "demo"), "spec": {"scaleTargetRef": {"kind": "StatefulSet", "name": "db"}}}
+        item = resource_inventory.autoscaler(empty, resource_inventory.Bounded())
+        self.assertEqual([item[key] for key in ("minReplicas", "maxReplicas", "currentReplicas", "desiredReplicas", "conditions")],
+                         [None, None, None, None, []])
+
+    def test_disruption_budget_projection(self):
+        items = {item["name"]: item for item in resource_inventory.observe(
+            FakeClient(full_cluster()), "cluster-x", TS)["kinds"]["poddisruptionbudgets"]["items"]}
+        self.assertEqual(set(items["web"]), {"name", "namespace", "uid", "createdAt", "labels", "ownerRefs", "selector",
+                                             "selectorExpressions", "minAvailable", "maxUnavailable", "currentHealthy",
+                                             "desiredHealthy", "disruptionsAllowed", "expectedPods"})
+        self.assertEqual([items["web"][key] for key in ("selector", "selectorExpressions", "minAvailable", "maxUnavailable",
+                                                        "currentHealthy", "desiredHealthy", "disruptionsAllowed", "expectedPods")],
+                         [{"app": "web"}, 2, "1", None, 2, 1, 1, 2])
+        self.assertEqual([items["api"][key] for key in ("selector", "selectorExpressions", "minAvailable", "maxUnavailable",
+                                                        "currentHealthy", "expectedPods")],
+                         [{}, 0, None, "25%", None, None])
+        for value, expected in ((0, "0"), (True, None), (-1, None), (1234567890, None), ("100%", "100%"), ("1%%", None), (2.5, None)):
+            self.assertEqual(resource_inventory.int_or_percent(value), expected, value)
+
+    def test_service_account_projection(self):
+        items = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)["kinds"]["serviceaccounts"]["items"]
+        self.assertEqual([(item["name"], item["automountToken"]) for item in items], [("builder", False), ("default", None)])
+        self.assertEqual(set(items[0]), {"name", "namespace", "uid", "createdAt", "labels", "ownerRefs", "automountToken"})
+
+    def test_persistent_volume_projection(self):
+        items = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)["kinds"]["persistentvolumes"]["items"]
+        self.assertEqual(items, [{"name": "pv-data", "uid": "pv-uid", "createdAt": TS, "labels": {"app": "pv-data"},
+                                  "ownerRefs": [], "phase": "Bound", "capacity": "10Gi", "accessModes": ["ReadWriteOnce"],
+                                  "reclaimPolicy": "Retain", "storageClass": "standard", "volumeMode": "Filesystem",
+                                  "claim": {"namespace": "demo", "name": "data"}}])
+        bare = {"metadata": {"name": "pv-free", "uid": "pv2-uid"}, "spec": {"claimRef": {"name": "data"}, "volumeMode": "Raw"},
+                "status": {"phase": "Lost"}}
+        item = resource_inventory.volume(bare, resource_inventory.Bounded())
+        self.assertEqual([item[key] for key in ("phase", "capacity", "accessModes", "reclaimPolicy", "storageClass", "volumeMode", "claim")],
+                         [None, None, [], None, None, None, None])
+        self.assertIsNone(resource_inventory.volume({"metadata": meta("pv-ns", "pv3-uid", "demo")}, resource_inventory.Bounded()),
+                          "a cluster-scoped kind never carries a namespace")
+
+    def test_storage_class_projection(self):
+        items = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)["kinds"]["storageclasses"]["items"]
+        self.assertEqual([item["name"] for item in items], ["beta-default", "other", "standard"],
+                         "a StorageClass with an invalid provisioner is skipped")
+        by_name = {item["name"]: item for item in items}
+        self.assertEqual(by_name["standard"], {"name": "standard", "uid": "standard-sc-uid", "createdAt": TS,
+                                               "labels": {"app": "standard"}, "ownerRefs": [],
+                                               "provisioner": "rancher.io/local-path", "reclaimPolicy": "Delete",
+                                               "volumeBindingMode": "WaitForFirstConsumer", "allowVolumeExpansion": True,
+                                               "isDefault": True})
+        self.assertEqual([by_name["beta-default"][key] for key in ("isDefault", "reclaimPolicy", "volumeBindingMode")],
+                         [True, "Recycle", "Immediate"])
+        self.assertEqual((by_name["other"]["isDefault"], by_name["other"]["allowVolumeExpansion"]), (False, None))
+
+    def test_new_kinds_are_bounded_and_truncated(self):
+        cluster = {"/api/v1/serviceaccounts": [{"metadata": meta(f"sa-{i:04d}", f"sa-{i}", "demo")} for i in range(520)],
+                   "/apis/storage.k8s.io/v1/storageclasses": [storage_class(f"sc-{i:04d}") for i in range(501)]}
+        client = FakeClient(cluster)
+        kinds = resource_inventory.collect(client)
+        for key in ("serviceaccounts", "storageclasses"):
+            self.assertEqual((len(kinds[key]["items"]), kinds[key]["truncated"]), (500, True), key)
+        self.assertEqual([call for call in client.calls if call[0] == "/api/v1/serviceaccounts"],
+                         [("/api/v1/serviceaccounts", 250, None), ("/api/v1/serviceaccounts", 250, "250")])
+        labelled = new_kinds()["/apis/networking.k8s.io/v1/networkpolicies"][1]
+        labelled["spec"]["podSelector"]["matchLabels"] = {f"k{i:02d}": "v" for i in range(20)}
+        bound = resource_inventory.Bounded()
+        self.assertEqual(len(resource_inventory.network_policy(labelled, bound)["podSelector"]), 16)
+        self.assertTrue(bound.truncated)
+
+    def test_forbidden_new_kind_leaves_the_others_observed(self):
+        client = FakeClient(full_cluster(), errors={"/apis/autoscaling/v2/horizontalpodautoscalers": http_error(404),
+                                                    "/apis/policy/v1/poddisruptionbudgets": http_error(404),
+                                                    "/apis/storage.k8s.io/v1/storageclasses": http_error(403),
+                                                    "/api/v1/serviceaccounts": http_error(401)})
+        inventory = resource_inventory.observe(client, "cluster-x", TS)
+        kinds = inventory["kinds"]
+        self.assertEqual(kinds["horizontalpodautoscalers"], {"status": "unavailable", "truncated": False})
+        self.assertEqual(kinds["poddisruptionbudgets"], {"status": "unavailable", "truncated": False})
+        self.assertEqual(kinds["storageclasses"], {"status": "forbidden", "truncated": False})
+        self.assertEqual(kinds["serviceaccounts"], {"status": "forbidden", "truncated": False})
+        self.assertEqual(inventory["status"], "observed")
+        untouched = set(resource_inventory.KINDS) - {"horizontalpodautoscalers", "poddisruptionbudgets", "storageclasses", "serviceaccounts"}
+        self.assertTrue(all(kinds[key]["status"] == "observed" and not kinds[key]["truncated"] for key in untouched))
+
+    def test_request_budget_covers_nineteen_kinds_paged_to_their_bounds(self):
+        self.assertEqual(len(resource_inventory.KINDS), 19)
+        self.assertEqual(list(resource_inventory.KINDS)[12:], list(NEW_KINDS))
+        self.assertEqual({key: resource_inventory.KINDS[key][1:] for key in NEW_KINDS},
+                         {key: (250, 500, key not in ("persistentvolumes", "storageclasses")) for key in NEW_KINDS})
+        client = FakeClient(full_cluster())
+        resource_inventory.collect(client)
+        self.assertEqual(len(client.calls), 19, "one request per kind on a small cluster")
+        crowded = {path: [{"metadata": meta(f"o-{i:04d}", f"u-{key}-{i}", "demo" if namespaced else None)} for i in range(2000)]
+                   for key, (path, _, _, namespaced) in resource_inventory.KINDS.items()}
+        client = FakeClient(crowded)
+        kinds = resource_inventory.collect(client)
+        self.assertEqual(len(client.calls), 43)
+        self.assertLessEqual(len(client.calls), resource_inventory.MAX_REQUESTS)
+        self.assertTrue(all(kind["status"] == "observed" and kind["truncated"] for kind in kinds.values()))
 
     def test_events_are_warnings_first_then_newest(self):
         events = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)["kinds"]["events"]["items"]
