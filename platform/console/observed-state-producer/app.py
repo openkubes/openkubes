@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Thread, Timer
+from threading import Event, Lock, Thread, Timer
 from time import monotonic, sleep
 from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
@@ -27,6 +27,7 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_ope
 from synthetic_logs import HEADER as SYNTHETIC_LOG_HEADER, SyntheticLogTarget, observe_synthetic_log
 from synthetic_memory import CLUSTER as MEMORY_CLUSTER, HEADER as MEMORY_HEADER, SyntheticMemoryTarget, observe_memory
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace, service_observation
+import resource_inventory
 from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
@@ -170,6 +171,7 @@ class ProducerConfig:
     inventory_namespaces: dict[str, tuple[str, ...]] | None = None
     diagnostic_services: dict[str, tuple[str, ...]] | None = None
     vm_inventory_namespaces: tuple[str, ...] = ()
+    resource_inventory: bool = False
     cluster_api_targets: tuple[tuple[str, str, str], ...] = ()
     synthetic_log_target: SyntheticLogTarget | None = None
     synthetic_memory_target: SyntheticMemoryTarget | None = None
@@ -237,7 +239,11 @@ class ProducerConfig:
             if memory_target.deployment not in scopes.get(memory_target.namespace, ()):
                 raise ValueError("Synthetic memory target is outside the inventory.")
         cluster_api = environment.get("OK_OBSERVER_CLUSTER_API")
+        resource_inventory_enabled = environment.get("OK_OBSERVER_RESOURCE_INVENTORY", "false")
+        if resource_inventory_enabled not in {"true", "false"} or (resource_inventory_enabled == "true" and source_mode != "hosting-cluster"):
+            raise ValueError("The resource inventory requires hosting-cluster mode.")
         return cls(
+            resource_inventory=resource_inventory_enabled == "true",
             source_mode=source_mode,
             cluster_api_targets=configured_cluster_api(cluster_api, source_mode) if cluster_api else (),
             workload_deployments=workload_deployments,
@@ -480,7 +486,7 @@ class KubernetesApiClient:
             ),
         }
 
-    def _get_json(self, path: str, *, timeout: float | None = None) -> dict[str, Any]:
+    def _get_json(self, path: str, *, timeout: float | None = None, max_bytes: int = 2 * 1024 * 1024) -> dict[str, Any]:
         token = self.token_file.read_text(encoding="utf-8").strip()
         if not token:
             raise RuntimeError("The mounted ServiceAccount token is empty.")
@@ -492,8 +498,8 @@ class KubernetesApiClient:
         with self.opener(request, context=self.context, timeout=min(timeout, self.timeout_seconds) if timeout is not None else self.timeout_seconds) as response:
             if response.status != 200:
                 raise RuntimeError("The Kubernetes API rejected the read-only observed-state query.")
-            body = response.read(2 * 1024 * 1024 + 1)
-            if len(body) > 2 * 1024 * 1024:
+            body = response.read(max_bytes + 1)
+            if len(body) > max_bytes:
                 raise RuntimeError("The Kubernetes API response exceeds the response limit.")
             payload = json.loads(body)
         if not isinstance(payload, dict):
@@ -587,6 +593,10 @@ class KubernetesApiClient:
 
     def get_inventory_collection(self, path: str, limit: int, *, timeout: float | None = None) -> dict[str, Any]:
         return self._get_json(f"{path}?limit={limit}", timeout=timeout)
+
+    def list_resource_page(self, path: str, limit: int, token: str | None, *, timeout: float, max_bytes: int) -> dict[str, Any]:
+        query = urlencode({"limit": limit, **({"continue": token} if token else {})})
+        return self._get_json(f"{path}?{query}", timeout=timeout, max_bytes=max_bytes)
 
     def get_service_endpoint_slices(self, path: str, name: str, *, timeout: float) -> dict[str, Any]:
         query = urlencode({"limit": 24, "labelSelector": f"kubernetes.io/service-name={name}"})
@@ -1028,6 +1038,11 @@ def build_hosting_cluster_state(
 # The complete serialized observation must fit the smallest consumer limit: the Console's Outbound receiver accepts
 # at most 1 MiB, its Pull reader 2 MiB. The budget covers the exact compact JSON body the producer sends.
 SNAPSHOT_BUDGET_BYTES = 1024 * 1024
+# The default resource inventory is only sent to Consoles that understand it (Outbound always, Pull on request).
+# Those Consoles accept the larger body; everything else keeps fitting the legacy budget above.
+RESOURCE_INVENTORY_BUDGET_BYTES = 4 * 1024 * 1024
+# One cluster-wide collection serves every request within this window, bounding the Kubernetes API request rate.
+RESOURCE_INVENTORY_TTL_SECONDS = 10.0
 
 
 def serialized_size(value: Any) -> int:
@@ -1244,10 +1259,21 @@ class ObservedStateProducer:
         self.config = config
         self.now = now
         self.tenants = load_ownership_file(config.ownership_file)
+        self._resource_inventory_lock = Lock()
+        self._resource_inventory: tuple[float, dict[str, Any]] | None = None
+
+    def resource_inventory(self) -> dict[str, Any]:
+        with self._resource_inventory_lock:
+            cached = self._resource_inventory
+            if cached is None or monotonic() - cached[0] >= RESOURCE_INVENTORY_TTL_SECONDS:
+                observed_at = isoformat(self.now())
+                cached = (monotonic(), resource_inventory.observe(self.client, f"cluster-{self.config.hosting_name}", observed_at))
+                self._resource_inventory = cached
+            return copy.deepcopy(cached[1])
 
     def snapshot_v2(
         self, *, include_inventory: bool = False, include_vm_inventory: bool = False, include_cluster_identity: bool = False,
-        include_synthetic_log: bool = False, include_synthetic_memory: bool = False,
+        include_synthetic_log: bool = False, include_synthetic_memory: bool = False, include_resource_inventory: bool = False,
     ) -> dict[str, Any]:
         snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
         if include_cluster_identity:
@@ -1334,6 +1360,16 @@ class ObservedStateProducer:
                 if installed:
                     snapshot["data"]["virtualMachineInventory"] = vms
                     fit_vm_inventory(snapshot)
+        if include_resource_inventory and self.config.resource_inventory:
+            try:
+                snapshot["data"]["resourceInventory"] = self.resource_inventory()
+            except Exception:
+                print("observed-state-producer resource inventory unavailable", flush=True)
+                snapshot["data"]["resourceInventory"] = {
+                    "schema": resource_inventory.SCHEMA, "clusterId": f"cluster-{self.config.hosting_name}",
+                    "observedAt": isoformat(self.now()), "status": "unavailable", "kinds": {},
+                }
+            resource_inventory.fit(snapshot, RESOURCE_INVENTORY_BUDGET_BYTES, serialized_size)
         return snapshot
 
     def snapshot(self) -> dict[str, Any]:
@@ -1457,6 +1493,8 @@ def handler_for(
                     options["include_synthetic_memory"] = True
                 if self.headers.get(VM_INVENTORY_HEADER) == "v1":
                     options["include_vm_inventory"] = True
+                if self.headers.get(resource_inventory.HEADER) == "v1":
+                    options["include_resource_inventory"] = True
                 payload = producer.snapshot_v2(**options) if self.path == QUERY_V2_PATH else producer.snapshot()
                 self.send_json(200, payload)
             except OwnershipError as error:
@@ -1500,9 +1538,10 @@ def outbound_publisher(url: str, producer: ObservedStateProducer) -> Callable[[]
         while True:
             sleep(delay)
             try:
-                snapshot = producer.snapshot_v2(include_inventory=True, include_vm_inventory=True, include_cluster_identity=True)
+                snapshot = producer.snapshot_v2(include_inventory=True, include_vm_inventory=True, include_cluster_identity=True,
+                                                include_resource_inventory=True)
                 body = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
-                if len(body) > 1024 * 1024:
+                if len(body) > RESOURCE_INVENTORY_BUDGET_BYTES:
                     raise ValueError("Observation exceeds the transport limit.")
                 request = Request(url, data=body, headers={"Content-Type": f'application/json; profile="{QUERY_V2_VERSION}"'}, method="POST")
                 with opener.open(request, timeout=6) as response:

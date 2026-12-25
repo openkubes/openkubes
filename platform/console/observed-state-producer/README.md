@@ -295,3 +295,24 @@ The mTLS inventory request must supply the enrolled Deployment UID in
 `X-OpenKubes-Synthetic-Memory-Uid`. The projection is a development
 observation with unqualified Prometheus provenance. Other inventory
 consumers receive no additional field.
+
+## Default resource inventory (`openkubes.resource-inventory/v1`)
+
+With `OK_OBSERVER_RESOURCE_INVENTORY=true` (chart default, hosting-cluster mode only) the producer lists exactly twelve
+kinds cluster-wide with its own ServiceAccount: `nodes, namespaces, pods, deployments, replicasets, statefulsets,
+daemonsets, services, jobs, cronjobs, persistentvolumeclaims, events`. Outbound includes `data.resourceInventory` in
+every published snapshot; a Pull client requests it with `X-OpenKubes-Resource-Inventory: v1` on v0alpha2 (released
+Consoles keep their payload and their 2 MiB reader limit). `openkubes.workload-inventory/v1` is unchanged.
+
+Every item is rebuilt from a closed field list (`resource_inventory.py`): common `name`, `namespace`, `uid`,
+`createdAt`, `labels`, `ownerRefs`, plus the per-kind fields of the contract. Secrets and ConfigMaps are never read;
+annotations, env/envFrom, command/args, volumes, probes, managedFields, event messages and Pod/host IPs are never
+emitted. Pod and node `ready` is the `Ready` condition status (`True`, `False`, `Unknown`).
+
+Bounds: at most 500 items per kind (nodes and events 200; events are Warnings first, then newest first, chosen from at
+most 1000 read), labels 16 per object (key and value at most 63 characters), ownerRefs 4, containers 8, ports 16,
+conditions 8, external addresses 4. Each kind carries `truncated: true` when anything was cut. A kind the producer
+cannot list is `forbidden` (401/403) or `unavailable` (404, error, deadline) without `items`, never an empty list.
+A collection makes at most 32 paged list requests within 3 s and is reused for 10 s across requests. The whole
+snapshot carrying the inventory is budgeted to 4 MiB by dropping trailing items of the largest kind (marked
+truncated); the Outbound body cap is 4 MiB.

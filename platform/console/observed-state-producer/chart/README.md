@@ -8,13 +8,24 @@ that key alongside only `tls.crt` and `tls.key` from `tls.existingSecret` into t
 same whole-volume mount. The serving Secret's `ca.crt` is not the trust anchor
 for incoming clients. Omit the option to keep the original single-Secret mount.
 
-The Service is a ClusterIP. Provide a private route and select only its source in `ingress.from`. An empty list denies network ingress in implementations that enforce Kubernetes NetworkPolicy. The authenticated consumer can negotiate the cluster UID on v0alpha2 using the existing mTLS boundary. The observer reads only `/version`, Nodes, the `kube-system` Namespace UID, its own Deployment and the optional named Workload Inventory scopes. The local observation uses cluster identity with no lifecycle ownership transfer.
+The Service is a ClusterIP. Provide a private route and select only its source in `ingress.from`. An empty list denies network ingress in implementations that enforce Kubernetes NetworkPolicy. The authenticated consumer can negotiate the cluster UID on v0alpha2 using the existing mTLS boundary. The observer reads `/version`, Nodes, the `kube-system` Namespace UID, its own Deployment, the default resource inventory and the optional named Workload Inventory scopes. The local observation uses cluster identity with no lifecycle ownership transfer.
+
+## Default resource inventory
+
+By default (`resourceInventory.enabled: true`, no other values) the chart grants a separate ClusterRole with only
+`get` and `list` on Nodes, Namespaces, Pods, Deployments, ReplicaSets, StatefulSets, DaemonSets, Services, Jobs,
+CronJobs, PersistentVolumeClaims and Events. It never grants Secrets, ConfigMaps, `watch` or write verbs. The
+producer emits `data.resourceInventory` (`openkubes.resource-inventory/v1`) with closed, bounded fields per kind;
+see the producer README. No namespace or Deployment allowlist is needed. Set `resourceInventory.enabled: false` to
+opt out. Chart 0.8.0 adds this inventory; `appVersion` stays `v0alpha2` because the query API is unchanged.
+
+## Legacy workload inventory
 
 Set `workloadInventory` to an optional map of up to three namespaces to at most eight named Deployments in each namespace. Kubernetes list permissions for ReplicaSets, Pods and Events are limited to those namespaces. The producer fences returned data by controller ownership and Event object UID. The underlying RBAC is not intended to grant access to Secret data, application logs, pod execution or writes. The namespace and the TLS Secret lifecycle belong to the installer.
 
 ## Outbound connections
 
-Set `outbound.url` to the exact HTTPS observation receiver supplied by enrollment. Put a TLS client certificate and key in `tls.crt` and `tls.key` of the referenced Secret. Put the receiver CA bundle in `client-ca.crt` in the Secret, or in the ConfigMap if `tls.clientCaConfigMap` is set. The chart creates a Pod health endpoint in this mode. Observation traffic only leaves the cluster over mTLS, and the chart creates no Service. The existing v0alpha2 payload carries the Kubernetes cluster UID and the configured Workload Inventory. The cluster needs egress to the receiver and its Kubernetes API.
+Set `outbound.url` to the exact HTTPS observation receiver supplied by enrollment. Put a TLS client certificate and key in `tls.crt` and `tls.key` of the referenced Secret. Put the receiver CA bundle in `client-ca.crt` in the Secret, or in the ConfigMap if `tls.clientCaConfigMap` is set. The chart creates a Pod health endpoint in this mode. Observation traffic only leaves the cluster over mTLS, and the chart creates no Service. The existing v0alpha2 payload carries the Kubernetes cluster UID, the default resource inventory and the configured Workload Inventory. The published body is at most 4 MiB. The cluster needs egress to the receiver and its Kubernetes API.
 
 If the installation uses a private gateway without shared DNS, enrollment can provide `outbound.receiverAddress` for the IPv4 gateway. The chart maps only the hostname in `outbound.url` inside the observer Pod. The HTTPS URL, certificate validation and TLS server name still use the hostname.
 
