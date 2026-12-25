@@ -93,7 +93,9 @@ unchanged.
 What Kubernetes enforces today:
 - **Developer-workload guard:** CREATE and UPDATE requests by `ok-dev-*` identities on Pods, Deployments,
   StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs, Services and Secrets (ServiceAccount, projected-token audience,
-  `externalIPs`, token Secret type). Nothing else.
+  `externalIPs`, token Secret type). Every such request is also re-checked against the namespace itself: never
+  protected, Pod Security `restricted` enforced, so a relabelled namespace is fenced at once (ok-console #343).
+  Nothing else.
 - **Pod Security `restricted`:** enforced by Kubernetes for every Pod in an Editor namespace. Kubernetes checks the
   Editor precondition only when the RoleBinding is created; afterwards the Console reconcile (every 15 s, only while the
   Console runs) removes Editor from namespaces that no longer qualify.
@@ -115,37 +117,54 @@ Open gates:
    - Editor can read and mount every Secret in the namespace.
    - Editor can write ConfigMaps, Secrets and Services that other workloads or controllers consume.
    - Scale subresources are not matched by the workload guard.
-   - Usable-ServiceAccount and `default`-ServiceAccount eligibility is checked only partially and only by the reconcile.
+   - Eligibility (ok-console #343): Editor is skipped where any ServiceAccount of the namespace holds RBAC grants
+     (ServiceAccount, `User system:serviceaccount:…` or namespace-group subjects), except owner-listed usable ones.
+     This is checked by the reconcile, not by admission.
 2. **Issuer enforcement (high).** Implemented (ok-console #332, #339) and qualified locally. The access acceptance
    impersonates the issuer and verifies refusal of unbound tokens, foreign audiences, lifetimes over 24 h, foreign
    ServiceAccounts, anchors with data, foreign Secret names, Secret updates, token Secrets and seeds over 1 h, plus
    the positive controls (QA, 55/55). **Open until Codex has independently qualified it.**
-3. **Assignment reconciliation (high).**
-   - Interrupted grants (Pending/Failed records) are not reconciled.
-   - Orphaned Console-labelled bindings and ServiceAccounts are not swept.
-   - Applied namespaces are not re-verified against the RoleBindings actually present.
-   - Namespaces are tracked by name, not UID.
-   - Withdrawal depends on a running Console.
+3. **Assignment reconciliation (high).** Implemented (ok-console #344) and qualified locally (evidence
+   `ok269-q/cd-live`). Each pass reads back namespace UIDs, the Console RoleBindings and the Console ServiceAccounts
+   (UID).
+   - A removed or altered RoleBinding is replaced (live: 8 s and 12 s) and audited.
+   - A namespace-scoped record never follows a same-name namespace replacement (`namespace-replaced`).
+   - An interrupted create (Pending > 2 min) is rolled back. Live: the extra grant to a shared ServiceAccount was gone
+     in 13 s, and the shared ServiceAccount and its other access stayed.
+   - Leftovers of this installation's records are swept, UID-confirmed.
+   - A ServiceAccount deleted or replaced outside the Console is fenced: R1 and issuance ignore its records at once,
+     a replacement and the records' RoleBindings are removed, and the records report `Missing` until a Super Admin
+     reassigns. The recorded UID is immutable, so the Console never adopts another instance.
+   Still open: withdrawal depends on a running Console, and Codex qualification.
 4. **Resource Explorer authorization (high).** Partly addressed (ok-console #332). Three separate mechanisms:
    - Explicit withdrawal in the Console (revoke, or a namespace no longer bound) drops the cached decisions of that
      ServiceAccount at once, and R1 reads assignments fresh on every request.
    - Identity invalidation: cache entries are keyed by ServiceAccount UID, so a re-created ServiceAccount never reuses
      a decision. Disabling an account ends its sessions.
    - An unready issuer (or Gateway) denies even with a warm cache.
-   Still open: RBAC changed outside the Console shows after the ordinary freshness window of up to 10 s. Reviews
-   themselves are still by ServiceAccount name, and ServiceAccount-UID currency is part of gate 3.
+   - ServiceAccount-UID currency (ok-console #344): R1 uses a record only while its ServiceAccount is the observed
+     instance (10 s window), and no record at all without an observation.
+   Still open: RBAC changed outside the Console shows after the ordinary freshness window of up to 10 s, and
+   review load at representative sizes is not measured yet.
 5. **Qualification** (local QA, evidence `ok269-q`):
    - Live withdrawal of owner-authorized full administration: **passed**. After the owner deletes the binding and
      ServiceAccount, a previously issued kubeconfig is Forbidden at once and Unauthorized after 10 s. Follow-ups:
      availability still reports cluster-admin until a restart, and credentials bound to the deleted ServiceAccount
-     still count toward the per-user cap.
+     still count toward the per-user cap. Both are addressed by ok-console #342 (decision 12); the live re-run needs
+     the owner binding removed and re-applied, which is Codex's step.
    - Issuer renewal beyond the original seed lifetime: **passed**. Issuance worked 26 min after the seed expired.
-   - Restart recovery after seed expiration: **open**. Live result: after a restart past the token lifetime, issuance
-     fails closed and revocations are queued durably. Previously issued kubeconfigs keep working until the issuer is
-     ready again or they expire. After a reseed, issuance resumed and the queued revocation took effect within 22 s.
-     An unready issuer now re-reads its seed (ok-console #340), so a reseed no longer needs a restart. Automatic
-     recovery without an owner reseed is a pending decision. This blocks production use of native access through Helm,
-     where the seed lives in a Secret.
+   - Restart recovery after seed expiration: **passed locally** with sealed custody (decision 11, ok-console #341;
+     evidence `ok269-q/custody`). Results:
+     - Restart after the seed expired: ready from the stored token (S1).
+     - Envelope key unavailable: nothing usable, sign-in fails too, the stored row stays untouched (S2). Recovery once
+       the key is back (S3).
+     - Stored token expired: 503 fail closed, revocation queued (202) and the old kubeconfig still works (S4).
+     - Owner reseed without a restart (#340): adopted within 26 s, and the queued revocations took effect, Unauthorized
+       5 s later (S5).
+     - No JWT in logs, evidence or the table (S6).
+     A Helm upgrade is the same process restart with the same database and the persisted `keys.json` (unchanged
+     across upgrades, qualified 2026-12-25). A live Helm upgrade with `accessProfiles` is still to be run. Open until
+     Codex has independently qualified it.
 
    Signed-AMR enforcement and federated tenant isolation remain separate qualification requirements.
 
