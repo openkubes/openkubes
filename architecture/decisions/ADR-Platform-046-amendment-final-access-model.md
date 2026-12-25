@@ -1,7 +1,9 @@
 # ADR-Platform-046 amendment · Final access model: Super Admin and Developer
 
 **Date:** 2026-12-26
-**Status:** Accepted by founder decision ("Final Simplified Access Model", decisions D1–D6, 2026-12-26).
+**Status:** Accepted by founder decision ("Final Simplified Access Model", decisions D1–D6, 2026-12-26). The first
+implementation (ok-console #330) is functional, but security release gates remain open for Editor, owner-authorized
+full administration and Developer visibility (see "Current enforcement and open security gates", Jira OK-269).
 Amends ADR-Platform-046 D-046-4, §4 and §4.1, the two-role amendment and the GitOps-optional amendment where they
 limit direct assignments to one namespace and the Viewer preset. Everything else is unchanged.
 
@@ -13,7 +15,9 @@ limit direct assignments to one namespace and the Viewer preset. Everything else
 ## Decision
 1. **Super Admin.** Sees every registered cluster of the tenant, every namespace including kube-system, all inventory
    kinds and Nodes; manages users, access assignments and credential revocation. Kubernetes administration happens
-   with the Super Admin's own Kubernetes identity through a kubeconfig.
+   through a kubeconfig issued by the Console. With owner-authorized full administration (decision 2), all Super Admins
+   of the tenant share **one** Kubernetes identity per cluster (`openkubes-access/ok-super-admin`). Kubernetes audit
+   shows that ServiceAccount; which Super Admin was issued which credential is recorded only in the Console audit.
 2. **Owner-authorized full administration.** A cluster owner enables full Kubernetes administration for the tenant's
    Super Admins explicitly, with their own credentials, during onboarding or later ("access setup"): it binds
    `cluster-admin` to the Console-managed Super Admin ServiceAccount in `openkubes-access`. The Console never creates
@@ -29,7 +33,8 @@ limit direct assignments to one namespace and the Viewer preset. Everything else
 5. **Protected namespaces** (central, configurable per installation; default: `kube-system`, `kube-public`,
    `kube-node-lease`, `openkubes-*`, `argocd`, `flux-system`, `crossplane-system`, `cert-manager`, the Console
    namespace) are never assignment targets for Developers, at either level.
-6. **Editor escalation boundary** (Pod Security baseline alone is not sufficient). Editor is granted only where all hold:
+6. **Editor escalation boundary** (Pod Security baseline alone is not sufficient). This is the target boundary; the
+   first implementation does not yet enforce all of it (open gate 1 below). Editor is granted only where all hold:
    - the namespace enforces Pod Security **restricted** (checked by the admission guard from the namespace object at
      binding time; the reconcile skips other namespaces and the UI says why);
    - developer-created Pods and workload templates may run only as the namespace `default` ServiceAccount or a
@@ -48,14 +53,61 @@ limit direct assignments to one namespace and the Viewer preset. Everything else
    Secrets inside an Editor namespace remain namespace-wide trust (§4).
 7. **Console writer** (GitOps-optional amendment, decision 4, widened): create/delete ServiceAccounts in
    `openkubes-access`; create/delete RoleBindings in any non-protected namespace, `bind` only on the Viewer and Editor
-   ClusterRoles; get/list namespaces. Still no ClusterRoleBindings, no Role/ClusterRole writes, no `escalate`. The
-   admission guard enforces labels, roleRef, subject, protected namespaces and the Pod Security condition whoever writes.
+   ClusterRoles; get/list namespaces. Still no ClusterRoleBindings, no Role/ClusterRole writes, no `escalate`. For the
+   writer's own requests, the writer guard enforces labels, names, roleRef, the single subject, protected namespaces and
+   the Pod Security condition. For preset RoleBindings written by anyone, the preset guard enforces only protected
+   namespaces and the Pod Security condition, and only at create or update time.
 8. **Console issuer** may ask `LocalSubjectAccessReview` in every namespace (yes/no about mapped identities only).
 9. **No silent elevation at registration.** Registration installs only the read-only Producer. Access components
    (issuer, writer, presets, admission policies, optional Super Admin binding) are a separate, explicit access setup
    by the cluster owner, identical for Pull and Outbound registrations.
 10. **Kubeconfig-first.** Workload actions in the Console UI (scale, restart, delete) follow after R1, executed as the
     user's own Kubernetes identity.
+
+## Current enforcement and open security gates
+Status of the first implementation (ok-console #330). Functional acceptance passed; an independent security assessment
+found the gaps below. They are **mandatory release gates** for the affected capabilities (Editor, owner-authorized full
+administration, Developer visibility in the Resource Explorer). Tracking: Jira OK-269. The product model above is
+unchanged.
+
+What Kubernetes enforces today:
+- **Developer-workload guard:** CREATE and UPDATE requests by `ok-dev-*` identities on Pods, Deployments,
+  StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs, Services and Secrets (ServiceAccount, projected-token audience,
+  `externalIPs`, token Secret type). Nothing else.
+- **Pod Security `restricted`:** enforced by Kubernetes for every Pod in an Editor namespace. Kubernetes checks the
+  Editor precondition only when the RoleBinding is created; afterwards the Console reconcile (every 15 s, only while the
+  Console runs) removes Editor from namespaces that no longer qualify.
+- **Issuer:** RBAC only (TokenRequest for any ServiceAccount in `openkubes-access`, Secrets of any type there,
+  LocalSubjectAccessReview everywhere). The Console requests audience-, lifetime- and Secret-bound tokens, but
+  Kubernetes does not enforce those properties.
+
+Open gates:
+1. **Editor isolation (high).**
+   - Existing workloads keep their ServiceAccount; Editor can still delete, scale or change the inputs of those
+     workloads.
+   - Editor can read and mount every Secret in the namespace.
+   - Editor can write ConfigMaps, Secrets and Services that other workloads or controllers consume.
+   - Scale subresources are not matched by the workload guard.
+   - Usable-ServiceAccount and `default`-ServiceAccount eligibility is checked only partially and only by the reconcile.
+2. **Issuer enforcement (high).** Kubernetes-side enforcement of credential anchors, audiences, token lifetimes and
+   Secret types for issuer requests, including `ok-super-admin` (cluster-admin when enabled). Today a compromised
+   issuer credential can mint any `openkubes-access` token, including a non-expiring one.
+3. **Assignment reconciliation (high).**
+   - Interrupted grants (Pending/Failed records) are not reconciled.
+   - Orphaned Console-labelled bindings and ServiceAccounts are not swept.
+   - Applied namespaces are not re-verified against the RoleBindings actually present.
+   - Namespaces are tracked by name, not UID.
+   - Withdrawal depends on a running Console.
+4. **Resource Explorer authorization (high).**
+   - Decisions, including "allowed", are cached for 30 s, so RBAC withdrawal shows with up to 30 s delay.
+   - Reviews are by name, not bound to ServiceAccount or namespace UIDs.
+   - Cached decisions outlive issuer unavailability until they expire.
+5. **Qualification still required:**
+   - live withdrawal of owner-authorized full administration, including previously issued kubeconfigs;
+   - issuer renewal beyond the original seed lifetime;
+   - restart recovery after seed expiration.
+
+   Signed-AMR enforcement and federated tenant isolation remain separate qualification requirements.
 
 ## Preserved
 Kubernetes RBAC as the only authority; server-side, fail-closed enforcement; tenant isolation; pinned presets;
