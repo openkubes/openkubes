@@ -14,8 +14,9 @@ The Service is a ClusterIP. Provide a private route and select only its source i
 
 By default (`resourceInventory.enabled: true`, no other values) the chart grants a separate ClusterRole with only
 `get` and `list` on Nodes, Namespaces, Pods, Deployments, ReplicaSets, StatefulSets, DaemonSets, Services, Jobs,
-CronJobs, PersistentVolumeClaims, Events, Ingresses, NetworkPolicies, HorizontalPodAutoscalers,
-PodDisruptionBudgets, ServiceAccounts, PersistentVolumes and StorageClasses. It never grants Secrets, ConfigMaps,
+CronJobs, PersistentVolumeClaims and Events, and only `list` on Ingresses, NetworkPolicies, HorizontalPodAutoscalers,
+PodDisruptionBudgets, ServiceAccounts, PersistentVolumes and StorageClasses (the collector lists collections only;
+listing ServiceAccounts cluster-wide is accepted within the trusted Producer boundary). It never grants Secrets, ConfigMaps,
 wildcards, `watch` or write verbs. The producer emits `data.resourceInventory` (`openkubes.resource-inventory/v1`)
 with closed, bounded fields per kind; it never copies Ingress TLS Secret names, ServiceAccount secret references,
 StorageClass parameters or PersistentVolume volume source details (see the producer README). No namespace or

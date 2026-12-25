@@ -170,7 +170,10 @@ expected = [['', 'events'], ['', 'namespaces'], ['', 'nodes'], ['', 'persistentv
             ['storage.k8s.io', 'storageclasses']].sort
 abort 'The resource inventory ClusterRole must grant exactly the nineteen kinds' unless granted.length == 19 && granted == expected
 abort 'The resource inventory ClusterRole must not use resourceNames or nonResourceURLs' if inventory_role['rules'].any? { |rule| rule.key?('resourceNames') || rule.key?('nonResourceURLs') }
-abort 'The resource inventory ClusterRole must be get/list only' unless inventory_role['rules'].all? { |rule| rule['verbs'] == %w[get list] }
+list_only = %w[persistentvolumes serviceaccounts ingresses networkpolicies horizontalpodautoscalers poddisruptionbudgets storageclasses]
+verbs = inventory_role['rules'].flat_map { |rule| rule['resources'].map { |resource| [resource, rule['verbs']] } }.to_h
+abort 'The seven kinds added in 0.9.0 must be list-only (the collector never gets single objects)' unless list_only.all? { |resource| verbs[resource] == ['list'] }
+abort 'The original twelve inventory kinds keep exactly get/list' unless (verbs.keys - list_only).all? { |resource| verbs[resource] == %w[get list] }
 binding = resources.find { |resource| resource['kind'] == 'ClusterRoleBinding' && resource.dig('roleRef', 'name') == inventory_role.dig('metadata', 'name') }
 abort 'The resource inventory ClusterRole must bind only the Producer ServiceAccount' unless binding && binding['subjects'].length == 1 &&
   binding['subjects'][0]['kind'] == 'ServiceAccount'
