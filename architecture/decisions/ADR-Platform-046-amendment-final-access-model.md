@@ -63,6 +63,26 @@ limit direct assignments to one namespace and the Viewer preset. Everything else
    by the cluster owner, identical for Pull and Outbound registrations.
 10. **Kubeconfig-first.** Workload actions in the Console UI (scale, restart, delete) follow after R1, executed as the
     user's own Kubernetes identity.
+11. **Issuer custody across restarts** (founder decision 2026-12-25, OK-269 Q3; ok-console #341). The issuer's and
+    writer's latest renewed token (≤1 h, guard-bound) is stored sealed in PostgreSQL. The seed stays read-only and is
+    never written back.
+    - Key separation: AES-256-GCM under a key derived with HKDF-SHA256 (own info string) from the installation's
+      envelope key; the AAD is the row (environment, tenant, cluster, ServiceAccount UID, issuer identity).
+    - Atomic replacement: one statement, only ever by a later-expiring token or a new issuer identity.
+    - Adoption: at start, and every 30 s while unready, the later-expiring of seed and stored token, after the usual
+      check (subject, ServiceAccount UID, API audience, ≤1 h, not expired).
+    - Fail closed: a database error, or a missing or rotated key, means nothing stored. A disabled or replaced
+      issuer's row is deleted.
+    - Never logged, returned by an API or written to evidence.
+    - Owner withdrawal is unchanged: a deleted or re-created ServiceAccount has a new UID, so its stored token is
+      refused, and removed RBAC applies at once.
+    - After an outage longer than the token lifetime, the cluster owner reseeds; the issuer adopts the seed without a
+      restart. Until then, revocations stay queued and issued kubeconfigs work until they expire.
+12. **Super Admin availability follows the cluster** (OK-269 Q1 follow-ups; ok-console #342). The cluster-admin
+    mapping is offered only while a LocalSubjectAccessReview by the issuer shows that Kubernetes still grants
+    `ok-super-admin` everything in `kube-system` (cached 10 s). The reconcile queues revocation of Super Admin
+    credentials when the switch is off, Kubernetes denies it, or the ServiceAccount UID changed. An unknown answer
+    neither offers nor withdraws anything.
 
 ## Current enforcement and open security gates
 Status of the first implementation (ok-console #330). Functional acceptance passed; an independent security assessment
