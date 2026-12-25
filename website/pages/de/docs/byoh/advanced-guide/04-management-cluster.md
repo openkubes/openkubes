@@ -67,4 +67,4 @@ Verifizieren Sie entdeckte Handler und tatsächliche Hook‑Antworten, fail‑cl
 
 Management-Move/Pivoting, Same-Plane und Disaster Recovery bleiben separate Validierungsmeilensteine.
 
-Referenzen: [Getting Started](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/getting_started.md), [Upgrade runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/inplace-upgrade.md), [Base manifests](https://github.com/openkubes/ok-baremetal-byoh/tree/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/config/inplace/base).
+Referenzen: [Getting Started](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/getting_started.md), [Upgrade runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/inplace-upgrade.md), [Base manifests](https://github.com/openkubes/ok-baremetal-byoh/tree/80755cca5dda827e99347701d8950489d146c337/config/inplace/base).

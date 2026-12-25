@@ -513,55 +513,55 @@
   },
   "staged/docs/byoh/advanced-guide/01-introduction.md": {
     "german": "docs/byoh/advanced-guide/01-introduction.md",
-    "source_sha256": "f892c1f1377526052100498a5d2ca203f93664721f626f7091a3b2390f24a9fc"
+    "source_sha256": "b72dc4ebd8d0a490d16c5aedce80ecd2fd70ec324b345971845610bcfbc6be81"
   },
   "staged/docs/byoh/advanced-guide/02-architecture.md": {
     "german": "docs/byoh/advanced-guide/02-architecture.md",
-    "source_sha256": "1dfb6a09b002a417c72614bba970fc325a59d5cf682212bd5edb2f53c13f22c8"
+    "source_sha256": "6e8ccbd1c1c4935fa1efcd314023fd0f6b0ed4c822324febcd0e1fec9351e7c2"
   },
   "staged/docs/byoh/advanced-guide/03-infrastructure-requirements.md": {
     "german": "docs/byoh/advanced-guide/03-infrastructure-requirements.md",
-    "source_sha256": "b5493ded36b26bfd470c946f4a7f01944d79fa7fdd4ff98f8bfee9c2fe7e2d73"
+    "source_sha256": "edaff976a9abf08f73bcf418de5cb563ae823694eebf70643a4ff2a923018259"
   },
   "staged/docs/byoh/advanced-guide/04-management-cluster.md": {
     "german": "docs/byoh/advanced-guide/04-management-cluster.md",
-    "source_sha256": "a67da428785cb791c7dd28b6d220edeb79a229554eb6b1537dfb3c46e1e1e478"
+    "source_sha256": "f9f1d36255f050a84216c6654c5f0fe9fcfc7ffd6729e90a803195847f6c4893"
   },
   "staged/docs/byoh/advanced-guide/05-host-registration.md": {
     "german": "docs/byoh/advanced-guide/05-host-registration.md",
-    "source_sha256": "c43b01f2e04a41011b656eab5f35679202d3417616b3b16107fbcdf3e8d0bc84"
+    "source_sha256": "ebcdaefc96f37dd9984bd3c76d68865e98126767204e84a0ef2be5085f229cb9"
   },
   "staged/docs/byoh/advanced-guide/06-cluster-provisioning.md": {
     "german": "docs/byoh/advanced-guide/06-cluster-provisioning.md",
-    "source_sha256": "66d5257bb9131e13dfaad45eb0ee09078c09ab04b9cbaaeeaddd69734d519183"
+    "source_sha256": "c0fae4a2186fb0cccebde06cd3d39c0d7ea6f7ae41e4a384c15c1c3fd86adfd6"
   },
   "staged/docs/byoh/advanced-guide/07-networking.md": {
     "german": "docs/byoh/advanced-guide/07-networking.md",
-    "source_sha256": "a4eb54a2f1efeb825fb7604cf0bbf32ce7e9e5aae5e0339961463eadbf263400"
+    "source_sha256": "771e9f1be6d092f14721a5eebc3cdbc2def3e153a8a07e8ee669c1928bdce86a"
   },
   "staged/docs/byoh/advanced-guide/08-cluster-operations.md": {
     "german": "docs/byoh/advanced-guide/08-cluster-operations.md",
-    "source_sha256": "a5052bbb63b33005a40dec3b406a37f5dac8d997ae04213d771040d203f164f5"
+    "source_sha256": "58da2d3379d373727991abc417707c0879b2c8bf470bd98e5c2975bb4f347117"
   },
   "staged/docs/byoh/advanced-guide/09-in-place-upgrade.md": {
     "german": "docs/byoh/advanced-guide/09-in-place-upgrade.md",
-    "source_sha256": "7c09d05f4223124b4af67e91517a26fd91da6317a1d7f116908fb6ffca707613"
+    "source_sha256": "4f2843e70bea8a878ef2135cafc44fa07f38a82b9c137a9f16cff0534fffd332"
   },
   "staged/docs/byoh/advanced-guide/10-safety-recovery.md": {
     "german": "docs/byoh/advanced-guide/10-safety-recovery.md",
-    "source_sha256": "4097c4cfbb26e3f1e16d469db2a1e73d0c48010b138ad52308f00bfb4881abae"
+    "source_sha256": "c682d9f74cd2bf17b4a2f78dc46857012370f3bec26ecc1660b34036514acea4"
   },
   "staged/docs/byoh/advanced-guide/11-cluster-lifecycle.md": {
     "german": "docs/byoh/advanced-guide/11-cluster-lifecycle.md",
-    "source_sha256": "0a6c65fef52f77b2d7a0fc80be19118d7c58eed604c3a91abf9d835f302a1a64"
+    "source_sha256": "111201aab19e6891629f74c77d6aff9d081f48f19a87184490eef77c8de64396"
   },
   "staged/docs/byoh/advanced-guide/12-validation-limitations.md": {
     "german": "docs/byoh/advanced-guide/12-validation-limitations.md",
-    "source_sha256": "9e63872540de7c499da6de3aff68d40f0f876566e7bdd0920289c3a928176c53"
+    "source_sha256": "0cc511da712c9e947734f937f14cb1478208a5d80b38991e534d24de4f729186"
   },
   "staged/docs/byoh/advanced-guide/index.md": {
     "german": "docs/byoh/advanced-guide/index.md",
-    "source_sha256": "17573b672d5d4aac75b1791bf72afb8da82302bad4cb3e2a98c91b5324a69ff6"
+    "source_sha256": "e93f1a2c5b0e84037f93a9ba5a234be8e72b439505560b5ac4bb1bf3110a9c04"
   },
   "staged/features/index.md": {
     "german": "features/index.md",
