@@ -1,4 +1,4 @@
-{{- $name := .Release.Name -}}
+{{- $name := default .Release.Name .Values.nameOverride -}}
 {{- $namespace := .Release.Namespace -}}
 {{- $globalName := printf "%s-%s-observer" $namespace $name -}}
 {{- $hosting := .Values.hosting | default dict -}}

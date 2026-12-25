@@ -123,7 +123,7 @@ The runtime image removes `pip`, packaging tools and all third-party
 | `OK_OBSERVER_TLS_CERT_FILE` | required mounted server certificate chain |
 | `OK_OBSERVER_TLS_KEY_FILE` | required mounted server private key |
 | `OK_OBSERVER_TLS_CLIENT_CA_FILE` | required mounted CA for Console BFF identities |
-| `OK_OBSERVER_TLS_CLIENT_IDENTITY` | required exact SPIFFE URI SAN for the Console BFF |
+| `OK_OBSERVER_TLS_CLIENT_IDENTITY` | required: an exact SPIFFE URI SAN for the Console BFF, or `dns:<name>.svc` for the local per-installation identity (below) |
 
 `OK_OBSERVER_HOSTING_ROLE` designates the observed hosting cluster explicitly. With the
 default `workload`, the snapshot carries a separate `OK_OBSERVER_MANAGEMENT_NAME` identity
@@ -342,3 +342,21 @@ cannot list is `forbidden` (401/403) or `unavailable` (404, error, deadline) wit
 A collection makes at most 48 paged list requests within 3 s (paging every kind to its bound takes 43) and is reused for 10 s across requests. The whole
 snapshot carrying the inventory is budgeted to 4 MiB by dropping trailing items of the largest kind (marked
 truncated); the Outbound body cap is 4 MiB.
+
+## Local per-installation identity (Console chart dependency)
+
+The Console Helm chart can install this Producer as a dependency so that a standard installation observes its own
+cluster. In that mode the client identity is `dns:<name>.svc`. It is accepted only from a certificate that:
+- chains to the configured client CA;
+- carries exactly that one DNS SAN;
+- carries no URI SAN.
+
+The Console chart generates a dedicated CA for each installation. That CA issues only this Producer's server
+certificate and the Console's client certificate, and it is this Producer's only client CA. A certificate from
+another installation fails the TLS handshake before the identity check. A SPIFFE workload certificate never satisfies
+the local identity. Remote clusters and external PKI keep using the exact SPIFFE URI, matched as before.
+
+Security implication: the Console chart discards the per-installation CA key after issuing the two certificates, so
+no further certificate can be minted. The Console client key is stored in a Secret in the release namespace, next to
+the other chart-generated keys. Anyone who can read Secrets there can act as that Console towards this Producer. This
+is the same boundary as the Console's own generated credentials.

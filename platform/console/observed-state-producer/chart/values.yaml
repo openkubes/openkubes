@@ -1,4 +1,6 @@
 image: ""
+# Optional: resource names (default: the release name). Set when this chart is a dependency of the Console chart.
+# nameOverride: ok-console-observer
 clusterName: ""
 environmentId: ""
 tenantId: ""

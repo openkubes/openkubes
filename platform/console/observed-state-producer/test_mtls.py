@@ -21,6 +21,7 @@ from app import (
     TlsConfig,
     client_identity_matches,
     handler_for,
+    valid_client_identity,
     server_tls_context,
     tls_file_state,
 )
@@ -29,6 +30,8 @@ from test_app import claim, claim_list
 
 NOW = datetime(2026, 8, 22, 9, 0, tzinfo=timezone.utc)
 EXPECTED_IDENTITY = "spiffe://openkubes.io/ns/openkubes-console/sa/ok-console"
+LOCAL_NAME = "ok-console-console.openkubes.svc"
+LOCAL_IDENTITY = f"dns:{LOCAL_NAME}"
 HANDSHAKE_OK = "observed-state-producer TLS handshake ok client_cert=yes"
 EXPECTED_URI = ("URI", EXPECTED_IDENTITY)
 EXTRA_URI = ("URI", "spiffe://openkubes.io/ns/openkubes-console/sa/other-client")
@@ -106,6 +109,12 @@ def create_test_pki(root: Path) -> None:
     issue_certificate(root, "other-client", "trusted-ca", "clientAuth", "URI:spiffe://openkubes.io/ns/openkubes-console/sa/other-client")
     issue_certificate(root, "wrong-purpose", "trusted-ca", "serverAuth")
     issue_certificate(root, "rogue-client", "rogue-ca", "clientAuth", f"DNS:{DNS_SAN[1]}")
+    # Local per-installation identity: this installation's CA (trusted-ca) and another installation's CA (rogue-ca).
+    issue_certificate(root, "local-console", "trusted-ca", "clientAuth", f"DNS:{LOCAL_NAME}")
+    issue_certificate(root, "local-console-other-name", "trusted-ca", "clientAuth", "DNS:other-console.openkubes.svc")
+    issue_certificate(root, "local-console-two-names", "trusted-ca", "clientAuth", f"DNS:{LOCAL_NAME},DNS:other-console.openkubes.svc")
+    issue_certificate(root, "local-console-with-uri", "trusted-ca", "clientAuth", f"DNS:{LOCAL_NAME},URI:{EXPECTED_IDENTITY}")
+    issue_certificate(root, "other-installation-console", "rogue-ca", "clientAuth", f"DNS:{LOCAL_NAME}")
     issue_certificate(root, "renewed-server", "trusted-ca", "serverAuth", "DNS:localhost,IP:127.0.0.1")
     issue_certificate(root, "renewed-client", "rogue-ca", "clientAuth", f"URI:{EXPECTED_IDENTITY}")
     issue_certificate(root, "renewed-multi-uri", "rogue-ca", "clientAuth", f"URI:{EXPECTED_IDENTITY},URI:{EXTRA_URI[1]}")
@@ -147,6 +156,84 @@ class ClientIdentityTests(unittest.TestCase):
             with self.subTest(entry=entry):
                 certificate = {"subjectAltName": (EXPECTED_URI, entry)}
                 self.assertFalse(client_identity_matches(certificate, EXPECTED_IDENTITY))
+
+
+class LocalIdentityTests(unittest.TestCase):
+    def test_local_identity_configuration_is_scoped_to_in_cluster_service_names(self):
+        for identity in (LOCAL_IDENTITY, "dns:a.svc", EXPECTED_IDENTITY):
+            self.assertTrue(valid_client_identity(identity), identity)
+        for identity in ("dns:", "dns:.svc", "dns:console.example.com", "dns:Console.ns.svc", "dns:a.svc.", "dns:*.ns.svc",
+                         "dns:a b.svc", "console.ns.svc", "https://console.ns.svc", "dns:" + "a" * 250 + ".svc"):
+            self.assertFalse(valid_client_identity(identity), identity)
+
+    def test_local_identity_requires_exactly_one_matching_dns_name_and_no_uri(self):
+        self.assertTrue(client_identity_matches({"subjectAltName": (("DNS", LOCAL_NAME),)}, LOCAL_IDENTITY))
+        for entries in ((), (("DNS", "other.openkubes.svc"),), (("DNS", LOCAL_NAME), ("DNS", "other.openkubes.svc")),
+                        (("DNS", LOCAL_NAME), EXPECTED_URI), (EXPECTED_URI,), (("DNS", LOCAL_NAME.upper()),), (("DNS", LOCAL_NAME + "."),)):
+            with self.subTest(entries=entries):
+                self.assertFalse(client_identity_matches({"subjectAltName": entries}, LOCAL_IDENTITY))
+
+    def test_spiffe_identity_is_never_satisfied_by_a_dns_name(self):
+        self.assertFalse(client_identity_matches({"subjectAltName": (("DNS", EXPECTED_IDENTITY),)}, EXPECTED_IDENTITY))
+        self.assertFalse(client_identity_matches({"subjectAltName": (("DNS", LOCAL_NAME),)}, EXPECTED_IDENTITY))
+
+
+class LocalIdentityBoundaryTests(unittest.TestCase):
+    """Real TLS: a Producer configured with this installation's CA and local identity."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary_directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary_directory.cleanup)
+        cls.root = Path(cls.temporary_directory.name)
+        create_test_pki(cls.root)
+
+        class Client:
+            def list_cluster_claims(self, _namespace):
+                return claim_list(claim())
+
+        producer = ObservedStateProducer(Client(), ProducerConfig(), now=lambda: NOW)
+        cls.handler = staticmethod(handler_for(producer, expected_client_identity=LOCAL_IDENTITY))
+        cls.tls = TlsConfig(
+            certificate_file=cls.root / "localhost.crt", private_key_file=cls.root / "localhost.key",
+            client_ca_file=cls.root / "trusted-ca.crt", expected_client_identity=LOCAL_IDENTITY,
+        )
+
+    def setUp(self):
+        self.server = ReloadingTlsServer(("127.0.0.1", 0), self.handler, self.tls)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def request(self, identity: str | None):
+        context = ssl.create_default_context(cafile=self.root / "trusted-ca.crt")
+        if identity:
+            context.load_cert_chain(self.root / f"{identity}.crt", self.root / f"{identity}.key")
+        connection = HTTPSConnection("localhost", self.server.server_port, context=context, timeout=3)
+        try:
+            connection.request("GET", QUERY_PATH)
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            connection.close()
+
+    def test_this_installations_console_is_authenticated(self):
+        status, _ = self.request("local-console")
+        self.assertNotEqual(status, 403)
+
+    def test_wrong_name_extra_name_uri_or_spiffe_certificates_are_denied(self):
+        for identity in (None, "local-console-other-name", "local-console-two-names", "local-console-with-uri", "console-bff", "console-bff-with-dns"):
+            with self.subTest(identity=identity):
+                self.assertEqual(self.request(identity), (403, {"error": "workload_identity_required"}))
+
+    def test_another_installations_console_fails_the_handshake(self):
+        # Same service name, signed by a different installation's CA: never reaches the identity check.
+        with self.assertRaises((ssl.SSLError, ConnectionError)):
+            self.request("other-installation-console")
 
 
 class MutualTlsBoundaryTests(unittest.TestCase):

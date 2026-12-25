@@ -1,3 +1,4 @@
+{{- $name := default .Release.Name .Values.nameOverride -}}
 {{- $hosting := .Values.hosting | default dict -}}
 {{- $management := eq (default "workload" .Values.clusterRole) "management" -}}
 {{- if and $management $hosting.managementName -}}
@@ -9,14 +10,14 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ $name }}
 automountServiceAccountToken: false
 {{- if not $hosting.ownershipConfigMap }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ .Release.Name }}-ownership
+  name: {{ $name }}-ownership
 data:
   {{- $tenants := dict (printf "hosting/%s" .Values.clusterName) .Values.tenantId }}
   {{- if not $management }}{{- $_ := set $tenants "management/unobserved-management" .Values.tenantId }}{{- end }}
@@ -26,14 +27,14 @@ data:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ $name }}
 spec:
   replicas: 1
   selector:
-    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+    matchLabels: {app.kubernetes.io/instance: {{ $name | quote }}}
   template:
     metadata:
-      labels: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+      labels: {app.kubernetes.io/instance: {{ $name | quote }}}
       annotations:
         openkubes.io/settings: {{ .Values | toJson | sha256sum | quote }}
     spec:
@@ -46,7 +47,7 @@ spec:
         - ip: {{ .Values.outbound.receiverAddress | quote }}
           hostnames: [{{ $receiverHost | quote }}]
       {{- end }}
-      serviceAccountName: {{ .Release.Name }}
+      serviceAccountName: {{ $name }}
       automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
@@ -70,7 +71,7 @@ spec:
             - {name: OK_OBSERVER_HOSTING_PROFILE, value: Kubernetes observation}
             - {name: OK_OBSERVER_HOSTING_NAME, value: {{ .Values.clusterName | quote }}}
             - {name: OK_OBSERVER_HOSTING_NAMESPACE, value: {{ .Release.Namespace | quote }}}
-            - {name: OK_OBSERVER_HOSTING_DEPLOYMENT, value: {{ default .Release.Name $hosting.deployment | quote }}}
+            - {name: OK_OBSERVER_HOSTING_DEPLOYMENT, value: {{ default $name $hosting.deployment | quote }}}
             - {name: OK_OBSERVER_ENVIRONMENT_ID, value: {{ .Values.environmentId | quote }}}
             - {name: OK_OBSERVER_ENVIRONMENT_NAME, value: {{ default .Values.environmentId $hosting.environmentName | quote }}}
             - {name: OK_OBSERVER_OWNERSHIP_FILE, value: /var/run/producer-ownership/ownership.json}
@@ -141,7 +142,7 @@ spec:
           secret: {secretName: {{ .Values.tls.existingSecret | quote }}, defaultMode: 0440}
           {{- end }}
         - name: ownership
-          configMap: {name: {{ default (printf "%s-ownership" .Release.Name) $hosting.ownershipConfigMap | quote }}}
+          configMap: {name: {{ default (printf "%s-ownership" $name) $hosting.ownershipConfigMap | quote }}}
         {{- with $hosting.observationsConfigMap }}
         - name: catalog
           configMap: {name: {{ . | quote }}}
@@ -151,20 +152,20 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ $name }}
 spec:
   type: ClusterIP
-  selector: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+  selector: {app.kubernetes.io/instance: {{ $name | quote }}}
   ports: [{name: https, port: 8443, targetPort: https}]
 {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ $name }}
 spec:
   podSelector:
-    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+    matchLabels: {app.kubernetes.io/instance: {{ $name | quote }}}
   policyTypes: [Ingress]
   {{- with .Values.ingress.from }}
   ingress:
@@ -183,12 +184,12 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: {{ .Release.Name }}-outbound-receiver
+  name: {{ $name }}-outbound-receiver
 spec:
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/instance: {{ .Release.Name | quote }}
-      io.cilium.k8s.policy.serviceaccount: {{ .Release.Name | quote }}
+      app.kubernetes.io/instance: {{ $name | quote }}
+      io.cilium.k8s.policy.serviceaccount: {{ $name | quote }}
   egress:
     - toCIDR: [{{ printf "%s/32" $receiver | quote }}]
       toPorts:

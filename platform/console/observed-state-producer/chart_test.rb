@@ -187,6 +187,19 @@ output, errors, status = Open3.capture3('helm', 'template', chart, *(values + ["
 abort errors unless status.success?
 abort 'resourceInventory.enabled=false must remove the inventory RBAC and setting' if output.include?('resource-inventory') ||
   output.include?('OK_OBSERVER_RESOURCE_INVENTORY')
+# Local per-installation identity (Console chart dependency): dns:<name>.svc, fixed resource names, SPIFFE unchanged.
+local_values = values.map { |value| value.start_with?('tls.clientIdentity=') ? 'tls.clientIdentity=dns:ok-console.local.svc' : value }
+output, errors, status = helm('template', chart, local_values + ["image=#{digest}", 'nameOverride=ok-console-observer'])
+abort "local identity must render: #{errors}" unless status.success?
+resources = YAML.load_stream(output).compact
+env = producer_pod(resources)['containers'][0]['env'].to_h { |item| [item['name'], item['value']] }
+abort 'local identity must reach the Producer unchanged' unless env['OK_OBSERVER_TLS_CLIENT_IDENTITY'] == 'dns:ok-console.local.svc'
+abort 'nameOverride must name every namespaced resource' unless resources.reject { |r| r['kind'].start_with?('Cluster') }.all? { |r| r.dig('metadata', 'name').start_with?('ok-console-observer') }
+%w[dns:console.example.com dns:Console.ns.svc dns: https://console.ns.svc].each do |identity|
+  bad = values.map { |value| value.start_with?('tls.clientIdentity=') ? "tls.clientIdentity=#{identity}" : value }
+  _, _, status = helm('template', chart, bad + ["image=#{digest}"])
+  abort "client identity #{identity} must be rejected" if status.success?
+end
 puts 'Producer Helm contract and safe defaults verified'
 
 _, errors, status = helm('template', chart, values + ["image=#{digest}",
