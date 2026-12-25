@@ -83,6 +83,11 @@ limit direct assignments to one namespace and the Viewer preset. Everything else
     `ok-super-admin` everything in `kube-system` (cached 10 s). The reconcile queues revocation of Super Admin
     credentials when the switch is off, Kubernetes denies it, or the ServiceAccount UID changed. An unknown answer
     neither offers nor withdraws anything.
+13. **One Native Access lifetime policy** (founder decision 2026-12-25; ok-console #345). Kubeconfigs issued for every
+    Native Access account, Super Admin and Developer alike, live 600–3600 seconds, default 3600 (`lifetimeSeconds`).
+    There are no role-specific policies. `openkubes-access-issuer-guard` enforces the same one-hour maximum on the cluster.
+    Clusters set up before #345 keep the earlier 24-hour guard until the cluster owner applies the current access
+    setup, so the effective boundary is confirmed by reading back the installed policy.
 
 ## Current enforcement and open security gates
 Status of the first implementation (ok-console #330). Functional acceptance passed; an independent security assessment
@@ -102,7 +107,8 @@ What Kubernetes enforces today:
 - **Issuer and writer seeds (ok-console #332):** `openkubes-issuer-token-guard` limits every token for
   `console-issuer` and `console-writer` to exactly the API audience and at most one hour, whoever requests it.
 - **Issuer in `openkubes-access` (ok-console #332):** `openkubes-access-issuer-guard` lets the issuer mint only for
-  `ok-dev-*` and `ok-super-admin`, with exactly the API audience, at most 24 hours, bound to that ServiceAccount's
+  `ok-dev-*` and `ok-super-admin`, with exactly the API audience, at most one hour (decision 13; ok-console #345,
+  previously 24 hours), bound to that ServiceAccount's
   anchor Secret (`<serviceaccount>-cred-<32 hex>`; Kubernetes checks the UID). It allows Secrets only as empty
   Opaque anchors of that shape, and never updates. `openkubes-access-no-token-secrets` refuses ServiceAccount token
   Secrets there for every requester. File-mapped (GitOps) Developer ServiceAccounts are named `ok-dev-<name>`
@@ -121,7 +127,8 @@ Open gates:
      (ServiceAccount, `User system:serviceaccount:…` or namespace-group subjects), except owner-listed usable ones.
      This is checked by the reconcile, not by admission.
 2. **Issuer enforcement (high).** Implemented (ok-console #332, #339) and qualified locally. The access acceptance
-   impersonates the issuer and verifies refusal of unbound tokens, foreign audiences, lifetimes over 24 h, foreign
+   impersonates the issuer and verifies refusal of unbound tokens, foreign audiences, lifetimes over the guard maximum
+   (24 h in the 55/55 run; one hour since #345, and QA's installed policy reads back `<= 3600`), foreign
    ServiceAccounts, anchors with data, foreign Secret names, Secret updates, token Secrets and seeds over 1 h, plus
    the positive controls (QA, 55/55). **Open until Codex has independently qualified it.**
 3. **Assignment reconciliation (high).** Implemented (ok-console #344) and qualified locally (evidence
@@ -129,6 +136,11 @@ Open gates:
    (UID).
    - A removed or altered RoleBinding is replaced (live: 8 s and 12 s) and audited.
    - A namespace-scoped record never follows a same-name namespace replacement (`namespace-replaced`).
+   - Request path: R1 entries and the kubeconfig mapping use a record only in namespaces observed now, and a
+     namespace-scoped record only in the namespace instance (UID) it was applied in. Before this fix the request path
+     waited for the next reconcile pass, a gap found by the independent qualification of 68c3792. A record from before
+     #344 without a namespace UID counts once the reconcile has recorded it. Candidate: ok-console #352 (draft), open
+     until Codex has reviewed it.
    - An interrupted create (Pending > 2 min) is rolled back. Live: the extra grant to a shared ServiceAccount was gone
      in 13 s, and the shared ServiceAccount and its other access stayed.
    - Leftovers of this installation's records are swept, UID-confirmed.
@@ -163,8 +175,11 @@ Open gates:
        5 s later (S5).
      - No JWT in logs, evidence or the table (S6).
      A Helm upgrade is the same process restart with the same database and the persisted `keys.json` (unchanged
-     across upgrades, qualified 2026-12-25). A live Helm upgrade with `accessProfiles` is still to be run. Open until
-     Codex has independently qualified it.
+     across upgrades, qualified 2026-12-25). Renewal saves asynchronously, so an unpersisted renewal is no durable
+     restart checkpoint. A live Helm upgrade with real `accessProfiles` is still open. It covers migration 025, the
+     grants, preserved keys, and a real kubectl denial after a queued revocation. It is planned in Codex's combined
+     window on the exact candidate; Terminal 1's first attempt is paused with its evidence (`helm-acc-20261225`).
+     Open until Codex has independently qualified it.
 
    Signed-AMR enforcement and federated tenant isolation remain separate qualification requirements.
 
