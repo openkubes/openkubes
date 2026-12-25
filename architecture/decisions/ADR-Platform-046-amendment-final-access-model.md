@@ -77,9 +77,16 @@ What Kubernetes enforces today:
 - **Pod Security `restricted`:** enforced by Kubernetes for every Pod in an Editor namespace. Kubernetes checks the
   Editor precondition only when the RoleBinding is created; afterwards the Console reconcile (every 15 s, only while the
   Console runs) removes Editor from namespaces that no longer qualify.
-- **Issuer:** RBAC only (TokenRequest for any ServiceAccount in `openkubes-access`, Secrets of any type there,
-  LocalSubjectAccessReview everywhere). The Console requests audience-, lifetime- and Secret-bound tokens, but
-  Kubernetes does not enforce those properties.
+- **Issuer and writer seeds (ok-console #332):** `openkubes-issuer-token-guard` limits every token for
+  `console-issuer` and `console-writer` to exactly the API audience and at most one hour, whoever requests it.
+- **Issuer in `openkubes-access` (ok-console #332):** `openkubes-access-issuer-guard` lets the issuer mint only for
+  `ok-dev-*` and `ok-super-admin`, with exactly the API audience, at most 24 hours, bound to that ServiceAccount's
+  anchor Secret (`<serviceaccount>-cred-<32 hex>`; Kubernetes checks the UID). It allows Secrets only as empty
+  Opaque anchors of that shape, and never updates. `openkubes-access-no-token-secrets` refuses ServiceAccount token
+  Secrets there for every requester. File-mapped (GitOps) Developer ServiceAccounts are named `ok-dev-<name>`
+  (ok-console #339), so this guard and the developer-workload guard cover them too.
+- **Editor presets (ok-console #332):** PersistentVolumeClaims and Ingresses are read-only. A PVC can claim a
+  pre-provisioned PersistentVolume by name, and ingress annotations feed cluster-wide controllers.
 
 Open gates:
 1. **Editor isolation (high).**
@@ -89,23 +96,33 @@ Open gates:
    - Editor can write ConfigMaps, Secrets and Services that other workloads or controllers consume.
    - Scale subresources are not matched by the workload guard.
    - Usable-ServiceAccount and `default`-ServiceAccount eligibility is checked only partially and only by the reconcile.
-2. **Issuer enforcement (high).** Kubernetes-side enforcement of credential anchors, audiences, token lifetimes and
-   Secret types for issuer requests, including `ok-super-admin` (cluster-admin when enabled). Today a compromised
-   issuer credential can mint any `openkubes-access` token, including a non-expiring one.
+2. **Issuer enforcement (high).** Implemented (ok-console #332, #339) and qualified locally. The access acceptance
+   impersonates the issuer and verifies refusal of unbound tokens, foreign audiences, lifetimes over 24 h, foreign
+   ServiceAccounts, anchors with data, foreign Secret names, Secret updates, token Secrets and seeds over 1 h, plus
+   the positive controls (QA, 55/55). **Open until Codex has independently qualified it.**
 3. **Assignment reconciliation (high).**
    - Interrupted grants (Pending/Failed records) are not reconciled.
    - Orphaned Console-labelled bindings and ServiceAccounts are not swept.
    - Applied namespaces are not re-verified against the RoleBindings actually present.
    - Namespaces are tracked by name, not UID.
    - Withdrawal depends on a running Console.
-4. **Resource Explorer authorization (high).**
-   - Decisions, including "allowed", are cached for 30 s, so RBAC withdrawal shows with up to 30 s delay.
-   - Reviews are by name, not bound to ServiceAccount or namespace UIDs.
-   - Cached decisions outlive issuer unavailability until they expire.
-5. **Qualification still required:**
-   - live withdrawal of owner-authorized full administration, including previously issued kubeconfigs;
-   - issuer renewal beyond the original seed lifetime;
-   - restart recovery after seed expiration.
+4. **Resource Explorer authorization (high).** Partly addressed (ok-console #332). Three separate mechanisms:
+   - Explicit withdrawal in the Console (revoke, or a namespace no longer bound) drops the cached decisions of that
+     ServiceAccount at once, and R1 reads assignments fresh on every request.
+   - Identity invalidation: cache entries are keyed by ServiceAccount UID, so a re-created ServiceAccount never reuses
+     a decision. Disabling an account ends its sessions.
+   - An unready issuer (or Gateway) denies even with a warm cache.
+   Still open: RBAC changed outside the Console shows after the ordinary freshness window of up to 10 s. Reviews
+   themselves are still by ServiceAccount name, and ServiceAccount-UID currency is part of gate 3.
+5. **Qualification** (local QA, evidence `ok269-q`):
+   - Live withdrawal of owner-authorized full administration: **passed**. After the owner deletes the binding and
+     ServiceAccount, a previously issued kubeconfig is Forbidden at once and Unauthorized after 10 s. Follow-ups:
+     availability still reports cluster-admin until a restart, and credentials bound to the deleted ServiceAccount
+     still count toward the per-user cap.
+   - Issuer renewal beyond the original seed lifetime: **passed**. Issuance worked 26 min after the seed expired.
+   - Restart recovery after seed expiration: **open**. The seed is read once at start, so an issuer restarted after
+     its last token expired stays unready (fail closed) until a cluster owner reseeds. This blocks production use of
+     native access through Helm, where the seed lives in a Secret.
 
    Signed-AMR enforcement and federated tenant isolation remain separate qualification requirements.
 
