@@ -120,9 +120,12 @@ Open gates:
      availability still reports cluster-admin until a restart, and credentials bound to the deleted ServiceAccount
      still count toward the per-user cap.
    - Issuer renewal beyond the original seed lifetime: **passed**. Issuance worked 26 min after the seed expired.
-   - Restart recovery after seed expiration: **open**. The seed is read once at start, so an issuer restarted after
-     its last token expired stays unready (fail closed) until a cluster owner reseeds. This blocks production use of
-     native access through Helm, where the seed lives in a Secret.
+   - Restart recovery after seed expiration: **open**. Live result: after a restart past the token lifetime, issuance
+     fails closed and revocations are queued durably. Previously issued kubeconfigs keep working until the issuer is
+     ready again or they expire. After a reseed, issuance resumed and the queued revocation took effect within 22 s.
+     An unready issuer now re-reads its seed (ok-console #340), so a reseed no longer needs a restart. Automatic
+     recovery without an owner reseed is a pending decision. This blocks production use of native access through Helm,
+     where the seed lives in a Secret.
 
    Signed-AMR enforcement and federated tenant isolation remain separate qualification requirements.
 
