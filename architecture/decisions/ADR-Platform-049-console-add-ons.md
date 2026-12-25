@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-25: [default resource inventory](ADR-Platform-049-amendment-default-inventory.md))
 
 **Extends:** ADR-Platform-036
 
@@ -59,7 +59,12 @@ table.
    - Add-ons read only data that existing BFF projections release to the session.
    - A 401 ends the Console session.
    - Add-ons embed no protected resource data in frontend bundles.
-   - Any new projection, resource kind or Access Gateway permission requires a separate
+   - The default resource inventory (`openkubes.resource-inventory/v1`: nodes, namespaces, pods, deployments,
+     replicasets, statefulsets, daemonsets, services, jobs, cronjobs, persistentvolumeclaims, events, with closed
+     field lists that never carry Secret/ConfigMap objects, annotations, env, args, volumes or event messages) is
+     released for every registered cluster, Outbound and Pull alike, without per-kind approval. Kubernetes RBAC (R1)
+     decides what a restricted session sees ([amendment](ADR-Platform-049-amendment-default-inventory.md)).
+   - Kinds or fields beyond that profile, and any Access Gateway write or exec permission, still need an explicit
      data-release decision.
 
 ## Alternatives considered
