@@ -33,10 +33,14 @@ limit direct assignments to one namespace and the Viewer preset. Everything else
    - the namespace enforces Pod Security **restricted** (checked by the admission guard from the namespace object at
      binding time; the reconcile skips other namespaces and the UI says why);
    - developer-created Pods and workload templates may run only as the namespace `default` ServiceAccount or a
-     ServiceAccount the cluster owner labels `access.openkubes.io/developer-usable=true`, and with
-     `automountServiceAccountToken: false` unless that ServiceAccount is labelled; no projected ServiceAccount token
-     volumes otherwise; no `spec.externalIPs` on Services (validating admission on requests by Console-managed
-     Developer identities);
+     ServiceAccount the cluster owner lists in the namespace annotation
+     `access.openkubes.io/developer-usable-serviceaccounts` (an admission policy cannot read ServiceAccount objects, and
+     neither preset can write namespaces); projected tokens for audiences other than the API server default need a
+     usable ServiceAccount; Developers may not create ServiceAccount token Secrets; no `spec.externalIPs` on Services
+     (validating admission on requests by Console-managed Developer identities);
+   - the namespace `default` ServiceAccount (and the namespace's ServiceAccount group) holds no RBAC grants; the
+     reconcile skips Editor otherwise (this replaces an `automountServiceAccountToken: false` requirement, which would
+     reject ordinary `kubectl create deployment`);
    - the Editor rules contain no RBAC objects, ServiceAccounts, namespaces, exec/attach/port-forward, ephemeral
      containers, CRDs or platform-controller resources (Argo CD, Flux, Crossplane, cert-manager);
    - cluster-owner precondition, stated in access setup: no long-lived ServiceAccount token Secrets in Editor
