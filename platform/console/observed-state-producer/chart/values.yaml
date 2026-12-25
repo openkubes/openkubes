@@ -9,6 +9,12 @@ tls:
 ingress:
   from: []
 outbound: null
+# Default read-only resource inventory (openkubes.resource-inventory/v1): nodes, namespaces, pods, deployments,
+# replicasets, statefulsets, daemonsets, services, jobs, cronjobs, persistentvolumeclaims and events, cluster-wide,
+# closed fields and bounded. Never Secrets or ConfigMaps. No allowlist is needed; set enabled: false to opt out.
+resourceInventory:
+  enabled: true
+# Legacy, optional: the openkubes.workload-inventory/v1 per-namespace Deployment allowlist (kept for older Consoles).
 workloadInventory: {}
 diagnosticServices: {}
 # Optional read-only VirtualMachine inventory: one to sixteen namespaces on this cluster. The producer

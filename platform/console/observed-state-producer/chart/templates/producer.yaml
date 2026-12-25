@@ -101,6 +101,9 @@ spec:
             {{- with .Values.diagnosticServices }}
             - {name: OK_OBSERVER_DIAGNOSTIC_SERVICES, value: {{ . | toJson | quote }}}
             {{- end }}
+            {{- if dig "enabled" true (.Values.resourceInventory | default dict) }}
+            - {name: OK_OBSERVER_RESOURCE_INVENTORY, value: "true"}
+            {{- end }}
             {{- with (.Values.vmInventory | default dict).namespaces }}
             - {name: OK_OBSERVER_VM_INVENTORY_NAMESPACES, value: {{ . | toJson | quote }}}
             {{- end }}

@@ -156,6 +156,30 @@ abort 'Cilium receiver egress must reject a different port' if status.success?
 _, _, status = Open3.capture3('helm', 'template', 'observer', chart, *on_443.flat_map { |value| ['--set-string', value] },
                               '--set-string', 'outbound.receiverAddress=203.0.113.1', '--set', 'outbound.ciliumReceiverEgress=true')
 abort 'Cilium receiver egress requires private IPv4' if status.success?
+output, errors, status = helm('template', chart, values + ["image=#{digest}"])
+abort errors unless status.success?
+resources = YAML.load_stream(output)
+inventory_role = resources.find { |resource| resource['kind'] == 'ClusterRole' && resource.dig('metadata', 'name').end_with?('-resource-inventory') }
+abort 'The default resource inventory ClusterRole must render without extra values' unless inventory_role
+granted = inventory_role['rules'].flat_map { |rule| rule['apiGroups'].product(rule['resources']) }.sort
+expected = [['', 'events'], ['', 'namespaces'], ['', 'nodes'], ['', 'persistentvolumeclaims'], ['', 'pods'], ['', 'services'],
+            ['apps', 'daemonsets'], ['apps', 'deployments'], ['apps', 'replicasets'], ['apps', 'statefulsets'],
+            ['batch', 'cronjobs'], ['batch', 'jobs']].sort
+abort 'The resource inventory ClusterRole must grant exactly the twelve kinds' unless granted == expected
+abort 'The resource inventory ClusterRole must be get/list only' unless inventory_role['rules'].all? { |rule| rule['verbs'] == %w[get list] }
+binding = resources.find { |resource| resource['kind'] == 'ClusterRoleBinding' && resource.dig('roleRef', 'name') == inventory_role.dig('metadata', 'name') }
+abort 'The resource inventory ClusterRole must bind only the Producer ServiceAccount' unless binding && binding['subjects'].length == 1 &&
+  binding['subjects'][0]['kind'] == 'ServiceAccount'
+environment = producer_pod(resources)['containers'][0]['env'].to_h { |entry| entry.values_at('name', 'value') }
+abort 'The producer must enable the resource inventory by default' unless environment['OK_OBSERVER_RESOURCE_INVENTORY'] == 'true'
+roles = resources.select { |resource| %w[Role ClusterRole].include?(resource['kind']) }
+abort 'No role may grant Secrets or ConfigMaps' if roles.any? { |role| role['rules'].any? { |rule| (Array(rule['resources']) & %w[secrets configmaps *]).any? } }
+abort 'No role may grant watch or write verbs' if roles.any? { |role| role['rules'].any? { |rule| (Array(rule['verbs']) - %w[get list]).any? } }
+output, errors, status = Open3.capture3('helm', 'template', chart, *(values + ["image=#{digest}"]).flat_map { |value| ['--set-string', value] },
+                                        '--set', 'resourceInventory.enabled=false')
+abort errors unless status.success?
+abort 'resourceInventory.enabled=false must remove the inventory RBAC and setting' if output.include?('resource-inventory') ||
+  output.include?('OK_OBSERVER_RESOURCE_INVENTORY')
 puts 'Producer Helm contract and safe defaults verified'
 
 _, errors, status = helm('template', chart, values + ["image=#{digest}",
