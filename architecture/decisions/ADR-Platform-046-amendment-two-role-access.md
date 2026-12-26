@@ -116,8 +116,10 @@ E1 observed natural projected-token rotation on all seven sampled system Pods ac
 - **Readiness is per cluster and fails closed for native issuance on that cluster only.** Other clusters and the Gateway are unaffected. Account-wide offboarding may queue several grants, but each issuance, reconciliation attempt and audit record stays bound to its approved cluster and enrollment.
 
 **Seed:**
-- A ≤1 h TokenRequest in a protected, read-only mount. It is never written back, logged or stored in PostgreSQL.
-- **A restart after the mounted seed has expired requires an operator reseed, even after a brief restart.** A continuous credential source is backlog.
+- A ≤1 h TokenRequest in a protected, read-only mount. It is never written back or logged.
+- *Superseded in part by the final access model amendment, decision 11 (2026-12-25):* the latest renewed issuer and
+  writer token is kept sealed in PostgreSQL, so a restart within its lifetime no longer needs a reseed. A restart after
+  that token has expired still requires an operator reseed, which an unready issuer picks up without a restart.
 
 **Admission (fourth Fail/Deny policy):**
 - It matches TokenRequests for exactly `openkubes-system/console-issuer`, including the initial issuer seed.
