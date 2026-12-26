@@ -1,8 +1,11 @@
 """Default, closed and bounded resource inventory (`openkubes.resource-inventory/v1`).
 
-Lists exactly twelve kinds cluster-wide with the Producer's own read-only ServiceAccount and rebuilds every item
+Lists exactly nineteen kinds cluster-wide with the Producer's own read-only ServiceAccount and rebuilds every item
 from a closed field list. Nothing else of a Kubernetes object is ever copied: no Secrets or ConfigMaps (never
-read), annotations, env/envFrom, command/args, volumes, probes, managedFields, event messages or Pod/host IPs.
+read), annotations (only the StorageClass is-default-class flag is read), env/envFrom, command/args, volumes,
+probes, managedFields, event messages or Pod/host IPs; no Ingress TLS Secret names, ServiceAccount secret or
+imagePullSecret references, StorageClass parameters or mountOptions, and no PersistentVolume volume source details
+(CSI attributes, secret references, hostPath or NFS server) or claimRef UID.
 """
 
 import re
@@ -14,13 +17,16 @@ from workload_inventory import IDENTIFIER, dns_name, integer, object_data
 SCHEMA = "openkubes.resource-inventory/v1"
 HEADER = "X-OpenKubes-Resource-Inventory"
 # Request count and wall-clock budget for one collection; the Console's Pull reader waits at most 5 s in total.
-MAX_REQUESTS = 32
+# Paging every kind to its bound takes 43 requests: pods 5 (100 per page), events 4 (1000 read, 250 per page) and
+# 2 for each of the other 17 kinds. 48 covers that with headroom; a typical cluster needs one request per kind (19).
+MAX_REQUESTS = 48
 DEADLINE_SECONDS = 3.0
 # One list page may carry full objects (managedFields, node images), so the page bound is larger than the
 # observation response cap but still small enough for the Producer's memory limit.
 MAX_PAGE_BYTES = 4 * 1024 * 1024
 LABELS, LABEL_KEY, LABEL_VALUE = 16, 63, 63
 OWNER_REFS, CONTAINERS, PORTS, CONDITIONS, EXTERNAL, ACCESS_MODES = 4, 8, 16, 8, 4, 4
+HOSTS, BACKENDS = 8, 16
 EVENT_READ_LIMIT = 1000
 
 # key: (API collection path, page size, emitted item bound, namespaced)
@@ -37,6 +43,13 @@ KINDS = {
     "cronjobs": ("/apis/batch/v1/cronjobs", 250, 500, True),
     "persistentvolumeclaims": ("/api/v1/persistentvolumeclaims", 250, 500, True),
     "events": ("/api/v1/events", 250, 200, True),
+    "ingresses": ("/apis/networking.k8s.io/v1/ingresses", 250, 500, True),
+    "networkpolicies": ("/apis/networking.k8s.io/v1/networkpolicies", 250, 500, True),
+    "horizontalpodautoscalers": ("/apis/autoscaling/v2/horizontalpodautoscalers", 250, 500, True),
+    "poddisruptionbudgets": ("/apis/policy/v1/poddisruptionbudgets", 250, 500, True),
+    "serviceaccounts": ("/api/v1/serviceaccounts", 250, 500, True),
+    "persistentvolumes": ("/api/v1/persistentvolumes", 250, 500, False),
+    "storageclasses": ("/apis/storage.k8s.io/v1/storageclasses", 250, 500, False),
 }
 
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z")
@@ -49,10 +62,17 @@ IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}")
 SCHEDULE = re.compile(r"[A-Za-z0-9*/,?#@ -]{1,64}")
 OS_IMAGE = re.compile(r"[A-Za-z0-9][ -~]{0,127}")
 HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
+KIND = re.compile(r"[A-Z][A-Za-z0-9]{0,62}")
+INT_OR_PERCENT = re.compile(r"[0-9]{1,9}%?")
+PROVISIONER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}")
 TRI_STATE = ("True", "False", "Unknown")
 STATES = ("running", "waiting", "terminated")
 NODE_CONDITIONS = ("Ready", "MemoryPressure", "DiskPressure", "PIDPressure")
 ACCESS_MODE_VALUES = ("ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod")
+RECLAIM_POLICIES = ("Delete", "Retain", "Recycle")
+HPA_CONDITIONS = ("AbleToScale", "ScalingActive", "ScalingLimited")
+DEFAULT_CLASS_ANNOTATIONS = ("storageclass.kubernetes.io/is-default-class",
+                             "storageclass.beta.kubernetes.io/is-default-class")
 
 
 class Bounded:
@@ -113,6 +133,18 @@ def common(resource, namespaced, bound, *, owners=True):
         ]
         item["ownerRefs"] = bound.take(refs, OWNER_REFS)
     return item
+
+
+def unique(values):
+    return list(dict.fromkeys(values))
+
+
+def choice(value, allowed):
+    return value if isinstance(value, str) and value in allowed else None
+
+
+def length(value):
+    return len(value) if isinstance(value, list) else None
 
 
 def quantities(value):
@@ -309,10 +341,132 @@ def event(resource, bound):
                        "namespace": subject.get("namespace") if dns_name(subject.get("namespace")) else None}}
 
 
+def ingress(resource, bound):
+    item = common(resource, True, bound)
+    if item is None:
+        return None
+    spec = object_data(resource.get("spec"))
+    rules = [object_data(rule) for rule in spec.get("rules") or [] if isinstance(rule, dict)]
+    hosts = [rule.get("host") for rule in rules if isinstance(rule.get("host"), str)
+             and dns_name(rule["host"][2:] if rule["host"].startswith("*.") else rule["host"])]
+    backends = [object_data(spec.get("defaultBackend"))] + [
+        object_data(path.get("backend")) for rule in rules
+        for path in object_data(rule.get("http")).get("paths") or [] if isinstance(path, dict)]
+    services = [name for name in (object_data(backend.get("service")).get("name") for backend in backends) if dns_name(name)]
+    entries = object_data(object_data(resource.get("status")).get("loadBalancer")).get("ingress") or []
+    external = [entry.get(key) for entry in entries if isinstance(entry, dict) for key in ("ip", "hostname")
+                if text(entry.get(key), HOST)]
+    tls = spec.get("tls")
+    # Only whether TLS is declared: the referenced Secret name is never copied.
+    return {**item, "className": spec.get("ingressClassName") if dns_name(spec.get("ingressClassName")) else None,
+            "hosts": bound.take(unique(hosts), HOSTS), "services": bound.take(unique(services), BACKENDS),
+            "tls": isinstance(tls, list) and len(tls) > 0, "external": bound.take(unique(external), EXTERNAL)}
+
+
+def expressions(selector):
+    return len(selector.get("matchExpressions")) if isinstance(selector.get("matchExpressions"), list) else 0
+
+
+def network_policy(resource, bound):
+    item = common(resource, True, bound)
+    if item is None:
+        return None
+    spec = object_data(resource.get("spec"))
+    selector = object_data(spec.get("podSelector"))
+    declared = spec.get("policyTypes") if isinstance(spec.get("policyTypes"), list) else []
+    return {**item, "podSelector": labels(selector.get("matchLabels"), bound), "selectorExpressions": expressions(selector),
+            "policyTypes": [kind for kind in ("Ingress", "Egress") if kind in declared],
+            "ingressRules": length(spec.get("ingress")), "egressRules": length(spec.get("egress"))}
+
+
+def autoscaler(resource, bound):
+    item = common(resource, True, bound)
+    if item is None:
+        return None
+    spec, status = object_data(resource.get("spec")), object_data(resource.get("status"))
+    target = object_data(spec.get("scaleTargetRef"))
+    if not text(target.get("kind"), KIND) or not dns_name(target.get("name")):
+        return None
+    conditions = {}
+    for condition in status.get("conditions") or []:
+        condition = object_data(condition)
+        kind = condition.get("type")
+        if kind in HPA_CONDITIONS and kind not in conditions:
+            conditions[kind] = {"type": kind, "status": choice(condition.get("status"), TRI_STATE) or "Unknown"}
+    return {**item, "target": {"kind": target["kind"], "name": target["name"]},
+            "minReplicas": integer(spec.get("minReplicas")), "maxReplicas": integer(spec.get("maxReplicas")),
+            "currentReplicas": integer(status.get("currentReplicas")),
+            "desiredReplicas": integer(status.get("desiredReplicas")),
+            "conditions": bound.take(list(conditions.values()), CONDITIONS)}
+
+
+def int_or_percent(value):
+    if type(value) is int and value >= 0:
+        value = str(value)
+    return text(value, INT_OR_PERCENT)
+
+
+def disruption_budget(resource, bound):
+    item = common(resource, True, bound)
+    if item is None:
+        return None
+    spec, status = object_data(resource.get("spec")), object_data(resource.get("status"))
+    selector = object_data(spec.get("selector"))
+    return {**item, "selector": labels(selector.get("matchLabels"), bound), "selectorExpressions": expressions(selector),
+            "minAvailable": int_or_percent(spec.get("minAvailable")),
+            "maxUnavailable": int_or_percent(spec.get("maxUnavailable")),
+            **{key: integer(status.get(key)) for key in ("currentHealthy", "desiredHealthy", "disruptionsAllowed",
+                                                         "expectedPods")}}
+
+
+def service_account(resource, bound):
+    item = common(resource, True, bound)
+    if item is None:
+        return None
+    # Only the automount flag: secrets[], imagePullSecrets[] and token data are never copied.
+    return {**item, "automountToken": boolean(resource.get("automountServiceAccountToken"))}
+
+
+def volume(resource, bound):
+    item = common(resource, False, bound)
+    if item is None:
+        return None
+    spec = object_data(resource.get("spec"))
+    modes = [mode for mode in spec.get("accessModes") or [] if mode in ACCESS_MODE_VALUES]
+    ref = object_data(spec.get("claimRef"))
+    # The claim identity without its UID; the volume source (CSI attributes, secret refs, hostPath, NFS) is never read.
+    claim_ref = ({"namespace": ref["namespace"], "name": ref["name"]}
+                 if dns_name(ref.get("namespace")) and dns_name(ref.get("name")) else None)
+    return {**item, "phase": choice(object_data(resource.get("status")).get("phase"),
+                                    ("Pending", "Available", "Bound", "Released", "Failed")),
+            "capacity": text(object_data(spec.get("capacity")).get("storage"), QUANTITY),
+            "accessModes": bound.take(modes, ACCESS_MODES),
+            "reclaimPolicy": choice(spec.get("persistentVolumeReclaimPolicy"), RECLAIM_POLICIES),
+            "storageClass": spec.get("storageClassName") if dns_name(spec.get("storageClassName")) else None,
+            "volumeMode": choice(spec.get("volumeMode"), ("Filesystem", "Block")), "claim": claim_ref}
+
+
+def storage_class(resource, bound):
+    item = common(resource, False, bound)
+    if item is None:
+        return None
+    provisioner = text(resource.get("provisioner"), PROVISIONER)
+    if provisioner is None:
+        return None
+    annotations = object_data(object_data(resource.get("metadata")).get("annotations"))
+    # Only the two is-default-class annotations are read; parameters and mountOptions are never copied.
+    return {**item, "provisioner": provisioner, "reclaimPolicy": choice(resource.get("reclaimPolicy"), RECLAIM_POLICIES),
+            "volumeBindingMode": choice(resource.get("volumeBindingMode"), ("Immediate", "WaitForFirstConsumer")),
+            "allowVolumeExpansion": boolean(resource.get("allowVolumeExpansion")),
+            "isDefault": any(annotations.get(key) == "true" for key in DEFAULT_CLASS_ANNOTATIONS)}
+
+
 BUILDERS = {
     "nodes": node, "namespaces": namespace, "pods": pod, "deployments": deployment, "replicasets": replicaset,
     "statefulsets": statefulset, "daemonsets": daemonset, "services": service, "jobs": job, "cronjobs": cronjob,
-    "persistentvolumeclaims": claim, "events": event,
+    "persistentvolumeclaims": claim, "events": event, "ingresses": ingress, "networkpolicies": network_policy,
+    "horizontalpodautoscalers": autoscaler, "poddisruptionbudgets": disruption_budget,
+    "serviceaccounts": service_account, "persistentvolumes": volume, "storageclasses": storage_class,
 }
 
 

@@ -292,8 +292,10 @@ class TlsConfig:
         if missing:
             raise ValueError(f"Missing required TLS file configuration: {', '.join(missing)}")
         identity = values.pop("OK_OBSERVER_TLS_CLIENT_IDENTITY")
-        if not identity.startswith("spiffe://") or len(identity) > 512:
-            raise ValueError("OK_OBSERVER_TLS_CLIENT_IDENTITY must be a bounded SPIFFE URI.")
+        if not valid_client_identity(identity):
+            raise ValueError(
+                "OK_OBSERVER_TLS_CLIENT_IDENTITY must be a bounded SPIFFE URI or dns:<in-cluster service name>.svc."
+            )
         paths = {name: Path(value) for name, value in values.items()}
         for name, path in paths.items():
             if not path.is_file():
@@ -1394,23 +1396,41 @@ class ObservedStateProducer:
         return build_observed_state(claims, self.config, self.now, read_started_at=read_started_at)
 
 
+# Local per-installation identity (Console chart, same cluster): "dns:<name>.svc". The Console chart generates a
+# dedicated CA per installation and mounts it as this Producer's only client CA, so the name is meaningful only
+# within that installation. Scoped to in-cluster Service names; SPIFFE URIs remain the identity for remote clusters
+# and external PKI and are matched exactly as before.
+LOCAL_IDENTITY_PREFIX = "dns:"
+LOCAL_IDENTITY_NAME = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.svc$")
+
+
+def valid_client_identity(identity: str) -> bool:
+    if identity.startswith(LOCAL_IDENTITY_PREFIX):
+        return bool(LOCAL_IDENTITY_NAME.match(identity[len(LOCAL_IDENTITY_PREFIX):]))
+    return identity.startswith("spiffe://") and len(identity) <= 512
+
+
 def client_identity_matches(peer_certificate: dict[str, Any], expected: str | None) -> bool:
     entries = peer_certificate.get("subjectAltName")
     if not isinstance(entries, tuple):
         return False
 
     uri_identities = []
+    dns_identities = []
     for entry in entries:
         if not isinstance(entry, tuple) or len(entry) != 2:
             return False
         kind, value = entry
         if not isinstance(kind, str):
             return False
-        if kind != "URI":
+        if kind not in ("URI", "DNS"):
             continue
         if not isinstance(value, str):
             return False
-        uri_identities.append(value)
+        (uri_identities if kind == "URI" else dns_identities).append(value)
+    if isinstance(expected, str) and expected.startswith(LOCAL_IDENTITY_PREFIX):
+        # Exactly one DNS name and no URI: a SPIFFE workload certificate never satisfies the local identity.
+        return not uri_identities and dns_identities == [expected[len(LOCAL_IDENTITY_PREFIX):]]
     return uri_identities == [expected]
 
 

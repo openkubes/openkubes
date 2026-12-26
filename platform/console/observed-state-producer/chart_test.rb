@@ -162,24 +162,44 @@ resources = YAML.load_stream(output)
 inventory_role = resources.find { |resource| resource['kind'] == 'ClusterRole' && resource.dig('metadata', 'name').end_with?('-resource-inventory') }
 abort 'The default resource inventory ClusterRole must render without extra values' unless inventory_role
 granted = inventory_role['rules'].flat_map { |rule| rule['apiGroups'].product(rule['resources']) }.sort
-expected = [['', 'events'], ['', 'namespaces'], ['', 'nodes'], ['', 'persistentvolumeclaims'], ['', 'pods'], ['', 'services'],
+expected = [['', 'events'], ['', 'namespaces'], ['', 'nodes'], ['', 'persistentvolumeclaims'], ['', 'persistentvolumes'], ['', 'pods'],
+            ['', 'serviceaccounts'], ['', 'services'],
             ['apps', 'daemonsets'], ['apps', 'deployments'], ['apps', 'replicasets'], ['apps', 'statefulsets'],
-            ['batch', 'cronjobs'], ['batch', 'jobs']].sort
-abort 'The resource inventory ClusterRole must grant exactly the twelve kinds' unless granted == expected
-abort 'The resource inventory ClusterRole must be get/list only' unless inventory_role['rules'].all? { |rule| rule['verbs'] == %w[get list] }
+            ['autoscaling', 'horizontalpodautoscalers'], ['batch', 'cronjobs'], ['batch', 'jobs'],
+            ['networking.k8s.io', 'ingresses'], ['networking.k8s.io', 'networkpolicies'], ['policy', 'poddisruptionbudgets'],
+            ['storage.k8s.io', 'storageclasses']].sort
+abort 'The resource inventory ClusterRole must grant exactly the nineteen kinds' unless granted.length == 19 && granted == expected
+abort 'The resource inventory ClusterRole must not use resourceNames or nonResourceURLs' if inventory_role['rules'].any? { |rule| rule.key?('resourceNames') || rule.key?('nonResourceURLs') }
+list_only = %w[persistentvolumes serviceaccounts ingresses networkpolicies horizontalpodautoscalers poddisruptionbudgets storageclasses]
+verbs = inventory_role['rules'].flat_map { |rule| rule['resources'].map { |resource| [resource, rule['verbs']] } }.to_h
+abort 'The seven kinds added in 0.9.0 must be list-only (the collector never gets single objects)' unless list_only.all? { |resource| verbs[resource] == ['list'] }
+abort 'The original twelve inventory kinds keep exactly get/list' unless (verbs.keys - list_only).all? { |resource| verbs[resource] == %w[get list] }
 binding = resources.find { |resource| resource['kind'] == 'ClusterRoleBinding' && resource.dig('roleRef', 'name') == inventory_role.dig('metadata', 'name') }
 abort 'The resource inventory ClusterRole must bind only the Producer ServiceAccount' unless binding && binding['subjects'].length == 1 &&
   binding['subjects'][0]['kind'] == 'ServiceAccount'
 environment = producer_pod(resources)['containers'][0]['env'].to_h { |entry| entry.values_at('name', 'value') }
 abort 'The producer must enable the resource inventory by default' unless environment['OK_OBSERVER_RESOURCE_INVENTORY'] == 'true'
 roles = resources.select { |resource| %w[Role ClusterRole].include?(resource['kind']) }
-abort 'No role may grant Secrets or ConfigMaps' if roles.any? { |role| role['rules'].any? { |rule| (Array(rule['resources']) & %w[secrets configmaps *]).any? } }
+abort 'No role may grant Secrets or ConfigMaps' if roles.any? { |role| role['rules'].any? { |rule| (Array(rule['resources']) & %w[secrets configmaps *]).any? || Array(rule['apiGroups']).include?('*') } }
 abort 'No role may grant watch or write verbs' if roles.any? { |role| role['rules'].any? { |rule| (Array(rule['verbs']) - %w[get list]).any? } }
 output, errors, status = Open3.capture3('helm', 'template', chart, *(values + ["image=#{digest}"]).flat_map { |value| ['--set-string', value] },
                                         '--set', 'resourceInventory.enabled=false')
 abort errors unless status.success?
 abort 'resourceInventory.enabled=false must remove the inventory RBAC and setting' if output.include?('resource-inventory') ||
   output.include?('OK_OBSERVER_RESOURCE_INVENTORY')
+# Local per-installation identity (Console chart dependency): dns:<name>.svc, fixed resource names, SPIFFE unchanged.
+local_values = values.map { |value| value.start_with?('tls.clientIdentity=') ? 'tls.clientIdentity=dns:ok-console.local.svc' : value }
+output, errors, status = helm('template', chart, local_values + ["image=#{digest}", 'nameOverride=ok-console-observer'])
+abort "local identity must render: #{errors}" unless status.success?
+resources = YAML.load_stream(output).compact
+env = producer_pod(resources)['containers'][0]['env'].to_h { |item| [item['name'], item['value']] }
+abort 'local identity must reach the Producer unchanged' unless env['OK_OBSERVER_TLS_CLIENT_IDENTITY'] == 'dns:ok-console.local.svc'
+abort 'nameOverride must name every namespaced resource' unless resources.reject { |r| r['kind'].start_with?('Cluster') }.all? { |r| r.dig('metadata', 'name').start_with?('ok-console-observer') }
+%w[dns:console.example.com dns:Console.ns.svc dns: https://console.ns.svc].each do |identity|
+  bad = values.map { |value| value.start_with?('tls.clientIdentity=') ? "tls.clientIdentity=#{identity}" : value }
+  _, _, status = helm('template', chart, bad + ["image=#{digest}"])
+  abort "client identity #{identity} must be rejected" if status.success?
+end
 puts 'Producer Helm contract and safe defaults verified'
 
 _, errors, status = helm('template', chart, values + ["image=#{digest}",

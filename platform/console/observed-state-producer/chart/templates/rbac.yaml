@@ -1,4 +1,4 @@
-{{- $name := .Release.Name -}}
+{{- $name := default .Release.Name .Values.nameOverride -}}
 {{- $namespace := .Release.Namespace -}}
 {{- $globalName := printf "%s-%s-observer" $namespace $name -}}
 {{- $hosting := .Values.hosting | default dict -}}
@@ -26,8 +26,9 @@ subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $globalName }}}
 {{- if dig "enabled" true (.Values.resourceInventory | default dict) }}
 ---
-# Default resource inventory (openkubes.resource-inventory/v1): read-only get/list on exactly twelve kinds.
-# Never Secrets or ConfigMaps, never watch or write verbs.
+# Default resource inventory (openkubes.resource-inventory/v1): read-only access to exactly nineteen kinds.
+# The collector only lists collections, so the seven kinds added in chart 0.9.0 grant list alone; the original twelve keep
+# get/list unchanged. Never Secrets or ConfigMaps, never wildcards, never watch or write verbs.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -42,6 +43,21 @@ rules:
   - apiGroups: [batch]
     resources: [jobs, cronjobs]
     verbs: [get, list]
+  - apiGroups: [""]
+    resources: [persistentvolumes, serviceaccounts]
+    verbs: [list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [list]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [list]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [list]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
