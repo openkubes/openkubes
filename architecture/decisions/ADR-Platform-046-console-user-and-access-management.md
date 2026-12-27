@@ -195,6 +195,13 @@ The Viewer and Editor rows state the rules implemented by the Console (`VIEWER_R
 The earlier text listed PVC and Ingress writes for Editor; they were never granted. This table documents the rules; it
 does not change them.
 
+**Direct versus effective PVC behaviour.** Editor has no direct PVC writes. Editor may create StatefulSets and Pods, and
+Kubernetes controllers then create PVCs under their own identity from StatefulSet `volumeClaimTemplates` and generic
+ephemeral volumes. That is expected Kubernetes behaviour; the developer-workloads admission policy matches the requesting
+identity and does not prohibit controller provisioning. Whether Developers should be prevented from indirect
+provisioning is a separate policy question (Jira OK-273); no preset or admission change is made here. The App Catalog
+refuses claim-generating templates in its own scope check.
+
 - **Namespace-wide trust.** Anyone who can create workloads can mount any Secret and run as
   any ServiceAccount in that namespace (Kubernetes privilege escalation via workload creation).
   The MVP therefore does not claim Secret secrecy or ServiceAccount confinement for `Editor`
