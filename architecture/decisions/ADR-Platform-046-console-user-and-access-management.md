@@ -186,9 +186,14 @@ rejection, and login while OIDC is unreachable, on real PostgreSQL in the `ok-lo
 
 | Preset | ClusterRole | Grants | Trust statement |
 |---|---|---|---|
-| `Viewer` | `openkubes-access-viewer` | get/list/watch on workloads, pods/log, services, configmaps, events, PVCs, ingresses, jobs, HPAs, quotas | Read-only; no Secrets, exec, attach, port-forward or RBAC objects |
-| `Editor` | `openkubes-access-editor` | Viewer + full lifecycle of workloads, services, configmaps, secrets, PVCs, ingresses, jobs, HPAs | **Namespace-wide trust** (below) |
-| `ProjectAdmin` | `openkubes-access-project-admin` | Editor + pods/exec, pods/attach, pods/portforward; approval eligibility for its Project (§5.1) | Namespace-wide trust; no RBAC writes |
+| `Viewer` | `openkubes-access-viewer` | get/list/watch on pods, pods/log, services, configmaps, events, PVCs, resource quotas, limit ranges, ServiceAccounts (objects only), workloads (Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs), Ingresses, NetworkPolicies, HPAs, PodDisruptionBudgets, KubeVirt VirtualMachines | Read-only; no Secrets, exec, attach, port-forward, token requests or RBAC objects |
+| `Editor` | `openkubes-access-editor` | Viewer + read of Secrets + create/update/patch/delete of pods, services, configmaps, secrets, workloads (Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs), their scale subresources and HPAs. PVCs and Ingresses stay read-only (OK-269) | **Namespace-wide trust** (below) |
+| `ProjectAdmin` | `openkubes-access-project-admin` | Editor + pods/exec, pods/attach, pods/portforward; approval eligibility for its Project (§5.1) | Not used (final access model) |
+
+The Viewer and Editor rows state the rules implemented by the Console (`VIEWER_RULES` and `EDITOR_RULES` in ok-console
+`bff/accessAssignments/accessSetup.mjs`) as amended by the [final access model](ADR-Platform-046-amendment-final-access-model.md).
+The earlier text listed PVC and Ingress writes for Editor; they were never granted. This table documents the rules; it
+does not change them.
 
 - **Namespace-wide trust.** Anyone who can create workloads can mount any Secret and run as
   any ServiceAccount in that namespace (Kubernetes privilege escalation via workload creation).

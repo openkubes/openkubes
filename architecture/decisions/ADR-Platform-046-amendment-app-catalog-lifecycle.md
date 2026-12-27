@@ -1,8 +1,9 @@
 # ADR-Platform-046 amendment · App Catalog lifecycle with the user's own credential
 
 **Date:** 2026-12-27
-**Status:** Proposed (G1 for OpenKubes Console v1.2.4, WP01 App Catalog M2). Needs an independent architecture and
-security review and a founder decision. Amends ADR-Platform-046 D-046-6 and the GitOps-optional amendment decision 6,
+**Status:** Proposed. Direction accepted by the founder for independent G2 review (2026-12-27: D4 own ServiceAccount
+and D5 no privilege expansion approved; Helm version deferred to G2). Becomes Accepted only after G2 and a founder
+decision; no implementation is authorized by this amendment. Amends ADR-Platform-046 D-046-6 and the GitOps-optional amendment decision 6,
 and adds one use of the native issuer. Everything else in ADR-046 and its amendments, including the final access model,
 is unchanged.
 
@@ -24,10 +25,12 @@ the user's token for the duration of one operation.
    - the anchor is deleted when the operation ends, invalidating the token;
    - the token stays in BFF memory and in the environment of one bounded Helm process; it is never logged, stored,
      returned to the browser or passed as an argument.
-2. **Never another identity.** The shared Super Admin ServiceAccount, the writer and the issuer are never used for app
+2. **Never another identity (founder D4).** The shared Super Admin ServiceAccount, the writer and the issuer are never used for app
    objects. A Super Admin deploys through their own Editor assignment.
-3. **Kubernetes stays the authority.** Presets (Viewer, Editor), Pod Security restricted, protected namespaces and the
-   existing admission policies apply unchanged to every object written. Viewers remain read-only.
+3. **Kubernetes stays the authority; no privilege expansion (founder D5).** Presets (Viewer, Editor), Pod Security
+   restricted, protected namespaces and the existing admission policies apply unchanged to every object written. The
+   Editor rules are not widened for the catalog; charts needing objects outside them are not installable by Developers.
+   Viewers remain read-only.
 4. **Console scope check in addition.** Before any request, every rendered object (including hooks) must be a
    namespaced kind writable by the Editor preset and belong to the target namespace; otherwise the operation is refused.
    CRDs and cluster-scoped objects are never applied.
@@ -56,9 +59,11 @@ only when observed; audit of every change with actor and target.
 - **Hand the user a kubeconfig and let them run Helm:** possible today, but no preview, scope check, record or audit.
 
 ## Open items for review
-- Helm major version and the exact flags used (rollback on failure, release labels, server dry run).
+- Helm major version (founder: prefer Helm 4 if compatibility, maturity and lifecycle behaviour are shown) and the
+  exact flags used (rollback on failure, release labels, server dry run).
 - Whether 600 s is enough for the slowest qualified chart, or the operation timeout must be lower.
 - Negative tests on a disposable cluster: Viewer, unassigned namespace, out-of-scope objects with the Console check
   disabled, token after operation end.
-- Text alignment: the §4 preset table lists Ingresses and PVCs for Editor; the implemented Editor rules (final access
-  model) do not include them. The scope check follows the implemented rules.
+- §4 preset table aligned with the implemented rules in the same change (documentation only; no rule changes).
+- Pre-existing, outside this amendment: Editor may create StatefulSets whose controller creates PVCs from
+  `volumeClaimTemplates`; the catalog scope check refuses them, the kubectl path is unchanged.
