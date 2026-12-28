@@ -1,105 +1,82 @@
+# OpenKubes Console
+
+<span id="ok-console"></span>
+
+**See it. Learn it. Deploy it.**
+
+Prüfen Sie die Bereitschaft Ihrer Cluster, verfolgen Sie die Verbindung eines Workloads zu seinem Speicher und sehen Sie Zugriffsentscheidungen ein. Auch nach der Anbindung an die Console behalten Sie die Kontrolle über den Lebenszyklus Ihrer Kubernetes-Cluster.
+
+<a class="md-button md-button--primary" href="#installer-option">Lokal ausprobieren</a>
+<a class="md-button" href="https://trainer.openkubes.org/">Operator Trainer</a>
+
 <span id="ok-konsole"></span>
-
-# OK Console
-
-Die OpenKubes Platform Console bietet einen Überblick über Kubernetes-Flotten.
-Sie können Workloads und Audit-Nachweise einsehen und abgesicherte
-Betriebsabläufe erproben. [Console-Repository (EN)](https://github.com/openkubes/ok-console)
-
 <span id="entdecken-sie-die-vorschau-der-konsole"></span>
+<span id="rundgang-durch-die-console"></span>
 
-## Rundgang durch die Console
+## Rundgang
 
-Der Rundgang zeigt Entwicklungsansichten für Cluster, virtuelle Maschinen,
-Workloads und Audit-Nachweise. Die Freigabe für den Produktivbetrieb erfolgt
-separat.
+<figure>
+  <video controls playsinline muted preload="none" width="1248" height="934" style="width:100%;height:auto" poster="/assets/images/console/openkubes-console-v1.2.5.png" aria-label="Rundgang durch die OpenKubes Console v1.2.5">
+    <source src="/assets/videos/openkubes-console-v1.2.5.mp4" type="video/mp4">
+  </video>
+  <figcaption>Console v1.2.5 in 30 Sekunden · ohne Ton · <a href="/assets/videos/openkubes-console-v1.2.5.mp4">MP4 öffnen</a> · <a href="/assets/images/console/openkubes-console-v1.2.5.png">Standbild ansehen</a></figcaption>
+</figure>
 
-<details class="ok-console-tour" open>
-  <summary>Rundgang ein- oder ausblenden</summary>
-  <figure>
-    <picture>
-      <source media="(prefers-reduced-motion: no-preference)" srcset="/assets/images/console/openkubes-console-tour.gif">
-      <img src="/assets/images/console/openkubes-console-tour-still.png" width="1249" height="911" alt="Entwicklungsvorschau der OpenKubes Console. Die Flottenübersicht zeigt den Zustand und die Lebenszyklusphase der Cluster.">
-    </picture>
-    <figcaption><a href="/assets/images/console/openkubes-console-tour-still.png">Flottenübersicht als Standbild öffnen</a></figcaption>
-  </figure>
-</details>
+**Flotte und Infrastruktur.** Vergleichen Sie die Bereitschaft und die verfügbaren Ressourcen Ihrer Cluster. Im Video ist die optionale, schreibgeschützte VM-Übersicht aktiviert. Standardmäßig ist sie ausgeblendet.
 
-## Lokale Kind-Installation
+**Ressourcen und Zustand.** Durchsuchen Sie Workloads und Ereignisse im Resource Explorer. Die Resource Map zeigt Beziehungen, die in Kubernetes-Objekten definiert sind. Unter Observability prüfen Sie den Zustand der Workloads, unter Security Posture die beobachteten Sicherheitsindikatoren.
 
-Mit [Kind](https://kind.sigs.k8s.io/) können Sie die Console mit Testdaten in einem
-temporären Kubernetes-Cluster auf Ihrem Rechner erproben.
+**Nachweise und Audit.** Prüfen Sie Beobachtungen, protokollierte Ergebnisse und Zugriffsentscheidungen mit Quelle und Zeitstempel.
 
-### Voraussetzungen
+### App Catalog M2 · Preview
 
-- Docker, Kind und kubectl
-- Bash ab Version 4.4
-- Node.js ab Version 20 und pnpm ab Version 9
+Mit dem optionalen App Catalog prüfen Sie Änderungen vorab und können unterstützte, in Git definierte Anwendungen installieren, aktualisieren oder deinstallieren. Dafür benötigen Sie Native Access und eigene Kubernetes-Berechtigungen auf dem Zielcluster. Die Administration der Console allein gewährt keine Berechtigung zur Bereitstellung.
 
-Prüfen Sie die installierten Werkzeuge.
+[Beispielkatalog](https://github.com/openkubes/ok-console/tree/main/examples/app-catalog-reference/) · [Funktionsumfang und Einschränkungen](https://github.com/openkubes/ok-console/releases/tag/console-v1.2.5)
 
-```bash
-docker --version
-kind version
-kubectl version --client
-bash --version
-node --version
-pnpm --version
+## Einstieg
+
+Öffnen Sie den [OpenKubes Operator Trainer](https://trainer.openkubes.org/) und wählen Sie **Lektion 10.1**. Die Anleitung zur Installation, zur ersten Anmeldung und zur Bereitstellung mit Helm ist auf Deutsch und Englisch verfügbar.
+
+## Installation
+
+Wählen Sie einen der beiden Wege. Beide funktionieren unabhängig von BYOH.
+
+<span id="lokale-kind-installation"></span>
+<span id="voraussetzungen"></span>
+<span id="alternative-mit-installer"></span>
+<span id="installer-option"></span>
+
+### One-Line Installer · lokaler Rechner
+
+Starten Sie Docker unter macOS oder Linux. Stellen Sie sicher, dass kind, Helm und kubectl verfügbar sind. [Prüfen Sie das Skript](https://get.openkubes.ai/ok-console) vor der Ausführung.
+
+```sh
+curl -fsSL https://get.openkubes.ai/ok-console | sh
 ```
+
+Das Skript erstellt den kind-Cluster `ok-console` mit eigener kubeconfig oder verwendet den vorhandenen Cluster dieses Namens. Ein erneuter Aufruf kann die Installation aktualisieren.
+
+### Helm · vorhandener Kubernetes-Cluster
+
+Prüfen Sie vor der Neuinstallation den aktuellen kubectl-Kontext. Für die mitgelieferte PostgreSQL-Datenbank benötigen Sie eine Standard-StorageClass.
+
+```sh
+helm install ok-console oci://ghcr.io/openkubes/charts/ok-console \
+  --version 1.2.5 \
+  --namespace openkubes --create-namespace \
+  --wait --timeout 10m
+```
+
+[Helm-Konfiguration](https://github.com/openkubes/ok-console/tree/main/deploy/helm/openkubes-console) · [GitHub](https://github.com/openkubes/ok-console) · [Releases](https://github.com/openkubes/ok-console/releases)
 
 <span id="fuhren-sie-den-vollstandigen-lokalen-beweis-aus"></span>
-
-### Lokale Verifikation ausführen
-
-```bash
-git clone https://github.com/openkubes/ok-console.git
-cd ok-console
-pnpm install
-pnpm verify:kind
-```
-
-Die Prüfung baut den aktuellen Stand, lädt das Image in den Cluster
-`ok-console-ok169` und prüft den Rollout, die Laufzeiteinstellungen, die
-Health-Endpunkte und die Console-Routen. Sie erstellt einen eigenen
-Testcluster und entfernt ihn nach Abschluss. Falls bereits ein Cluster mit
-diesem Namen existiert, bricht die Prüfung vor jeder Änderung ab.
-
+<span id="lokale-verifikation-ausfuhren"></span>
 <span id="halten-sie-den-cluster-fur-visuelle-inspektion"></span>
-
-### Cluster zur Ansicht behalten
-
-```bash
-OK_CONSOLE_KEEP_CLUSTER=true pnpm verify:kind
-kubectl --context kind-ok-console-ok169 \
-  --namespace openkubes-console \
-  port-forward service/ok-console 8787:8787
-```
-
-Öffnen Sie [http://127.0.0.1:8787](http://127.0.0.1:8787). Beenden Sie danach
-die Portweiterleitung und löschen Sie den Testcluster.
-
-```bash
-kind delete cluster --name ok-console-ok169
-```
-
+<span id="cluster-zur-ansicht-behalten"></span>
 <span id="was-das-beweist-und-was-es-nicht-tut"></span>
+<span id="umfang-der-lokalen-verifikation"></span>
 
-### Umfang der lokalen Verifikation
+Für Mitwirkende · [Lokale Verifikation](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-169) · [Diagnose](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-200)
 
-Die Prüfung umfasst das lokale Image, die Ausführung ohne Root-Rechte, das
-schreibgeschützte Dateisystem, die Kubernetes-Probes, die Portweiterleitung
-zum aktuellen Pod und die Console-Routen. Sie verwendet deterministische
-Testdaten und eine prototypische Authentifizierung.
-
-Das [Kubernetes-Runbook für die Bereitstellung (EN)](https://github.com/openkubes/ok-console/blob/main/deploy/kubernetes/README.md)
-beschreibt die Anforderungen für den Produktivbetrieb. Dazu zählen geprüfte
-Overlays, Secrets, Netzwerkrichtlinien, Identität und Freigabenachweise.
-Das Repository dokumentiert außerdem die
-[lokale Kind-Verifikation (EN)](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-169)
-und die [Diagnose bei der Verifikation (EN)](https://github.com/openkubes/ok-console/tree/main/docs/evidence/ok-200).
-
-### Alternative mit Installer
-
-Der [Console-Installer (EN)](https://get.openkubes.ai) bietet einen weiteren
-Weg zur lokalen Evaluierung. Prüfen Sie die Voraussetzungen und lesen Sie
-das Skript, bevor Sie es ausführen.
+**Open Source. Contracts First. Human Controlled.**

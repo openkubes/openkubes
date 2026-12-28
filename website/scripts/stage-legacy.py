@@ -206,6 +206,9 @@ def main():
         shutil.copy2(source, TARGET / "assets" / name)
     shutil.copytree(ROOT / "website/assets/images/console",
                     TARGET / "assets/images/console", dirs_exist_ok=True)
+    movie = Path("assets/videos/openkubes-console-v1.2.5.mp4")
+    (TARGET / movie.parent).mkdir(exist_ok=True)
+    shutil.copy2(ROOT / "website" / movie, TARGET / movie)
     media = SOURCE / "media"
     if not media.is_dir():
         raise SystemExit("Legacy media directory not found.")

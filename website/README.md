@@ -82,7 +82,18 @@ modal focus/Escape behavior and responsive layouts.
 
 ## Console walkthrough
 
-The English and German homepages and Console pages share the original
+The English and German Console pages play the original, silent
+[30-second v1.2.5 MP4](assets/videos/openkubes-console-v1.2.5.mp4) on request.
+SHA-256 `675183488b93a6930c5d55ba48176bd2b8235eea2c98f37ce0402d75845ab304`.
+
+The [poster](assets/images/console/openkubes-console-v1.2.5.png) is a lossless export
+of the first frame of the supplied 1248 × 934 Console v1.2.5 GIF
+(SHA-256 `25e30b9d8a6aa7d22dc08e452a046971c4cc46953041a187f2ee528a92ac43fd`).
+Both homepages link the static poster to their localized Console page.
+
+### Previous walkthrough
+
+The original homepages and Console pages used the
 [OpenKubes Console tour GIF](https://github.com/openkubes/ok-console/blob/efda9336a12811930c34e75f3c71cfcea8a3c4de/docs/images/openkubes-console-tour.gif)
 from upstream commit `efda9336a12811930c34e75f3c71cfcea8a3c4de`.
 The vendored file is [`openkubes-console-tour.gif`](assets/images/console/openkubes-console-tour.gif)
@@ -93,4 +104,4 @@ SHA-256 `136a9d96fc6b582e134808d61a39f12f543db9b217114db4a091c74984d77b1a`
 
 The [still image](assets/images/console/openkubes-console-tour-still.png) is a
 lossless export of the fleet overview from frame 7 (index 6). It retains the
-same dimensions and loads by default when the browser requests reduced motion.
+same dimensions and served as the reduced-motion fallback.

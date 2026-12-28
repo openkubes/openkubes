@@ -104,12 +104,10 @@ copy:
   Explore the architecture →: Architektur erkunden →
   Explore the platform: Die Plattform erkunden
   Meet the OpenKubes Console: Die OpenKubes Console kennenlernen
-  Show or hide the walkthrough: Rundgang ein- oder ausblenden
-  OpenKubes Console development preview. The fleet overview shows cluster health and lifecycle states.: Entwicklungsvorschau der OpenKubes Console. Die Flottenübersicht zeigt den Zustand und die Lebenszyklusphase der Cluster.
-  Open the fleet overview as a still image: Flottenübersicht als Standbild öffnen
-  Platform visibility, diagnostics and rehearsals of guarded operations.: Plattformzustand einsehen, Diagnosen durchführen und abgesicherte Betriebsabläufe erproben.
-  Development preview · Local fixture-based evaluation available.: Entwicklungsvorschau · Lokal mit Testdaten evaluierbar.
-  Explore Console: Console erkunden
+  Watch the OpenKubes Console walkthrough: Rundgang durch die OpenKubes Console ansehen
+  Check fleet readiness, explore Kubernetes resources and review audit evidence.: Prüfen Sie die Bereitschaft Ihrer Cluster, erkunden Sie Kubernetes-Ressourcen und sehen Sie Audit-Nachweise ein.
+  Preview Git-defined applications with the optional App Catalog.: Der optionale App Catalog zeigt eine Vorschau der in Git definierten Anwendungen.
+  Watch the 30-second tour: 30 Sekunden Rundgang
   Try it locally: Lokal ausprobieren
   Explore: Entdecken
   Explore the OpenKubes Universe: Das OpenKubes Universe entdecken
