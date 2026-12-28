@@ -268,3 +268,17 @@
 .md-typeset .ok-article-languages [aria-current] {
   font-weight: 600;
 }
+
+/* Keep Console installation links clear of the sticky, wrapping navigation. */
+.md-typeset:has(#installer-option) :is(span[id], h2[id], h3[id]) {
+  scroll-margin-top: 6rem;
+}
+@media (max-width: 1079px) {
+  .md-typeset:has(#installer-option) :is(span[id], h2[id], h3[id]) {
+    scroll-margin-top: 15rem;
+  }
+}
+.md-typeset:has(#installer-option) pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
