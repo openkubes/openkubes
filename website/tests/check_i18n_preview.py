@@ -135,15 +135,17 @@ def check(site, baseline):
     assert homes[1].find("meta", property="og:locale", content="de_DE")
     assert homes[1].find("meta", property="og:url", content=ORIGIN + "/de/")
     assert homes[1].find("video", poster="/media/openkubes-hero-light-poster.webp")
-    for home in homes:
-        assert len(home.find("details", **{"class": "ok-console-tour"})) == 1
-        assert home.find("source", media="(prefers-reduced-motion: no-preference)",
-                         srcset="/assets/images/console/openkubes-console-tour.gif")
-        still = home.find("img", src="/assets/images/console/openkubes-console-tour-still.png")
+    poster = "/assets/images/console/openkubes-console-v1.2.5.png"
+    for home, route in zip(homes, ("/console/", "/de/console/")):
+        still = home.find("img", src=poster)
         assert len(still) == 1 and still[0]["alt"]
-
-    german_console = Page(route_file(site, "/de/console/"))
-    assert sum(attrs.get("id") == "installer-option" for _, attrs in german_console.tags) == 1
+        assert home.find("a", href=route + "#installer-option"), route
+        product = Page(route_file(site, route))
+        assert sum(attrs.get("id") == "installer-option" for _, attrs in product.tags) == 1
+        videos = product.find("video", poster=poster, preload="none")
+        assert len(videos) == 1 and "controls" in videos[0] and "autoplay" not in videos[0]
+        assert product.find("source", src="/assets/videos/openkubes-console-v1.2.5.mp4", type="video/mp4")
+        assert product.find("a", href="https://trainer.openkubes.org/")
 
     en_index = check_index(site, "", "en")
     de_index = check_index(site, "de", "de")

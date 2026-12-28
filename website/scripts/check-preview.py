@@ -114,15 +114,9 @@ def main():
     if html.count('id="ok-home-console-en"') != 1:
         raise SystemExit("Expected exactly one compact Console section")
     showcase = html.split('<div id="ok-home-console-en"', 1)[1].split("</section>", 1)[0]
-    if '<details class="ok-console-tour" open>' not in showcase:
-        raise SystemExit("Homepage Console walkthrough control missing")
-    for filename, attribute in (
-        ("openkubes-console-tour.gif", 'media="(prefers-reduced-motion: no-preference)" srcset'),
-        ("openkubes-console-tour-still.png", "src"),
-    ):
-        asset = f"assets/images/console/{filename}"
-        if f'{attribute}="/{asset}"' not in showcase or not (SITE / asset).is_file():
-            raise SystemExit(f"Homepage Console walkthrough missing source or asset: {filename}")
+    poster = "assets/images/console/openkubes-console-v1.2.5.png"
+    if f'src="/{poster}"' not in showcase or not (SITE / poster).is_file():
+        raise SystemExit("Missing Console poster")
     if "curl -fsSL https://get.openkubes.ai | sh" in html:
         raise SystemExit("Installer command belongs on the dedicated evaluation page")
     for anchor in ("about", "demos", "universe", "governance", "writing", "repos", "contribute", "supporters", "community"):
@@ -258,8 +252,15 @@ def main():
     console_html = SITE / "console" / "index.html"
     if not console_html.is_file():
         raise SystemExit("Missing OK Console generated page")
-    if "Local Kind installation" not in console_html.read_text(encoding="utf-8"):
-        raise SystemExit("OK Console documentation incomplete")
+    product = console_html.read_text(encoding="utf-8")
+    movie = "assets/videos/openkubes-console-v1.2.5.mp4"
+    if not (SITE / movie).is_file() or f'src="/{movie}"' not in product:
+        raise SystemExit("Missing Console video")
+    plain = re.sub(r"<[^>]+>", "", product)
+    for reference in ("https://trainer.openkubes.org/", "curl -fsSL https://get.openkubes.ai/ok-console",
+                      "oci://ghcr.io/openkubes/charts/ok-console", "--version 1.2.5"):
+        if reference not in product and reference not in plain:
+            raise SystemExit(f"Missing Console installation reference: {reference}")
     # Ensure the contributor Tutorials section and CAPD diagram are generated.
     for tutorial_path in (
         "tutorials/index.html",

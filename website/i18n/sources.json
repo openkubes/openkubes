@@ -485,7 +485,7 @@
   },
   "staged/console/index.md": {
     "german": "console/index.md",
-    "source_sha256": "17bf33c86ff3696805a464193203521f16eb8014f7b25cc0f746a35a83b0ef48"
+    "source_sha256": "86165476444491f73d6d088395010c054906c9a70344f60f6914f19ed28b61d6"
   },
   "staged/developer-workspace-blog-post.md": {
     "german": "developer-workspace-blog-post.md",
@@ -577,7 +577,7 @@
   },
   "staged/index.md": {
     "german": "home.de.yml",
-    "source_sha256": "7925fa5ce120552b81f3a4b412abcddc470b289881191bce1cd69428b120b75d"
+    "source_sha256": "b10af862d98d3ab490d7b69bc668d19488db66049bba746ec28f1bff134febac"
   },
   "staged/infrastructure/lifecycle-engine/index.md": {
     "german": "infrastructure/lifecycle-engine/index.md",

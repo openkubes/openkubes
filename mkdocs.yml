@@ -99,7 +99,7 @@ nav:
       - Capability Contract: observability/contract.md
       - Installation & Verification: observability/installation.md
   - OK Console:
-      - Local Kind Installation: console/index.md
+      - OpenKubes Console: console/index.md
   - Tutorials:
       - Overview: tutorials/index.md
       - HITL & HOTL — AI-Driven Kubernetes Recovery: tutorials/hitl-hotl-agentic-recovery.md
