@@ -3,6 +3,21 @@
 {{- $globalName := printf "%s-%s-observer" $namespace $name -}}
 {{- $hosting := .Values.hosting | default dict -}}
 {{- $hostingDeployments := concat (list (default $name $hosting.deployment)) (default (list) $hosting.placementDeployments) | uniq -}}
+{{- /*
+rbac.create=false: the cluster owner provisions every cluster-scoped grant and every grant outside the release namespace;
+the chart keeps only its ServiceAccount and its namespace-local Role/RoleBinding. rbac.ownerManifest=true (only for
+`helm template --show-only templates/rbac.yaml` with rbac.create=false) renders exactly those owner-provisioned objects.
+*/ -}}
+{{- $rbac := .Values.rbac | default dict -}}
+{{- $create := dig "create" true $rbac -}}
+{{- $owner := dig "ownerManifest" false $rbac -}}
+{{- if and $owner $create -}}
+{{- fail "rbac.ownerManifest renders the owner-provisioned RBAC and requires rbac.create=false" -}}
+{{- end -}}
+{{- $external := or $create $owner -}}
+{{- $local := not $owner -}}
+{{- if $external }}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -66,6 +81,8 @@ metadata:
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $globalName }}-resource-inventory}
 {{- end }}
+{{- end }}
+{{- if $local }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -85,7 +102,9 @@ metadata:
   namespace: {{ $namespace }}
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}}
+{{- end }}
 {{- range $scope, $deployments := .Values.workloadInventory }}
+{{- if ternary $external $local (ne $scope $namespace) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -112,10 +131,12 @@ metadata:
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-inventory}
 {{- end }}
+{{- end }}
 {{- range $scope, $services := .Values.diagnosticServices }}
 {{- if not (hasKey $.Values.workloadInventory $scope) }}
 {{- fail "diagnosticServices requires an opted-in workload inventory namespace" }}
 {{- end }}
+{{- if ternary $external $local (ne $scope $namespace) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -139,7 +160,9 @@ metadata:
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-diagnostic-services}
 {{- end }}
+{{- end }}
 {{- range (.Values.vmInventory | default dict).namespaces }}
+{{- if ternary $external $local (ne . $namespace) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -168,6 +191,7 @@ metadata:
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-vm-inventory}
 {{- end }}
+{{- end }}
 {{- $clusterApiUIDs := dict }}
 {{- range $scope, $clusters := .Values.clusterApiLifecycle }}
 {{- range $cluster, $uid := $clusters }}
@@ -176,6 +200,7 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName 
 {{- end }}
 {{- $_ := set $clusterApiUIDs $uid true }}
 {{- end }}
+{{- if ternary $external $local (ne $scope $namespace) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -195,6 +220,7 @@ metadata:
   namespace: {{ $scope }}
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $globalName }}-cluster-api}
+{{- end }}
 {{- end }}
 {{- if gt (len $clusterApiUIDs) 3 }}
 {{- fail "clusterApiLifecycle supports at most three Cluster resources" }}

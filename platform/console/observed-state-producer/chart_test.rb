@@ -206,3 +206,46 @@ _, errors, status = helm('template', chart, values + ["image=#{digest}",
   'workloadInventory.demo-apps[0]=app', 'diagnosticServices.other-ns[0]=api'])
 abort 'Diagnostic Service roles must fail for namespaces outside workload inventory' if status.success? ||
   !errors.include?('diagnosticServices requires an opted-in workload inventory namespace')
+
+# rbac.create / rbac.ownerManifest (chart 0.9.1): owner-provisioned RBAC for restricted deployers.
+rbac_values = values + ["image=#{digest}", 'workloadInventory.default[0]=app', 'workloadInventory.apps[0]=web',
+  'diagnosticServices.apps[0]=api', 'vmInventory.namespaces[0]=vm-lab', 'vmInventory.namespaces[1]=default',
+  'clusterApiLifecycle.ops.edge=11111111-1111-1111-1111-111111111111']
+def rbac_render(chart, values, extra)
+  output, errors, status = Open3.capture3('helm', 'template', 'obs', chart, '-n', 'default',
+    *values.flat_map { |value| ['--set-string', value] }, *extra.flat_map { |value| ['--set', value] })
+  abort errors unless status.success?
+  YAML.load_stream(output).compact
+end
+def key(resource)
+  [resource['kind'], resource.dig('metadata', 'namespace').to_s, resource.dig('metadata', 'name')]
+end
+def without_marker(resource)
+  copy = Marshal.load(Marshal.dump(resource))
+  copy['metadata'].delete('annotations') if copy['kind'] == 'ServiceAccount'
+  copy
+end
+full = rbac_render(chart, rbac_values, [])
+external = rbac_render(chart, rbac_values, ['rbac.create=false'])
+owner = rbac_render(chart, rbac_values, ['rbac.create=false', 'rbac.ownerManifest=true']).select { |r| r['kind'].match?(/Role/) }
+outside = ->(r) { r['kind'].start_with?('Cluster') || (r['kind'].match?(/Role/) && r.dig('metadata', 'namespace') != 'default') }
+abort 'Default must keep chart-owned cluster RBAC' unless full.any? { |r| r['kind'] == 'ClusterRole' }
+abort 'rbac.create=false must render nothing cluster-scoped or outside the release namespace' if external.any?(&outside)
+abort 'rbac.create=false must keep the local Role and same-namespace grants' unless
+  external.select { |r| r['kind'] == 'Role' }.map { |r| r.dig('metadata', 'name') }.sort == %w[obs default-obs-observer-inventory default-obs-observer-vm-inventory].sort
+abort 'rbac.create=false must change nothing but RBAC and the marker' unless
+  external.reject(&outside).map { |r| without_marker(r) } == full.reject(&outside).map { |r| without_marker(r) }
+abort 'Owner manifest must be exactly the omitted objects' unless owner.map { |r| key(r) }.sort == full.select(&outside).map { |r| key(r) }.sort &&
+  owner.sort_by { |r| key(r) } == full.select(&outside).sort_by { |r| key(r) }
+sa = ->(rs) { rs.find { |r| r['kind'] == 'ServiceAccount' }.dig('metadata', 'annotations', 'openkubes.io/rbac') }
+abort 'ServiceAccount must record the RBAC mode' unless sa.(full) == 'chart' && sa.(external) == 'external'
+_, errors, status = Open3.capture3('helm', 'template', 'obs', chart, *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.ownerManifest=true')
+abort 'ownerManifest must require rbac.create=false' if status.success? || !errors.include?('requires rbac.create=false')
+_, _, status = Open3.capture3('helm', 'template', 'obs', chart, *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.adopt=true')
+abort 'Unknown rbac keys must be rejected' if status.success?
+puts 'Producer RBAC ownership modes verified'
+
+# The settings checksum ignores rbac (no Observer restart from the ownership mode) and stays equal to chart 0.9.0.
+pod_hash = ->(rs) { rs.find { |r| r['kind'] == 'Deployment' }.dig('spec', 'template', 'metadata', 'annotations', 'openkubes.io/settings') }
+abort 'rbac must not roll the observer' unless pod_hash.(full) == pod_hash.(external)
+puts 'Producer settings checksum independent of RBAC mode'

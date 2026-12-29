@@ -7,10 +7,20 @@
 {{- if and (not $management) (eq (default "unobserved-management" $hosting.managementName) .Values.clusterName) -}}
 {{- fail "hosting.managementName must be distinct from clusterName" -}}
 {{- end -}}
+{{- $rbacCreate := dig "create" true (.Values.rbac | default dict) -}}
+{{- if not $rbacCreate -}}
+{{- /* A namespaced lookup of this release's own ServiceAccount: never a cluster-scoped read. */ -}}
+{{- $previous := lookup "v1" "ServiceAccount" .Release.Namespace $name | default dict -}}
+{{- if eq (dig "metadata" "annotations" "openkubes.io/rbac" "" $previous) "chart" -}}
+{{- fail "rbac.create=false would delete the observer RBAC this release created. Keep rbac.create=true; moving those grants to owner provisioning needs a separate ownership migration (see the chart README)." -}}
+{{- end -}}
+{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ $name }}
+  annotations:
+    openkubes.io/rbac: {{ ternary "chart" "external" $rbacCreate }}
 automountServiceAccountToken: false
 {{- if not $hosting.ownershipConfigMap }}
 ---
@@ -36,7 +46,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/instance: {{ $name | quote }}}
       annotations:
-        openkubes.io/settings: {{ .Values | toJson | sha256sum | quote }}
+        openkubes.io/settings: {{ omit .Values "rbac" | toJson | sha256sum | quote }}
     spec:
       {{- if and .Values.outbound .Values.outbound.receiverAddress }}
       {{- $receiverHost := regexReplaceAll ":[0-9]+$" ((urlParse .Values.outbound.url).host) "" }}
