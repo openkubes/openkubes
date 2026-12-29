@@ -249,3 +249,15 @@ puts 'Producer RBAC ownership modes verified'
 pod_hash = ->(rs) { rs.find { |r| r['kind'] == 'Deployment' }.dig('spec', 'template', 'metadata', 'annotations', 'openkubes.io/settings') }
 abort 'rbac must not roll the observer' unless pod_hash.(full) == pod_hash.(external)
 puts 'Producer settings checksum independent of RBAC mode'
+
+# rbac.ownerManifest is render-only (Codex A finding): an upgrade must be refused, so a release can never drop its
+# local Role/RoleBinding or take ownership of the owner-provisioned grants.
+_, errors, status = Open3.capture3('helm', 'template', 'obs', chart, '-n', 'default', '--is-upgrade',
+  *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.create=false', '--set', 'rbac.ownerManifest=true')
+abort 'ownerManifest must be refused on upgrade' if status.success? || !errors.include?('never install or upgrade with it')
+upgraded = Open3.capture3('helm', 'template', 'obs', chart, '-n', 'default', '--is-upgrade',
+  *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.create=false')
+abort upgraded[1] unless upgraded[2].success?
+kept = YAML.load_stream(upgraded[0]).compact.select { |r| r['kind'].match?(/Role/) && r.dig('metadata', 'namespace') == 'default' }
+abort 'An external-mode upgrade must keep every local grant' unless kept.map { |r| key(r) }.sort == external.select { |r| r['kind'].match?(/Role/) }.map { |r| key(r) }.sort && !kept.empty?
+puts 'Owner manifest render-only; external upgrades keep local grants'

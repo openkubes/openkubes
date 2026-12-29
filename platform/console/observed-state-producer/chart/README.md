@@ -42,6 +42,9 @@ helm template <release> <chart> -n <namespace> -f values.yaml \
   --set rbac.create=false --set rbac.ownerManifest=true --show-only templates/rbac.yaml > owner-rbac.yaml
 ```
 
+`rbac.ownerManifest` is render-only: the chart refuses it on every upgrade and on any render connected to a cluster
+(install, `--dry-run=server`), so a release can never drop its local grants or own the owner's objects.
+
 Re-render and re-apply after changing anything that affects RBAC (the release name or namespace, `nameOverride`,
 `resourceInventory`, `workloadInventory`, `diagnosticServices`, `vmInventory`, `clusterApiLifecycle`).
 

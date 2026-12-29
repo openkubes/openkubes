@@ -14,6 +14,12 @@ the chart keeps only its ServiceAccount and its namespace-local Role/RoleBinding
 {{- if and $owner $create -}}
 {{- fail "rbac.ownerManifest renders the owner-provisioned RBAC and requires rbac.create=false" -}}
 {{- end -}}
+{{- /* Render-only: a release built from the owner manifest would drop its local grants and own the owner's objects.
+Refuse every upgrade, and every render connected to a cluster (install, --dry-run=server); a namespaced list of this
+namespace's ServiceAccounts is empty only under a plain helm template. */ -}}
+{{- if and $owner (or .Release.IsUpgrade (lookup "v1" "ServiceAccount" .Release.Namespace "")) -}}
+{{- fail "rbac.ownerManifest is only for helm template --show-only templates/rbac.yaml; never install or upgrade with it" -}}
+{{- end -}}
 {{- $external := or $create $owner -}}
 {{- $local := not $owner -}}
 {{- if $external }}
