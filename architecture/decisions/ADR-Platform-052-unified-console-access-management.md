@@ -696,7 +696,7 @@ It implies, and the documentation states:
 Final candidate: Console 1.4.0 at ok-console commit `56369e0` (branch `console/uam-3a`, not merged or published).
 Evidence: the sealed UAM-3a final qualification record in the program evidence store.
 
-- **Independent qualification** (an agent outside this workstream, not Codex):
+- **Independent qualification** (an independent agent outside this workstream):
   - `5fe4b5a`: NO-GO. B1 blocker: after a `subjects.json` identity was re-pointed, two people could share one
     ServiceAccount. M1: the chart did not guarantee a single Console process. M2: Renew could not withdraw full
     administration. Plus minors.
@@ -733,5 +733,30 @@ Evidence: the sealed UAM-3a final qualification record in the program evidence s
   - submission verification still runs inside the code transaction;
   - drift is checked at each submission, not continuously;
   - UI notes E1–E3.
-- **Still open:** the Editor implications (§16.7) need the founder's explicit acceptance. Merge, publication, rollout
-  and each production cluster's onboarding need separate founder approval.
+- **Founder acceptance (2026-12-30):** the Editor implications (§16.7) within the qualified namespace boundaries, the
+  single-replica architecture, the Recreate strategy and the temporary upgrade interruption. Personal browser
+  acceptance is pending. Merge, publication, rollout and each production cluster's onboarding need separate founder
+  approval.
+
+### 16.13 Release preparation: mandatory upgrade preflight (2026-12-30)
+
+1.3.0 recorded no one who signed in as a `subjects.json` entry (its sign-in audit holds no subject, and its sessions
+are sealed). So no automatic check can tell whether an entry was pointed at another person after its access was
+granted. 1.4.0 binds that access to whoever the entry names at its first 1.4.0 assignment (§16.4). The founder made
+an upgrade preflight mandatory instead of changing product behaviour:
+
+- The chart ships `files/upgrade/preflight-1.4.0.sh` (read-only). It checks one Console process (replicas and any
+  HorizontalPodAutoscaler, when Console-managed Native Access will be on). Inside the running Console container it
+  lists single sign-on Native Access without a subject: per `subjects.json` entry with the subject the entry names now
+  (review), entries several subjects sign in as, access whose entry is gone, and removals still in progress. Directory
+  users are already tied to their subject. It uses the installed Console's own database connection rules.
+- The Deployment template refuses an upgrade from Console 1.3.0 or earlier until `upgrade.preflight` is `"1.4.0"`. It
+  uses `lookup` on the release's own Deployment version label. The guard runs when Helm renders against the cluster.
+  Roll forward with `helm upgrade`, not `helm rollback` to a 1.4.0 revision. Template-only pipelines must run the
+  preflight themselves.
+- The preflight is a snapshot: no grants or `subjects.json` changes between the preflight and the upgrade.
+- Product runtime code is unchanged from the qualified `56369e0`. The final candidate adds only the chart guard,
+  the preflight, docs and tests. The independent reviewer found conditions (rollback and template-only paths, an
+  argument loop, the permission list, an entry named like a directory identity, the connection rules), all closed;
+  final verdict GO. The preflight was run against a real 1.3.0 database and in the lab against a 1.3.0 release.
+  The guard was exercised in the lab: refused without the acknowledgement, upgraded with it, and 1.4.x needs none.
