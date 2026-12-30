@@ -8,6 +8,8 @@ evidence (§12) is recorded.
 implementation milestone (§15).
 **Amended:** 2026-12-30, after the founder accepted M1. Console Access and Native Kubernetes Access stay separately
 managed (D5 amended, founder direction); `inventory.all` is not derived from assignments (§8); M2 implemented (§15).
+**Founder decisions (2026-12-30, after M4):** Console access is Viewer-only (D3 amended); scoped OKAI is deferred as a
+mandatory future integration requirement (§8). Federated Super Admin moves to UAM-2 with step-up (§5, §15).
 **Release:** a dedicated UAM release workstream, provisionally Console v1.3.0, not bundled with OK-270 or BYOH.
 **Tracking:** OK-274 (umbrella), OK-277 (central management)
 **Supersedes in part:**
@@ -69,7 +71,7 @@ The shipped model cannot do this:
 |---|---|
 | D1 | **One user directory** in PostgreSQL for Local and federated users. A federated user is recorded at first successful sign-in, with no access, or imported from declarative configuration. |
 | D2 | **Two platform roles:** **Super Admin** and **User**, for both identity types. Legacy Local *Administrator* and *Reader* accounts keep their exact effective permissions (F3, §10). |
-| D3 | **One access assignment:** user × cluster (one, several or *all clusters*) × namespaces (*all* or a selected list) × access level (**Viewer** or **Editor**). It is stored in PostgreSQL, audited, and effective on the next request without a restart. |
+| D3 | **One access assignment:** user × cluster (one, several or *all clusters*) × namespaces (*all* or a selected list) × access level **Viewer**. It is stored in PostgreSQL, audited, and effective on the next request without a restart. (Amended 2026-12-30, founder decision: Console access is Viewer-only. Viewer and Editor stay the levels of Native Access (D5), unchanged. No Console Editor permission and no write through the Console's own identity.) |
 | D4 | **Console resource access is authorized by the Console** from assignments, on observed data the cluster owner already released through the Producer. Per-user Kubernetes SAR is no longer used for Console views. |
 | D5 | **Native Kubernetes Access stays a separate assignment, managed independently of Console access** (amended 2026-12-30, founder direction: preserve the separation; the earlier "Allow kubeconfig" switch on a Console access assignment is withdrawn). It is available only on clusters whose owner completed access setup. Kubernetes RBAC stays the only authority for Kubernetes API access. Neither assignment creates, changes or removes the other. |
 | D6 | **Cluster-wide read:** an assignment with *all namespaces* includes cluster-scoped resources in the Console. With Kubernetes access, such an assignment (Viewer or Editor) gets one pinned, read-only ClusterRole through a Console-managed ClusterRoleBinding. |
@@ -132,17 +134,15 @@ implementation detail derived from these concepts (§8). Administrators never ed
 | User | One user (a group target follows in a later phase) |
 | Clusters | One or more clusters, or **All clusters**, which includes clusters registered later |
 | Namespaces | **All namespaces**, or a **selected list** |
-| Level | **Viewer** or **Editor** |
+| Level | **Viewer** (Console access is Viewer-only; Editor is a Native Access level) |
 
 **Console semantics:**
 - **Viewer, all namespaces:** every namespaced row on the cluster, including protected namespaces, plus cluster-scoped
   kinds (Nodes, PersistentVolumes, StorageClasses, Namespaces).
 - **Viewer, selected namespaces:** rows in those namespaces only, with no cluster-scoped kinds.
-- **Editor:** the Viewer visibility of its scope, plus Console write actions in its namespaces as they ship. Such actions
-  run as the user's own Kubernetes identity, so they also need the user's own Native Access assignment there (D5).
-  - Editor can never target a protected namespace.
-  - *All namespaces* for Editor means every non-protected namespace that meets the Editor boundary (final access model,
-    decision 6).
+- **Changes** (App Catalog install, upgrade, uninstall, and later write actions) are never a Console access level. They
+  run as the user's own Kubernetes identity, so the user's Native Access assignment (Viewer or Editor, with the Editor
+  boundary and protected namespaces of the final access model) and Kubernetes RBAC decide them (D5).
 - **Union:** several assignments combine, with the most permissive scope per namespace.
 - **Never released by inventory:** Secrets and ConfigMaps (ADR-049 amendment, decision 2).
 
@@ -196,21 +196,27 @@ implementation detail derived from these concepts (§8). Administrators never ed
 - See all clusters opens the same display-only status block as `visibility.all` in the mapping file, for Local and
   federated users.
 
-| Module / action | User (Viewer scope) | User (Editor scope) | Super Admin |
-|---|---|---|---|
-| Platform Overview | Totals over assigned scope | same | Tenant |
-| Clusters list | Assigned clusters, plus status rows if See all clusters | same | All |
-| Cluster detail, Resource Explorer, Resource Map, Virtual Machines, Evidence, add-on pages | Scope | Scope | All |
-| Ask OKAI investigation | Targets in scope | same | All |
-| OKAI provider settings | — | — | Yes (fresh MFA) |
-| Get kubeconfig | With a Native Access assignment on the cluster (independent of Console access) | same | Same rule (owner-authorized admin binding unchanged) |
-| App Catalog browse | Yes | Yes | Yes |
-| App Catalog install / upgrade / uninstall | — | In scope, as own Kubernetes identity | Same rule |
-| App Catalog sources | — | — | Yes |
-| GitOps / Skills-as-Code (contract for OK-270) | View in scope | Propose in scope | Approve and apply |
-| Register / deregister clusters, access setup status | — | — | Yes |
-| Users, roles, assignments, credentials | — | — | Yes (fresh MFA, no self-change) |
-| Security, platform and session settings | — | — | Yes (fresh MFA) |
+| Module / action | User (Console access, Viewer) | Super Admin |
+|---|---|---|
+| Platform Overview | Totals over assigned scope | Tenant |
+| Clusters list | Assigned clusters, plus status rows if See all clusters | All |
+| Cluster detail, Resource Explorer, Resource Map, Virtual Machines, Evidence, add-on pages | Scope | All |
+| Ask OKAI investigation | — (deferred, see below) | All (`inventory.all`, unchanged) |
+| OKAI provider settings | — | Yes (fresh MFA) |
+| Get kubeconfig | With a Native Access assignment on the cluster (independent of Console access) | Same rule (owner-authorized admin binding unchanged) |
+| App Catalog browse | Yes | Yes |
+| App Catalog install / upgrade / uninstall | With the user's own Native Access (Kubernetes RBAC decides), as in v1.2.7 | Same rule |
+| App Catalog sources | — | Yes |
+| GitOps / Skills-as-Code (contract for OK-270) | View in scope; proposing follows Native Access | Approve and apply |
+| Register / deregister clusters, access setup status | — | Yes |
+| Users, roles, assignments, credentials | — | Yes (fresh MFA, no self-change) |
+| Security, platform and session settings | — | Yes (fresh MFA) |
+
+**Scoped OKAI: mandatory future integration requirement (founder decision, 2026-12-30).** Ask OKAI keeps its v1.2.7
+authorization (`inventory.all` only) until scoped investigations are integrated with the OKAI workstream. Before OKAI
+is opened to any user without `inventory.all`, every data source an investigation reads (inventory, events, metrics,
+evidence, model context) must be limited to the user's Console access scope by the same release filter, with negative
+tests for out-of-scope clusters, namespaces and kinds. Neither T1 nor OK-270 is involved before that integration.
 
 ## 9. Kubernetes access readiness (D5)
 
@@ -231,9 +237,10 @@ implementation detail derived from these concepts (§8). Administrators never ed
   read-only entries. Console assignments for the same subject only add to the mapping's permissions; they never remove
   any.
 - Moving an entry to Console ownership is an explicit, audited transfer (GitOps-optional amendment, decision 2), not an
-  automatic import. The transfer must preserve the entry's effective permissions (F3). For example, `inventory.all`
-  becomes Viewer on all clusters and all namespaces, and settings permissions become Super Admin with the MFA rule.
-  The file can be removed once all entries are Console-owned.
+  automatic import. The transfer must preserve the entry's effective permissions exactly (F3), so it is offered only
+  where the Console reproduces them (M6, §15). `inventory.all` has no Console access equivalent (§8: it also opens
+  Ask OKAI), and settings permissions need federated Super Admin (UAM-2); such entries stay until then. The file can
+  be removed once all entries are Console-owned.
 
 **Local roles (F3):**
 - Reader, Administrator and Super Admin keep their exact effective permissions. UAM-1 changes no Local role.
@@ -320,7 +327,8 @@ fencing.
   Console cannot reach.
 - **Keep federated authority in the mapping file and add a UI that edits the Secret.** Rejected: no per-change audit,
   restarts, and a Secret-writing Console.
-- **Custom roles and permission editor.** Rejected for now (KISS). Two roles and two levels cover the use case.
+- **Custom roles and permission editor.** Rejected for now (KISS). Two platform roles, one Console access level
+  (Viewer) and the two Native Access levels cover the use case.
 - **`clusters.read` implies tenant-wide visibility.** Rejected by the founder (2026-12-30). See all clusters stays
   explicit.
 
@@ -356,24 +364,35 @@ Console access lists, for every user, their Cluster access (Native Access, kubec
 access, including users with Cluster access only. Cluster access is managed only in its own panel (D5); the summary
 follows every change there. A configuration-mapped user is never listed as waiting for access.
 
-**Open for a founder decision before M3 and M5:**
-- **M3 Editor.** Today the only Console write action is the App Catalog lifecycle. It already runs as the user's own
-  Kubernetes identity, from their Native Access assignment, and Kubernetes RBAC decides. With D5 (separate assignments),
-  a Console *Editor* level could therefore only *restrict* what Native Access Editor already allows; it cannot add a
-  capability. Options:
-  1. Recommended: Console access keeps one role, Viewer. "Editor" is the Native Access level (v1.2.7, unchanged), shown
-     per user since M4. Revisit when a Console write action exists that does not run as the user's Kubernetes identity.
-  2. A Console Editor level required in addition to Native Access for Console write actions. This narrows v1.2.7
-     behaviour for existing Native Access holders unless they are exempted (F3).
-  3. Console write actions run by a Console-owned writer identity on a Console Editor grant. This contradicts
-     "Kubernetes RBAC stays the only authority" and needs a new security decision.
-- **M5 OKAI scope.** Opening OKAI investigations to users without `inventory.all` means restricting every data source an
-  investigation reads to the user's grants, inside the OKAI workstream's own code (separately owned). The UAM side (the
-  authorization gate) is small; the OKAI side needs its owner. Until then OKAI stays for `inventory.all` holders, as in
-  v1.2.7.
+**M3 Editor: decided, nothing to build (founder, 2026-12-30).** Console access stays Viewer-only. Native Access keeps
+its Viewer and Editor levels. No Console Editor permission, no privileged execution through the Console's own identity.
 
-**Later, outside the UAM-1 milestones:** federated Super Admin; moving existing `subjects.json` subjects onto
-assignments through an explicit, audited transfer (§10).
+**M5 scoped OKAI: deferred (founder, 2026-12-30)** as the mandatory future integration requirement in §8. OKAI keeps its
+existing restriction to `inventory.all`.
+
+**M6: single sign-on users and the `subjects.json` move (implemented locally, 2026-12-30; not released).**
+- The Console access panel lists every single sign-on user: source (`subjects.json`, signed in), last sign-in, Console
+  access, and for each `subjects.json` entry whether it can move to Console management.
+- **Move to Console management** (§10) is offered only when the Console reproduces the entry's effective access
+  exactly: the entry grants the platform, cluster and evidence views and nothing more (optionally `visibility.all`),
+  lists only this tenant, holds no Native Access (file-declared, Console-owned or Local Gateway, all keyed by the
+  mapping identity; unknown blocks), and the user already has Console access, which is not paused.
+- The move is one audited transaction (migration 035): it keeps the grants unchanged, switches See all clusters on
+  for `visibility.all`, and records the first move. The operator then removes the entry from `subjects.json`, applied at
+  the next Console restart as today; until then the entry still applies. Afterwards the user signs in as a
+  Console-managed user with the same access.
+- Entries with `inventory.all`, settings or registration permissions have no Console access equivalent and stay in
+  `subjects.json`, with the reason shown. They move with federated Super Admin (UAM-2). Entries holding Native Access
+  move when UAM-3 keys Native Access by the directory entry instead of the mapping identity.
+
+**Federated Super Admin moves to UAM-2.** §5 requires a fresh authentication for every administrative write, and the
+federated step-up (`prompt=login`/`max_age`) is UAM-2 scope. Today every administrative surface rechecks a Local
+account row, so a federated Super Admin needs the step-up, the last-Super-Admin guard across both identity types and
+an actor recheck for federated rows, delivered together. Until then federated administrators stay in `subjects.json`.
+
+**UAM-1 scope after these decisions:** M1, M2, M4 and M6 complete it. Later phases: UAM-2 (Disable and Retire for
+federated users, step-up, guards, federated Super Admin), UAM-3 (Native Access everywhere, keyed by the directory
+entry), UAM-4 (groups), UAM-5 (modules, including scoped OKAI).
 
 **M4 functional qualification (2026-12-30, same lab).** A mapped federated user with Native Access and no Console access,
 and users with Console access only, on the Users page; the lab found that a mapped user who has signed in was not
@@ -400,5 +419,4 @@ by the recovery fence until a Super Admin reviewed and resumed.
   clusters with all namespaces sees them (M2).
 - Cluster registration keeps requiring a configuration-mapped subject with `clusters.register`.
 
-**Estimate.** M1, M2 and M4 each took about one engineering session, including tests and lab qualification. M3 and M5
-depend on the decisions above.
+**Estimate.** M1, M2, M4 and M6 each took about one engineering session, including tests and lab qualification.
