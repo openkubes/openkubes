@@ -1,6 +1,7 @@
 # ADR-Platform-049 amendment · Default resource inventory
 
 **Date:** 2026-12-25
+**Superseded in part by:** [ADR-Platform-052 Unified Console Access Management](ADR-Platform-052-unified-console-access-management.md) (2026-12-30); see its "Supersedes in part" list.
 **Status:** Accepted by founder decision ("Resource Explorer — Unified Inventory, Simplified Data Release and
 Authorization", 2026-12-25). Amends ADR-Platform-049 §6. Supersedes the per-kind approvals of the Resource Explorer
 Phases 2–5 proposal and the Outbound single-Deployment scope.

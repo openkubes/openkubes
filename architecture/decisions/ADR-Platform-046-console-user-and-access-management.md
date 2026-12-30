@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-19
 **Status:** Accepted
+**Superseded in part by:** [ADR-Platform-052 Unified Console Access Management](ADR-Platform-052-unified-console-access-management.md) (2026-12-30); see its "Supersedes in part" list.
 **Tracking:** [OK-214](https://kubernauts.atlassian.net/browse/OK-214)
 **Extends:** ADR-Platform-037 (Console Authentication and Identity Federation)
 **Related:** ADR-Platform-011 (GitOps), ADR-Platform-013 (Workload Cluster Registration), ADR-Platform-019 (Robotics Fleet, OIDC group delegation), ADR-Platform-034 (Authorized Desired-State Transitions), ADR-Platform-035 (Hybrid Intent), ADR-Platform-036 (Console), ADR-Platform-038 (Session Store), ADR-Platform-039 (Developer Workspace), ADR-Platform-043 (Console Client Identity), ADR-Platform-044 (CMCP), ADR-Platform-045 (Enterprise Workspaces)
