@@ -1,64 +1,37 @@
 # OpenKubes Community
 
-**Build Kubernetes platforms together.**
+**Learn how Kubernetes platforms work and help improve them.**
 
-OpenKubes develops in the open. Explore the repositories, ask questions, discuss architecture and share implementation feedback.
+OpenKubes is an open-source framework for building and operating Kubernetes platforms on infrastructure you control. You can start by reading a lesson, checking a guide or asking a question. You don’t need a cluster, a certification or a Slack account to get involved.
 
-## Join the discussion
+<span id="join-the-discussion"></span>
 
-- [OpenKubes GitHub organization](https://github.com/openkubes)
-- [OpenKubes repository](https://github.com/openkubes/openkubes)
-- [Contribute on GitHub](https://github.com/openkubes/openkubes/issues)
-- [Kubernauts Meetup — Open Hours](https://www.meetup.com/kubernauts/)
-- [Kubernauts Slack](https://slack.kubernauts.io)
+## Start here
 
-## Contribute to the documentation
+- **Learn.** Open the [OpenKubes Operator Trainer](https://trainer.openkubes.org/) in English or German. Start with lesson 0.1 and try a scenario.
+- **Ask a question.** Search [GitHub issues](https://github.com/openkubes/openkubes/issues). If you’re stuck, tell us what you tried, the version and the step where you need help. Leave private details out.
+- **Meet the community.** Check [Kubernauts Meetup](https://www.meetup.com/kubernauts/) for upcoming events.
 
-Want to improve a tutorial, correct a page, or add documentation? Read [How to update the docs](how-to-update-docs.md) for the source repositories, pull-request workflow, preview and publication steps.
+<span id="contribute-to-the-documentation"></span><span id="governance"></span><span id="repositories"></span><span id="contribute"></span>
 
-## Collaboration
+[Project directory and review](contributors.md#project-work)
 
-OpenKubes is developed with support from [Clouds Sky GmbH](https://cloudssky.com/) and [Kubernauts GmbH](https://kubernauts.de/). We welcome additional contributors, sponsors and partners.
+## Make your first contribution
 
-[Discuss partnership or sponsorship](https://kubernauts.de/en/contact.html)
+Found a confusing instruction? Tell us which page you read and what you expected to happen. You can also [update the docs](how-to-update-docs.md), [learn how public testing works](testing.md) or propose a focused pull request.
 
-[Back to the OpenKubes homepage](/)
+Browse the [OpenKubes repositories](https://github.com/openkubes). Use [openkubes](https://github.com/openkubes/openkubes) for framework and website feedback, [ok-academy](https://github.com/openkubes/ok-academy) for lessons, [ok-cluster](https://github.com/openkubes/ok-cluster) for the CLI and [ok-console](https://github.com/openkubes/ok-console) for the Console. See [Contributing](https://github.com/openkubes/openkubes/blob/main/CONTRIBUTING.md) for the review process.
 
-## Governance
+Discuss architecture and design trade-offs in the relevant issue. Independent reviewers check changes, and authorized people decide what to merge. AI assistance is optional.
 
-**AI may argue; only humans merge.** Contributors propose changes on branches; reviewers check internal consistency, counterarguments and cross-ADR governance; maintainers retain final merge authority. AI review is a process discipline, not a substitute for required CI or human approval. Read the [architecture decisions](https://github.com/openkubes/openkubes/tree/main/architecture/decisions) and [engineering method](https://github.com/openkubes/openkubes/blob/main/docs/platform-engineering-method.md).
+## Optional recognition
 
-## Repositories
+**Enrollment is closed.** OpenKubes Contributor Qualification (OKCQ) will offer free, practical recognition for testing, documentation and engineering. You can contribute now without it. Recognition is private by default. We only acknowledge you publicly with your separate consent.
 
-| Repository | Scope |
-| --- | --- |
-| [openkubes](https://github.com/openkubes/openkubes) | Framework, architecture, ADRs and knowledge graph |
-| [ok-cluster](https://github.com/openkubes/ok-cluster) | Cluster lifecycle and CLI |
-| [ok-baremetal-byoh](https://github.com/openkubes/ok-baremetal-byoh) | Native BYOH infrastructure provider |
-| [ok-storage](https://github.com/openkubes/ok-storage) | Storage contracts and implementation profiles |
-| [ok-observability](https://github.com/openkubes/ok-observability) | Per-cluster observability capability |
-| [ok-local](https://github.com/openkubes/ok-local) | Alternative local development environment |
-| [ok-linux](https://github.com/openkubes/ok-linux) | Base OS and edge profiles |
-| [ok-console](https://github.com/openkubes/ok-console) | Platform Console |
+[Explore roles and the onboarding journey](contributors.md) · [Frequently asked questions](faq.md)
 
-Keep real credentials and sensitive provider values out of public repositories. Live access requires independently authorized connectivity.
+OpenKubes is developed with support from [Clouds Sky GmbH](https://cloudssky.com/) and [Kubernauts GmbH](https://kubernauts.de/).
 
-## Contribute
+<span id="collaboration"></span><span id="open-research-and-engineering-opportunities"></span><span id="sponsors-partners-and-investors"></span>
 
-1. Read the engineering method and relevant ADRs.
-2. Ground new abstractions in real consumers, not speculative requirements.
-3. Open a scoped branch and pull request, not a direct change to main.
-4. Participate in review and run the actual repository checks.
-5. Leave merge and publication decisions to authorized humans.
-
-## Open research and engineering opportunities
-
-Historical work areas include constrained edge profiles (OS, GitOps, images, storage and autonomy under partition), CLI design, requirements inventory and cluster deregistration. These are not assertions that the original spikes are still open; check the [current issues](https://github.com/openkubes/openkubes/issues) and [research overview](/research/) before starting work.
-
-## Sponsors, partners and investors
-
-Clouds Sky GmbH supports the project with cloud and platform engineering experience. Kubernauts GmbH operates this website and contributes Kubernetes expertise, training and community engagement. We welcome engineering contributions, infrastructure support, community programs and project funding.
-
-We also welcome exploratory conversations about strategic investment in open-source infrastructure, Kubernetes-native platforms, enterprise AI and digital sovereignty. Any investment structure, terms and participating legal entity would be agreed separately.
-
-[Discuss sponsorship, partnership or investment](https://kubernauts.de/en/contact.html).
+[Research](../research/index.md) · [Sponsorship, partnerships and investment](support.md) · [Home](/)

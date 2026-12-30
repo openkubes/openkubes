@@ -475,13 +475,29 @@
     "german": "bring-your-own-host-keep-your-own-host.md",
     "source_sha256": "ecc561c6d0f2436b5c1ed73a7a049fc30277e7a6115d5f29ec92746ac43fdada"
   },
+  "staged/community/contributors.md": {
+    "german": "community/contributors.md",
+    "source_sha256": "522659e2cf09bbc158c2926b22b5de0101e24b2673916c4c145e2bcade0be604"
+  },
+  "staged/community/faq.md": {
+    "german": "community/faq.md",
+    "source_sha256": "dccf380e426c55e5be74f432a90427b22e0571af9f79f39e5ecff0ac56026a4f"
+  },
   "staged/community/how-to-update-docs.md": {
     "german": "community/how-to-update-docs.md",
-    "source_sha256": "716deb1105d6d523bddaa4e41867073b1e5ae29eaaeff2a1357beb64f41b213a"
+    "source_sha256": "54baf8c59bf310d152ff0b053c62e7bcf419faf52d9da002a72789f037503280"
   },
   "staged/community/index.md": {
     "german": "community/index.md",
-    "source_sha256": "cdafe2e83a8a6d282c01fa39720d1cc2549e1ec29e7aef0d1afe62655a99c4b5"
+    "source_sha256": "0459c55a3c2051926f2fa9b411e0bfa527a8a8705f67b9d6f25b3742eeb7d77f"
+  },
+  "staged/community/support.md": {
+    "german": "community/support.md",
+    "source_sha256": "15c33962a195ed7362164fa5d67c1e8dc73c730cdccb9423ca950883fedb2da2"
+  },
+  "staged/community/testing.md": {
+    "german": "community/testing.md",
+    "source_sha256": "246c14b16a646b63f33daab2676c37fa619191312549f4950156f17623ce49a2"
   },
   "staged/console/index.md": {
     "german": "console/index.md",
@@ -577,7 +593,7 @@
   },
   "staged/index.md": {
     "german": "home.de.yml",
-    "source_sha256": "b10af862d98d3ab490d7b69bc668d19488db66049bba746ec28f1bff134febac"
+    "source_sha256": "70d94e3b60dda436fee3ad234f48b51c85b6b5e2ae67e345fc988e4e2654be51"
   },
   "staged/infrastructure/lifecycle-engine/index.md": {
     "german": "infrastructure/lifecycle-engine/index.md",
@@ -657,7 +673,7 @@
   },
   "staged/research/index.md": {
     "german": "research/index.md",
-    "source_sha256": "aa30d1f875f0e7e4852d19cc29949454abc01a9d24eaf36aca5bac99d2909716"
+    "source_sha256": "f272ad6eb61614b54c573c09b3723abafc4c5917efcf9eea9ef14b3700642965"
   },
   "staged/research/security/hitl-hotl-policy-bounded-autonomy.md": {
     "german": "research/security/hitl-hotl-policy-bounded-autonomy.md",

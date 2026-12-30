@@ -38,7 +38,7 @@ Gutachter überprüfen die Richtigkeit, Links, Formatierung und Sicherheit. Sie 
 
 ## 2. Überprüfung und Zusammenführung
 
-Ein Betreuer überprüft die PR. Nach der Genehmigung, verschmelzen zu `main`. Die Website veröffentlicht nicht ungeprüfte lokale Änderungen oder Feature-Zweig Entwürfe.
+Nach unabhängiger Prüfung und allen erforderlichen Checks entscheidet eine dazu befugte Person über den Merge nach `main`. Die Veröffentlichung erfordert eine eigene Freigabe. Lokale Änderungen und Entwürfe werden nicht veröffentlicht.
 
 Um die **linke Navigation** zu ändern, aktualisieren Sie [`mkdocs.yml`](https://github.com/openkubes/openkubes/blob/main/mkdocs.yml). Fügen Sie für eine neue Website-Seite die Markdown-Quelle unter `website/pages/` hinzu und stellen Sie sicher, dass [`website/scripts/stage-legacy.py`](https://github.com/openkubes/openkubes/blob/main/website/scripts/stage-legacy.py) diese vor der Verknüpfung aus der Navigation inszeniert.
 
@@ -77,6 +77,6 @@ Sie können auch `make website-publish` verwenden, das die Vorschau- und Trocken
 
 ## Brauchst du Hilfe?
 
-Öffnen Sie eine [issue](https://github.com/openkubes/openkubes/issues), starten Sie eine [Diskussion](https://github.com/openkubes/openkubes/discussions) oder schließen Sie sich [Kubernauts Open Hours](https://www.meetup.com/kubernauts/) an.
+Öffnen Sie ein [Issue](https://github.com/openkubes/openkubes/issues) oder schauen Sie bei [Kubernauts Meetup](https://www.meetup.com/kubernauts/) nach Terminen.
 
 Siehe auch die Workflow-Dokumentation [Publishing](https://github.com/openkubes/openkubes/blob/main/website/PUBLISH-FLOW.md).

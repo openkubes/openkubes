@@ -106,6 +106,11 @@ def main():
     if not guide.is_file():
         raise SystemExit(f"Missing community contribution guide: {guide}")
     shutil.copy2(guide, TARGET / "community" / "how-to-update-docs.md")
+    for filename in ("contributors.md", "testing.md", "faq.md", "support.md"):
+        page = pages / "community" / filename
+        if not page.is_file() or page.is_symlink():
+            raise SystemExit(f"Missing Community source: {page}")
+        shutil.copy2(page, TARGET / "community" / filename)
     # Stage the dedicated OK AI capability pages from source-owned Markdown.
     ai_source = pages / "ai"
     ai_target = TARGET / "ai"
