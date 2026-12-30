@@ -541,13 +541,18 @@ Credentials of one onboarded cluster:
 | Credential | Held by | Lifetime | Stored |
 |---|---|---|---|
 | Onboarding or renewal code | Super Admin → owner | 30 min, single use | hash only |
-| Bootstrap tokens (issuer, writer) | owner script → Console | ≤ 1 h, ≥ 45 min left at submission | in the pending submission only, sealed |
+| Bootstrap tokens (issuer, writer) | owner script → Console | ≤ 1 h, ≥ 45 min left at submission | Console memory only, never stored |
 | Issuer and writer tokens | Console | ≤ 1 h, renewed by the cluster | issuer custody (sealed, AAD-bound) |
 | User kubeconfig tokens | user | ≤ 1 h, bound to an anchor Secret | never; only grant and anchor metadata |
 
 - **Renewal.** Each of the issuer and the writer renews itself with a TokenRequest for its own ServiceAccount at 2/3
   of its token's lifetime. It retries until the token expires. Each renewed token is sealed in custody, and a stored
   token is only ever replaced by one that expires later.
+- **Bootstrap tokens.** The owner's tokens are held in the Console's memory, never in the database, a log or the
+  audit. The database keeps only the non-secret submission (API server, CA, audience, ServiceAccount UIDs, checks).
+  The submission must be approved within 30 minutes and before the tokens have less than 10 minutes left. A Console
+  restart discards the tokens: the request then shows *submission lost* and the flow starts again. This is the reason
+  Native Access requires one Console replica.
 - **Activation without bootstrap dependency.** Approval first renews both identities from their bootstrap tokens. Only
   if both renewals succeed is the cluster activated with the renewed tokens. The bootstrap tokens are then discarded
   and never used again. If a renewal fails, nothing is activated, the reason is shown, and the owner repeats the flow.
