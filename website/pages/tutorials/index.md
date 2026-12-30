@@ -5,11 +5,11 @@ with OpenKubes.
 
 ## Getting started
 
-## Learn and install OK CLI v1.2.0
+## Install the OK CLI
 
-[OpenKubes Trainer](https://trainer.openkubes.org/) · [BYOH Quickstart](https://github.com/openkubes/ok-cluster#quickstart--bring-your-own-hosts-byoh) · [Installation guide](https://github.com/openkubes/ok-cluster/blob/v1.2.0/docs/byoh-installation.md) · [Release and checksums](https://github.com/openkubes/ok-cluster/releases/tag/v1.2.0)
+[OpenKubes Trainer](https://trainer.openkubes.org/) · [BYOH Quickstart](https://github.com/openkubes/ok-cluster/releases/latest) · [Installation guide](https://github.com/openkubes/ok-cluster/blob/main/docs/byoh-installation.md) · [Current release and checksums](https://github.com/openkubes/ok-cluster/releases/latest)
 
-Review prerequisites, artifact attestation and authorization before live operations. The v1.0.1 tutorial remains a historical reference.
+Use the CLI, Quickstart and runtime from the same BYOH release. Review prerequisites, artifact attestation and authorization before live operations. The v1.0.1 tutorial remains a historical reference.
 
 ### Getting Started with OpenKubes OK CLI v1.0.1
 

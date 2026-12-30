@@ -113,6 +113,7 @@ nav:
       - Validation & Roadmap: developer-workspace/status.md
   - Blog:
       - Overview: blog/index.md
+      - blog/build-your-own-neocloud.md
       - blog/autonomy-is-earned-not-promised.md
       - "Kubeception V2: Kubernetes Inside Kubernetes": kubeception-v2.md
       - "Bring Your Own Host. Keep Your Own Host.": bring-your-own-host-keep-your-own-host.md

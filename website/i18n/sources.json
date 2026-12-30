@@ -467,9 +467,13 @@
     "german": "blog/autonomie-wird-nicht-versprochen-sondern-verdient.md",
     "source_sha256": "60f77aaacbaaf6cc8a91fb7a296dbd770b879491d52e8ed5fa27c97cfd38edc6"
   },
+  "staged/blog/build-your-own-neocloud.md": {
+    "german": "blog/build-your-own-neocloud.md",
+    "source_sha256": "0bd76b99e8f02534839a134ed15434fdd2167ccaeced7fbaadfb64c94211a2a4"
+  },
   "staged/blog/index.md": {
     "german": "blog/index.md",
-    "source_sha256": "8b107703721b434b983af2187ae6e09175419bc46599856944536afea875631a"
+    "source_sha256": "b08ac426c033f720a33cf8d1b5a1010f700bb5eb687894928fd5c8330a2f1cd5"
   },
   "staged/bring-your-own-host-keep-your-own-host.md": {
     "german": "bring-your-own-host-keep-your-own-host.md",
@@ -581,11 +585,11 @@
   },
   "staged/features/index.md": {
     "german": "features/index.md",
-    "source_sha256": "6de65e84ee01821550d7418be0f94574875ebaff1e9e38ca3dbd7036d7c3595d"
+    "source_sha256": "f4d90b40ef44cbbae12f363d5570ddd1b18f8201d1f38d69c2f3da85c806e1f0"
   },
   "staged/getting-started/index.md": {
     "german": "getting-started/index.md",
-    "source_sha256": "370aa42efaae764fbf50da8154f8a81a2d6128701cae4cb289dfaa6cedf90ac9"
+    "source_sha256": "184931a7ede3b5412a7263407cf0361079d739557cbb19464df2692323c7f3d8"
   },
   "staged/if-we-built-kubernetes-today.md": {
     "german": "if-we-built-kubernetes-today.md",
@@ -697,7 +701,7 @@
   },
   "staged/tutorials/index.md": {
     "german": "tutorials/index.md",
-    "source_sha256": "755128ea0e3b8019d2ee25638e96001d90f60264d61755d0c26c6e78b3d5d4ff"
+    "source_sha256": "46ad8a82cae77ecb2627de885da6f1f6935edbd7934d1c7c7ff358bdc7e8031d"
   },
   "staged/tutorials/ok-cli-v1.0.1-getting-started.md": {
     "german": "tutorials/ok-cli-v1.0.1-getting-started.md",

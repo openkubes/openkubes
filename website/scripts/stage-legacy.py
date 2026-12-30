@@ -51,6 +51,8 @@ def main():
         destination.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_page, destination / "index.md")
     stage_founder_article(pages / "blog", TARGET / "blog", preview=args.preview_autonomy)
+    for asset in ("build-your-own-neocloud.md", "byon-en.svg", "byon-de.svg", "byon-en.png", "byon-de.png"):
+        shutil.copy2(pages / "blog" / asset, TARGET / "blog" / asset)
     feature_diagram = pages / "features/platform-capabilities.svg"
     if not feature_diagram.is_file() or feature_diagram.is_symlink():
         raise SystemExit("Missing native Features diagram")
