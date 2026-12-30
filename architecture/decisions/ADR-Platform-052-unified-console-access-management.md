@@ -6,6 +6,8 @@ implementation, migration or release authorization. Each roadmap phase is enable
 evidence (§12) is recorded.
 **Refined:** 2026-12-30, after the founder's direction on this record (decisions F1–F4 below) and the first
 implementation milestone (§15).
+**Amended:** 2026-12-30, after the founder accepted M1. Console Access and Native Kubernetes Access stay separately
+managed (D5 amended, founder direction); `inventory.all` is not derived from assignments (§8); M2 implemented (§15).
 **Release:** a dedicated UAM release workstream, provisionally Console v1.3.0, not bundled with OK-270 or BYOH.
 **Tracking:** OK-274 (umbrella), OK-277 (central management)
 **Supersedes in part:**
@@ -69,7 +71,7 @@ The shipped model cannot do this:
 | D2 | **Two platform roles:** **Super Admin** and **User**, for both identity types. Legacy Local *Administrator* and *Reader* accounts keep their exact effective permissions (F3, §10). |
 | D3 | **One access assignment:** user × cluster (one, several or *all clusters*) × namespaces (*all* or a selected list) × access level (**Viewer** or **Editor**). It is stored in PostgreSQL, audited, and effective on the next request without a restart. |
 | D4 | **Console resource access is authorized by the Console** from assignments, on observed data the cluster owner already released through the Producer. Per-user Kubernetes SAR is no longer used for Console views. |
-| D5 | **Native Kubernetes Access is an independent, optional switch on an assignment** ("Allow kubeconfig"). It is available only on clusters whose owner completed access setup. Kubernetes RBAC stays the only authority for Kubernetes API access. |
+| D5 | **Native Kubernetes Access stays a separate assignment, managed independently of Console access** (amended 2026-12-30, founder direction: preserve the separation; the earlier "Allow kubeconfig" switch on a Console access assignment is withdrawn). It is available only on clusters whose owner completed access setup. Kubernetes RBAC stays the only authority for Kubernetes API access. Neither assignment creates, changes or removes the other. |
 | D6 | **Cluster-wide read:** an assignment with *all namespaces* includes cluster-scoped resources in the Console. With Kubernetes access, such an assignment (Viewer or Editor) gets one pinned, read-only ClusterRole through a Console-managed ClusterRoleBinding. |
 | D7 | **"See all clusters"** (the v1.2.7 `visibility.all` display rows) becomes a per-user option for both identity types, managed in the UI. It never grants resource access. |
 | D8 | **Every module uses one authorization function:** role + assignments → `can(user, action, cluster, namespace, kind)`. |
@@ -81,7 +83,8 @@ The shipped model cannot do this:
 
 - **User.** A Local account or a federated user, shown in one list with a source badge, status and last sign-in.
 - **Platform role.** Super Admin (administers the installation) or User (sees only what is assigned).
-- **Access assignment.** Clusters, namespaces and level, plus the optional *Allow kubeconfig* switch.
+- **Access assignment** (Console access). Clusters or *All clusters*, namespaces and level.
+- **Native Access assignment** (Cluster access, kubeconfig). Managed separately (D5).
 - **See all clusters.** Status-only rows for clusters the user is not assigned to.
 
 Internal permissions (`platform.read`, `clusters.read`, `evidence.read`, `inventory.all`, `visibility.all`, …) remain an
@@ -130,21 +133,20 @@ implementation detail derived from these concepts (§8). Administrators never ed
 | Clusters | One or more clusters, or **All clusters**, which includes clusters registered later |
 | Namespaces | **All namespaces**, or a **selected list** |
 | Level | **Viewer** or **Editor** |
-| Allow kubeconfig | Off by default; can be switched on only where the cluster's Kubernetes access is *Ready* |
 
 **Console semantics:**
 - **Viewer, all namespaces:** every namespaced row on the cluster, including protected namespaces, plus cluster-scoped
   kinds (Nodes, PersistentVolumes, StorageClasses, Namespaces).
 - **Viewer, selected namespaces:** rows in those namespaces only, with no cluster-scoped kinds.
 - **Editor:** the Viewer visibility of its scope, plus Console write actions in its namespaces as they ship. Such actions
-  run as the user's own Kubernetes identity, so they also need Allow kubeconfig.
+  run as the user's own Kubernetes identity, so they also need the user's own Native Access assignment there (D5).
   - Editor can never target a protected namespace.
   - *All namespaces* for Editor means every non-protected namespace that meets the Editor boundary (final access model,
     decision 6).
 - **Union:** several assignments combine, with the most permissive scope per namespace.
 - **Never released by inventory:** Secrets and ConfigMaps (ADR-049 amendment, decision 2).
 
-**Kubernetes semantics (with Allow kubeconfig):** the existing direct path is reused.
+**Native Kubernetes Access (a separate assignment, D5):** the existing direct path is reused.
 - One Console-managed ServiceAccount per user and cluster.
 - RoleBindings to the pinned Viewer or Editor ClusterRoles per namespace. *All namespaces* is reconciled continuously.
 - **New:** an assignment (Viewer or Editor) with *all namespaces* additionally gets one ClusterRoleBinding to the pinned
@@ -154,8 +156,8 @@ implementation detail derived from these concepts (§8). Administrators never ed
   - Never Secrets, never write verbs.
   - The writer may `bind` only that ClusterRole, and the admission guard rejects any other ClusterRoleBinding.
   - This is the one read-only cluster-scope preset; any other cluster-scope grant still needs a separate decision.
-- Turning Allow kubeconfig off removes the Kubernetes objects and revokes issued kubeconfigs. Console access is
-  unchanged.
+- Removing a Native Access assignment removes its Kubernetes objects and revokes issued kubeconfigs. Console access is
+  unchanged, and removing Console access leaves Native Access unchanged.
 
 ## 7. Console resource authorization (D4)
 
@@ -187,9 +189,12 @@ implementation detail derived from these concepts (§8). Administrators never ed
 ## 8. Authorization function and module matrix (D8)
 
 `can(user, action, target)` is the only decision point. Derived internal permissions remain for contract compatibility:
-- `inventory.all` holds exactly when the user is Super Admin, or has a Viewer or Editor assignment on *all clusters* with
-  *all namespaces*.
-- `visibility.all` holds exactly when See all clusters is on.
+- `inventory.all` is **not** derived from assignments (amended with M2). An assignment on *all clusters* with *all
+  namespaces* releases the whole tenant view in the release filter, exactly as `inventory.all` does there, but unlocks
+  nothing beyond viewing (no App Catalog lifecycle scope, no protected-namespace administration). `inventory.all`
+  stays a Super Admin and mapping-file permission.
+- See all clusters opens the same display-only status block as `visibility.all` in the mapping file, for Local and
+  federated users.
 
 | Module / action | User (Viewer scope) | User (Editor scope) | Super Admin |
 |---|---|---|---|
@@ -198,7 +203,7 @@ implementation detail derived from these concepts (§8). Administrators never ed
 | Cluster detail, Resource Explorer, Resource Map, Virtual Machines, Evidence, add-on pages | Scope | Scope | All |
 | Ask OKAI investigation | Targets in scope | same | All |
 | OKAI provider settings | — | — | Yes (fresh MFA) |
-| Get kubeconfig | Where Allow kubeconfig is on | same | Same rule (owner-authorized admin binding unchanged) |
+| Get kubeconfig | With a Native Access assignment on the cluster (independent of Console access) | same | Same rule (owner-authorized admin binding unchanged) |
 | App Catalog browse | Yes | Yes | Yes |
 | App Catalog install / upgrade / uninstall | — | In scope, as own Kubernetes identity | Same rule |
 | App Catalog sources | — | — | Yes |
@@ -243,7 +248,7 @@ implementation detail derived from these concepts (§8). Administrators never ed
   withdrawn.
 - The mapping file and existing Cluster access records keep their own lifecycle and are not changed by UAM-1.
 
-**Existing Cluster access records** become assignments with Allow kubeconfig on, keeping their ServiceAccount UID
+**Existing Cluster access records** stay Native Access assignments, unchanged, keeping their ServiceAccount UID
 fencing.
 
 **Migrations:**
@@ -293,7 +298,7 @@ fencing.
 3. **PostgreSQL integration:** migrations, concurrent administrators, audit atomicity, final revocation, and the previous
    image on the new schema.
 4. **End to end:** Local, Pull and Outbound clusters on disposable infrastructure, with Local and federated users (with
-   MFA), Allow kubeconfig on and off independently, and the founder acceptance script.
+   MFA), Console access and Native Access assigned and withdrawn independently, and the founder acceptance script.
 5. **Security negatives:** cross-tenant access, self-grant, group-to-Super Admin, stale session after Disable, an Editor
    targeting a protected namespace, any ClusterRoleBinding other than the pinned cluster viewer.
 
@@ -321,8 +326,8 @@ fencing.
 
 ## 15. Implementation milestones
 
-**M1: the founder's original requirement (implemented locally and functionally qualified in a disposable lab,
-2026-12-30; not released).** User → cluster →
+**M1: the founder's original requirement (implemented locally, functionally qualified in a disposable lab, and
+accepted by the founder in a personal browser acceptance, 2026-12-30; not released).** User → cluster →
 all or selected namespaces → Viewer:
 - A Local Super Admin assigns and revokes Console resource access for a Local or federated user on any activated Local,
   Pull or Outbound cluster.
@@ -335,16 +340,35 @@ all or selected namespaces → Viewer:
   per user and cluster; Revoked is final), the append-only `ok_console.console_access_audit` and the recovery fence
   `ok_console.console_access_fence` (§11).
 
-**Deferred from M1 to the rest of UAM-1:**
-- Editor;
-- the *All clusters, including future ones* option;
-- the See-all-clusters switch in the UI;
-- OKAI and App Catalog on the common decision;
-- federated Super Admin;
-- the Allow-kubeconfig switch on an assignment.
+**M2: clusters (implemented locally and functionally qualified in the lab, 2026-12-30; not released).**
+- *All clusters* (D3): one grant covers every activated cluster, including clusters registered later, with no further
+  change. It combines with cluster grants (most permissive scope per namespace). Stored as cluster `*` (migration 034,
+  additive); a cluster can never be named `*`. All clusters with all namespaces shows the whole installation in the
+  Console views without `inventory.all` (§8).
+- *See all clusters* (D7): a per-user switch, audited per real change, for Local and federated users. It adds the
+  display-only status rows of v1.2.7 `visibility.all` and nothing else. The mapping-file path is unchanged.
+- Both are ignored while Console access is paused after a database recovery (§11).
+- An M1 build reads an All-clusters grant as a cluster that does not exist (fail closed) and ignores the switch;
+  v1.2.7 ignores both tables.
 
-- the *Access* page that replaces the separate Console access and Cluster access panels;
-- moving existing `subjects.json` subjects onto assignments through an explicit, audited transfer (§10).
+**Remaining UAM-1 milestones (each a separate, founder-accepted step, still user → clusters → namespaces → role):**
+- **M3 Editor:** the Editor level on Console access, with the Editor boundary and protected namespaces. Console write
+  actions still run as the user's own Kubernetes identity, so they need the user's separate Native Access assignment
+  (D5).
+- **M4 Access view:** one per-user view that shows Console access and Native Access side by side and manages each
+  separately. It replaces neither assignment.
+- **M5 OKAI scope:** OKAI investigations limited to the user's Console access scope (D8). App Catalog follows the same
+  decision when its lifecycle actions are opened to non-administrators.
+
+**Later, outside the UAM-1 milestones:** federated Super Admin; moving existing `subjects.json` subjects onto
+assignments through an explicit, audited transfer (§10).
+
+**M2 functional qualification (2026-12-30, same lab).** Through the Console UI: All clusters with a selected namespace on
+Local, Pull and Outbound clusters; extension to all namespaces (the whole installation, still no administration and
+no kubeconfig); a fourth cluster registered after the grant, covered with no change; See all clusters on and off for a
+federated user (status rows only, no resources or detail); upgrade of the founder-accepted database (grants unchanged);
+rollback to the accepted M1 build (an All-clusters grant releases nothing) and roll-forward; the M1 acceptance script
+again on M2.
 
 **M1 functional qualification (2026-12-30, disposable lab).** Real Keycloak plus single-node clusters connected as
 Local, Pull and Outbound, through the Console UI. Covered: the pending first sign-in, assignment of selected
@@ -356,8 +380,9 @@ by the recovery fence until a Super Admin reviewed and resumed.
 **M1 implementation notes:**
 - Unmapped federated users get no session until a grant exists. After the first grant they sign in again; later grant
   changes apply on the next request.
-- Restricted users see no metrics. This is the same rule as v1.2.7 Native Access assignments.
+- Restricted users see no metrics. This is the same rule as v1.2.7 Native Access assignments. An assignment on all
+  clusters with all namespaces sees them (M2).
 - Cluster registration keeps requiring a configuration-mapped subject with `clusters.register`.
 
-**Estimate.** M1 took about one engineering night, including tests. The remaining UAM-1 scope is about 6–9
-development days plus qualification. Cluster-wide Editor (Kubernetes RBAC) and the Access page are the largest parts.
+**Estimate.** M1 and M2 each took about one engineering session, including tests and lab qualification. M3–M5 are
+about 4–6 development days plus qualification; Editor is the largest part.
