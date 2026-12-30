@@ -9,6 +9,10 @@ Architekturentscheidungen, Erfahrungen aus dem Platform Engineering und Berichte
 
 ## Neueste Beiträge
 
+### [Build Your Own Neocloud. Wer darf einen GPU-Host ersetzen?](/blog/build-your-own-neocloud/)
+
+Wie Anbieter ihre Kubernetes- und KI-Dienste auf eigener Hardware betreiben könnten und was sich nach einem Upgrade nachweisen lassen muss.
+
 ### [Eigene Hosts mitbringen und behalten](/bring-your-own-host-keep-your-own-host/)
 
 Von nativen Cluster-API-Hooks bis zum No-Replacement Guard, dem Host-Executor und einem nachweisgestützten Lebenszyklus. Ein historischer E2E-Test aktualisierte fünf Hosts ohne Austausch. Die Ergebnisse begründen keine allgemeine Verfügbarkeit.

@@ -4,6 +4,10 @@ Architecture decisions, platform engineering lessons and implementation stories.
 
 ## Latest articles
 
+### [Build Your Own Neocloud. Who can replace a GPU host?](/blog/build-your-own-neocloud/)
+
+A proposed operating model for provider-owned Kubernetes and AI services, from host identity to upgrade evidence.
+
 ### [Bring Your Own Host. Keep Your Own Host.](/bring-your-own-host-keep-your-own-host/)
 
 From native Cluster API hooks to the OpenKubes No-Replacement Guard, host executor and evidence-driven lifecycle: a five-host E2E upgrade with zero replacements. Historical lab result, not a GA announcement.
