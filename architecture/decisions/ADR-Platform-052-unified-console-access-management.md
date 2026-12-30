@@ -268,8 +268,19 @@ fencing.
   - No hard delete exists in the product.
 - **Audit:** every directory, role, assignment, option and credential change, with actor, target, before/after and
   owner, in the same transaction as the change, append-only.
-- **Recovery:**
-  - A PostgreSQL restore restores assignments.
+- **Recovery: a database recovery never silently restores withdrawn access.** A backup can contain assignments that
+  were withdrawn after it was taken. The database therefore carries a recovery fence: the identity of the PostgreSQL
+  instance, timeline, database and assignment table on which assignments were last confirmed.
+  - A restore, a point-in-time recovery, a failover to a new timeline, or a copy into another instance, database or
+    schema no longer matches the fence. Every assignment then stops granting access (fail closed), and the
+    administration page says why.
+  - A Super Admin reviews the assignments, removes those that must not be active, and resumes. Resuming confirms the
+    fence on the current database and is audited. Revocation stays possible while access is paused.
+  - The fence is recorded once and is never cleared by a migration replay. The runtime may update it only through the
+    audited resume. It cannot insert or delete it.
+  - Trade-off: a planned HA failover or a major upgrade by dump and restore also pauses database-granted access until
+    a Super Admin resumes. The configuration-mapped subjects and Local accounts are not affected, so an administrator
+    can always sign in and resume.
   - The reconciler re-converges Kubernetes objects: missing ones are re-created, and replaced ServiceAccounts are fenced
     and reported (existing UID rule).
   - Declarative sources re-import.
@@ -310,7 +321,8 @@ fencing.
 
 ## 15. Implementation milestones
 
-**M1: the founder's original requirement (implemented and tested locally, 2026-12-30; not released).** User → cluster →
+**M1: the founder's original requirement (implemented locally and functionally qualified in a disposable lab,
+2026-12-30; not released).** User → cluster →
 all or selected namespaces → Viewer:
 - A Local Super Admin assigns and revokes Console resource access for a Local or federated user on any activated Local,
   Pull or Outbound cluster.
@@ -320,7 +332,8 @@ all or selected namespaces → Viewer:
   selected namespaces releases those namespaces only.
 - Native Access (Cluster access, kubeconfig) is unchanged and managed separately.
 - Storage (migration 033, additive): `ok_console.federated_users`, `ok_console.console_access_grants` (one active grant
-  per user and cluster; Revoked is final) and the append-only `ok_console.console_access_audit`.
+  per user and cluster; Revoked is final), the append-only `ok_console.console_access_audit` and the recovery fence
+  `ok_console.console_access_fence` (§11).
 
 **Deferred from M1 to the rest of UAM-1:**
 - Editor;
@@ -331,9 +344,14 @@ all or selected namespaces → Viewer:
 - the Allow-kubeconfig switch on an assignment.
 
 - the *Access* page that replaces the separate Console access and Cluster access panels;
-- moving existing `subjects.json` subjects onto assignments through an explicit, audited transfer (§10);
-- live qualification on real Pull and Outbound clusters. M1 is covered by integration tests against the real Console
-  server and PostgreSQL, with fixture snapshots for the clusters.
+- moving existing `subjects.json` subjects onto assignments through an explicit, audited transfer (§10).
+
+**M1 functional qualification (2026-12-30, disposable lab).** Real Keycloak plus single-node clusters connected as
+Local, Pull and Outbound, through the Console UI. Covered: the pending first sign-in, assignment of selected
+namespaces, Resource Explorer, Resource Map, Observability and Security Posture, extension to all namespaces,
+revocation on the next request, no kubeconfig from Console access, Native Access unchanged, persistence across Console
+and PostgreSQL restarts, rollback to the released previous version and roll-forward, and a restore from backup paused
+by the recovery fence until a Super Admin reviewed and resumed.
 
 **M1 implementation notes:**
 - Unmapped federated users get no session until a grant exists. After the first grant they sign in again; later grant
