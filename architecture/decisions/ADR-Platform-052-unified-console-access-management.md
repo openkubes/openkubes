@@ -370,7 +370,8 @@ its Viewer and Editor levels. No Console Editor permission, no privileged execut
 **M5 scoped OKAI: deferred (founder, 2026-12-30)** as the mandatory future integration requirement in §8. OKAI keeps its
 existing restriction to `inventory.all`.
 
-**M6: single sign-on users and the `subjects.json` move (implemented locally, 2026-12-30; not released).**
+**M6: single sign-on users and the `subjects.json` move (implemented locally and functionally qualified in the lab,
+2026-12-30; not released).**
 - The Console access panel lists every single sign-on user: source (`subjects.json`, signed in), last sign-in, Console
   access, and for each `subjects.json` entry whether it can move to Console management.
 - **Move to Console management** (§10) is offered only when the Console reproduces the entry's effective access
@@ -393,6 +394,11 @@ an actor recheck for federated rows, delivered together. Until then federated ad
 **UAM-1 scope after these decisions:** M1, M2, M4 and M6 complete it. Later phases: UAM-2 (Disable and Retire for
 federated users, step-up, guards, federated Super Admin), UAM-3 (Native Access everywhere, keyed by the directory
 entry), UAM-4 (groups), UAM-5 (modules, including scoped OKAI).
+
+**UAM-1 consolidated qualification (2026-12-30, same lab, candidate after M6).** M2, M4 and M6 through the Console UI on the
+founder-accepted database (migrations 034 and 035): a mapped reader assigned, moved, removed from `subjects.json` and
+signed in again with identical clusters, namespaces and status rows; the founder's M1 script again; rollback to the
+accepted M1 build (All clusters fails closed) and to the published v1.2.7, then roll-forward to the same state.
 
 **M4 functional qualification (2026-12-30, same lab).** A mapped federated user with Native Access and no Console access,
 and users with Console access only, on the Users page; the lab found that a mapped user who has signed in was not
