@@ -12,6 +12,9 @@ managed (D5 amended, founder direction); `inventory.all` is not derived from ass
 mandatory future integration requirement (§8). Federated Super Admin moves to UAM-2 with step-up (§5, §15).
 **Release:** UAM-1 ships as Console 1.3.0, a dedicated release not bundled with OK-270 or BYOH (release candidate
 prepared 2026-12-30; merge, publication and rollout each need founder approval).
+**Proposed amendment (2026-12-30, awaiting founder approval):** UAM-3a, Native Access on every registered cluster
+with attended owner onboarding, directory identities, a cluster-specific audience and multi-cluster assignments (§16).
+It changes nothing until approved.
 **Tracking:** OK-274 (umbrella), OK-277 (central management)
 **Supersedes in part:**
 - ADR-Platform-046:
@@ -233,6 +236,7 @@ tests for out-of-scope clusters, namespaces and kinds. It is delivered with the 
   needed.
 - The mechanism is identical for Local, Pull and Outbound clusters. Reachability and audience prerequisites (OK-275) are
   checked and reported per cluster.
+- The proposed design of states, onboarding and audience is §16 (UAM-3a).
 
 ## 10. Declarative configuration and migration (D11)
 
@@ -398,7 +402,7 @@ an actor recheck for federated rows, delivered together. Until then federated ad
 
 **UAM-1 scope after these decisions:** M1, M2, M4 and M6 complete it. Later phases: UAM-2 (Disable and Retire for
 federated users, step-up, guards, federated Super Admin), UAM-3 (Native Access everywhere, keyed by the directory
-entry), UAM-4 (groups), UAM-5 (modules, including scoped OKAI).
+entry; split into UAM-3a and UAM-3b, §16), UAM-4 (groups), UAM-5 (modules, including scoped OKAI).
 
 **Release review (2026-12-30, Console 1.3.0 candidate).** An independent read-only review of the whole UAM-1 change
 found no critical or high finding and three medium ones, fixed with a test each that fails without its fix: (1) a session
@@ -439,3 +443,115 @@ by the recovery fence until a Super Admin reviewed and resumed.
 - Cluster registration keeps requiring a configuration-mapped subject with `clusters.register`.
 
 **Estimate.** M1, M2, M4 and M6 each took about one engineering session, including tests and lab qualification.
+
+## 16. UAM-3a: Native Access across all clusters (proposed, awaiting founder approval)
+
+**Founder target:** a Local or federated user → one or more clusters → all eligible or selected namespaces → Viewer or
+Editor, on every registered cluster. UAM-1 left Native Access unchanged, so a cluster appears in Cluster access only
+when an operator has edited the access-profile Secret and restarted the Console. Federated users qualify only as
+`subjects.json` entries. This section proposes the smallest change that closes that gap. It reuses the final access
+model unchanged:
+- the owner-applied access setup;
+- the issuer, the bounded writer and the presets;
+- the admission guards;
+- the protected namespaces and the Editor boundary;
+- the namespace-UID and ServiceAccount-UID fences;
+- issuance of at most one hour, revocation and issuer custody.
+
+Kubernetes RBAC stays the authority. Console access and Native Access stay separate: neither grants, changes or
+removes the other.
+
+**Readiness (D5, §9).**
+- Cluster access lists every activated cluster: the Local Cluster, and active Pull and Outbound enrollments.
+- States: *Ready*, *Not set up*, *Waiting for approval* or *Degraded*. A Degraded cluster shows its reason: issuer or
+  writer not ready, API server unreachable from the Console, audience or cluster UID mismatch, enrollment inactive, or
+  access-setup drift.
+- Each non-Ready state shows the next action: start onboarding, renew credentials, or the exact egress rule the
+  operator must add. The Console never changes network policy.
+- Each cluster has exactly one credential source: Console-managed (onboarded) or the existing profile file, which stays
+  supported for declarative installations.
+
+**Attended onboarding (owner-authorized; no Secret edit, no restart).**
+1. A Local Super Admin, with a fresh authentication, starts onboarding for one cluster. The Console issues a
+   single-use code bound to the cluster, its pinned UID and its enrollment (or the Local pin). The code is valid 30
+   minutes and stored only as a hash.
+2. The cluster owner, with their own cluster-admin credential, which the Console never holds, runs a reviewable
+   `kubectl` and `curl` script. It:
+   - applies the access setup;
+   - creates one-hour tokens for the issuer and the writer;
+   - submits them with the ServiceAccount UIDs, the API server, its CA and the audience.
+3. The Console refuses the submission, storing nothing, unless all of these hold:
+   - the code is valid and is consumed atomically;
+   - the token claims match exactly: subject, ServiceAccount UID, one audience, at most one hour;
+   - each token authenticates (`SelfSubjectReview`) over the submitted CA;
+   - the cluster's `kube-system` UID equals the registered cluster's pin;
+   - negative access reviews show that neither identity holds more than the access setup grants (no silent elevation).
+4. A Super Admin reviews the fingerprints and approves with a fresh authentication. Unapproved submissions are
+   discarded after 30 minutes.
+5. Approval stores the profile in PostgreSQL and seals the first token in the existing issuer custody. The issuer and
+   writer start without a restart and renew themselves from then on.
+6. *Renew* repeats the flow; any changed fingerprint needs approval as a change.
+7. *Disable Native Access* revokes every assignment and kubeconfig on the cluster, then removes the profile and the
+   custody entry. The owner deletes the access-setup objects; deleting the issuer and writer ServiceAccounts
+   invalidates every token they minted.
+
+**Directory identities.**
+- Native Access accepts enabled Local accounts, active directory entries and `subjects.json` entries.
+- Records are keyed by the identity provider's subject (provider, subject), so a user matches whichever way they sign
+  in.
+- Existing records keep their identity and ServiceAccount and still match: no re-keying.
+- A directory user with Native Access but no Console access signs in to a session limited to their own Cluster access
+  (kubeconfig list and download). It releases no Console resources (proposed decision D1).
+- A directory entry that is not active is ineligible.
+
+**Cluster-specific audience (OK-275).**
+- Each cluster profile carries exactly one audience: the API server's own, read by the owner script and confirmed by
+  the owner.
+- It is bound to the cluster UID, API endpoint, CA, tenant and enrollment or Local pin.
+- The same value is enforced by the issuer admission guards, the onboarding check, renewal, issuance and kubeconfig
+  generation. Stale, multiple, missing or foreign audiences are refused.
+- No control-plane change.
+
+**Multi-cluster assignments.**
+- One assignment names one or more clusters explicitly, with *all eligible namespaces* or selected namespaces, at
+  Viewer or Editor.
+- It is stored and applied as one independent record set per cluster. The result is reported per cluster: applied,
+  skipped (with its reason) or failed. There is no cross-cluster atomicity.
+- Native Access has no standing "all clusters, including future ones" grant (proposed decision D5).
+
+**Storage (additive):**
+- cluster profiles;
+- onboarding requests (code hash);
+- an append-only onboarding audit;
+- the identity-provider subject on Native Access records.
+
+The runtime role gets no DELETE. A Console of the previous release ignores all of it.
+
+**Proposed decisions for the founder:**
+- **D1:** sessions for Native-only users, limited to their own Cluster access.
+- **D2:** the identity-provider subject as the Native Access key.
+- **D3:** an owner script and Super Admin approval for onboarding.
+- **D4:** the writer may read its own access-setup objects by name (read-only), so the Console can verify the setup and
+  report drift.
+- **D5:** multi-cluster assignments name explicit clusters only.
+- **D6:** direct API reachability is required for the Console and for users. Proxying through the Outbound connection
+  is a follow-up.
+- **D7:** release as a dedicated Console minor version; the read-only cluster-scope preset of §6 follows as UAM-3b.
+- **D8:** profile files stay supported, one credential source per cluster.
+
+**Security gates before enabling any further production cluster.**
+- The OK-269 findings 1–4 are remediated in code. They are re-qualified on the UAM-3a candidate, together with the
+  additional requirements: Super Admin withdrawal, renewal beyond the first token, and restart and upgrade recovery.
+- Editor namespace-wide trust (Secrets and controller inputs) stays a documented limitation that needs the founder's
+  explicit acceptance.
+- OK-275 is delivered and qualified with a non-default audience.
+- The complete workflow is qualified in an isolated lab:
+  - disposable Local, Pull and Outbound clusters and a real identity provider;
+  - every onboarding refusal case;
+  - Local and directory-only federated users at Viewer and Editor across several clusters;
+  - protected namespaces and Pod Security;
+  - every revocation path;
+  - separation from Console access;
+  - restart, upgrade, rollback and the recovery fence.
+- An independent qualification of the exact candidate follows the lab. Merge, publication, rollout and each production
+  cluster's onboarding need separate founder approval.
