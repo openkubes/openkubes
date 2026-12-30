@@ -221,7 +221,7 @@ implementation detail derived from these concepts (§8). Administrators never ed
 authorization (`inventory.all` only) until scoped investigations are integrated with the OKAI workstream. Before OKAI
 is opened to any user without `inventory.all`, every data source an investigation reads (inventory, events, metrics,
 evidence, model context) must be limited to the user's Console access scope by the same release filter, with negative
-tests for out-of-scope clusters, namespaces and kinds. Neither T1 nor OK-270 is involved before that integration.
+tests for out-of-scope clusters, namespaces and kinds. It is delivered with the OKAI workstream, separately from OK-270.
 
 ## 9. Kubernetes access readiness (D5)
 
