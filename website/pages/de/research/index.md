@@ -32,3 +32,9 @@ Reproduzierbare Validierung, negative Tests und deutlich scoped Evidence. Experi
 Diese Bezeichnungen beschreiben **Dokumente und Beweise**, nicht einen Fortschritt in Richtung autonomer Infrastruktursteuerung.
 
 Für etablierte Prinzipien siehe [Security First](/architecture/security-first/). Für Implementierungsgeschichten und Ankündigungen siehe [Blog](/blog/).
+
+## Offene Forschung und Entwicklung
+
+Frühere Themen waren Edge-Systeme mit knappen Ressourcen (Betriebssystem, GitOps, Images, Speicher und Autonomie bei Netztrennung), CLI-Design, die Erfassung von Anforderungen und die Abmeldung von Clustern. Prüfe vor dem Einstieg die [aktuellen Issues](https://github.com/openkubes/openkubes/issues) und die Forschungsbereiche auf dieser Seite.
+
+[Community](../community/index.md)

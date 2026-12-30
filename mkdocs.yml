@@ -130,6 +130,10 @@ nav:
       - Kubernetes Anywhere: openkubes-blog-post.md
   - Community:
       - Overview: community/index.md
+      - Contributor roles: community/contributors.md
+      - Community testing: community/testing.md
+      - Contributor FAQ: community/faq.md
+      - Project support: community/support.md
       - How to update the docs: community/how-to-update-docs.md
   - Legal:
       - Imprint: legal/imprint/index.md

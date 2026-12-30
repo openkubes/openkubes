@@ -1,191 +1,38 @@
 # Contributing to OpenKubes
 
-Thanks for contributing to OpenKubes. This guide covers the **make-based workflow** used across all OpenKubes repositories.
+You can ask a question, report a bug, test a release, improve a guide or submit a pull request today. No certification, Trainer completion, Slack membership or formal Contributor status is required.
 
----
+Start with the [Community](https://openkubes.org/community/) or learn the concepts in the [OpenKubes Operator Trainer](https://trainer.openkubes.org/). [Contributor roles and optional qualification](website/pages/community/contributors.md) explain how recognition works. Enrollment is closed.
 
-## make-based Development Workflow
+## Find the right place
 
-All developer actions go through `make`. Do not run `kubectl apply`, `helm install`, or `flux` commands directly — wrap them in targets or use the existing ones.
-
-```sh
-make help          # start here — lists all targets
-make dev           # local dev setup (k3s / kind)
-make lint          # validate manifests before committing
-make diff          # dry-run diff against cluster
-make install       # deploy
-make verify        # confirm platform state
-make clean         # full teardown
-make debug         # collect diagnostics
-```
-
----
-
-## Local Development Setup
-
-### Requirements
-
-| Tool | Version | Notes |
-|---|---|---|
-| make | ≥ 3.81 | GNU make |
-| kubectl | latest | configured with cluster access |
-| jq | ≥ 1.6 | JSON/YAML processing — no Python |
-| yamllint | latest | manifest linting |
-| helm | ≥ 3.14 | Crossplane + addons |
-| flux | ≥ 2.x | GitOps bootstrap |
-| clusterctl | latest | CAPI bootstrap |
-
-### Bootstrap local environment
-
-```sh
-git clone https://github.com/openkubes/openkubes.git
-cd openkubes
-cp .env.example .env    # adjust versions as needed
-make dev
-```
-
----
-
-## Makefile Conventions
-
-All OpenKubes Makefiles follow these conventions:
-
-### Standard targets (every component must have these)
-
-| Target | Purpose |
+| Topic | Repository |
 |---|---|
-| `help` | Print all targets with descriptions (auto-generated) |
-| `install` | Idempotent install / deploy |
-| `verify` | Non-destructive status check |
-| `upgrade` | In-place upgrade using version from `.env` |
-| `clean` | Full teardown of managed resources |
-| `lint` | Static analysis — yamllint |
-| `diff` | Dry-run diff without applying |
-| `debug` | Collect diagnostic snapshot |
+| Framework, architecture or website | [openkubes](https://github.com/openkubes/openkubes) |
+| Trainer lessons and exercises | [ok-academy](https://github.com/openkubes/ok-academy) |
+| OK CLI and BYOH installation | [ok-cluster](https://github.com/openkubes/ok-cluster) |
+| Console and Helm chart | [ok-console](https://github.com/openkubes/ok-console) |
 
-### Self-documenting `help` target (required in every Makefile)
+Browse the [organization](https://github.com/openkubes) for other components. Search existing issues and pull requests in the owning repository. For a substantial change, describe one goal, what’s out of scope and how you’ll know it works. Discuss the approach before investing time. Small corrections can start with a focused PR.
 
-```makefile
-.DEFAULT_GOAL := help
+## Ask a question or report a bug
 
-help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
+Tell us the component, release, environment type and first step that differed from what you expected. Include the shortest safe steps, expected behavior, observed behavior and whether you could repeat it. For a versioned test, include the ID, revision and [community testing result](website/pages/community/testing.md). Comment on an existing report when possible.
 
-.PHONY: help install verify upgrade clean lint diff debug
-```
+Never post credentials, tokens, kubeconfigs, private host details, complete logs or private qualification records. Check screenshots and command output before sharing. For a suspected vulnerability, stop and use the owning project’s verified private disclosure route. If you cannot confirm a route, request private reporting instructions without sharing the issue details. Do not post a public reproduction.
 
-### Document every target with `##`
+## Prepare a change
 
-```makefile
-crossplane-install: ## Install Crossplane $(CROSSPLANE_VERSION)
-	helm upgrade --install crossplane crossplane-stable/crossplane \
-		--namespace $(CROSSPLANE_NAMESPACE) \
-		--version $(CROSSPLANE_VERSION) \
-		--create-namespace
+1. Read the target repository’s README, contributor instructions and relevant architecture decisions. Check which tests apply.
+2. Fork the repository, clone your fork and create a short-lived branch from the current upstream default branch. For example, use `docs/clarify-first-step`. Keep unrelated edits separate.
+3. For docs, edit the original source. See [How to update the docs](https://openkubes.org/community/how-to-update-docs/). Check both languages, links and the rendered preview. Generated output is not an editing surface.
+4. For engineering, describe risks and compatibility. Use the repository’s supported build and test workflow. Include a targeted regression check where practical. Explain recovery for operational changes. Never test against shared systems without explicit authority.
+5. For installation questions use the exact release you tested. Examples include the [BYOH v1.2.4 release and packaged guide](https://github.com/openkubes/ok-cluster/releases/tag/v1.2.4) and [Console v1.2.7 chart guide](https://github.com/openkubes/ok-console/blob/console-v1.2.7/deploy/helm/openkubes-console/README.md). These are separate references. Check the owning release notes for scope and limitations.
 
-crossplane-upgrade: ## Upgrade Crossplane to version in .env
-	$(MAKE) crossplane-install
-```
+## Submit and review
 
-### Use `.env` for all version pins
+Push your branch to your fork and open a PR against the owning repository. Link the issue if there is one. Explain the change, limitations, commands or manual checks, results and any checks you skipped. Mark unfinished work as a draft. Keep sensitive evidence out of the PR.
 
-```makefile
-include .env
-export
+An independent reviewer checks the actual changes and evidence. Respond to feedback, explain disagreements and rerun affected checks after edits. Review and required CI must cover the final revision. A green build alone cannot authorize a merge. An authorized human decides whether to merge. Publishing, deploying and releasing require separate authority.
 
-# .env.example:
-# CROSSPLANE_VERSION=v2.2.0
-# KUBEVIRT_VERSION=v1.8.1
-# CAPK_VERSION=v0.11.2
-```
-
-Override at runtime:
-
-```sh
-CROSSPLANE_VERSION=v2.3.0 make crossplane-upgrade
-```
-
-### No Python — use `jq` for all JSON/YAML processing
-
-```makefile
-# WRONG — python3 dependency, fragile
-get-status:
-	kubectl get xrd -o json | python3 -c "import json,sys; ..."
-
-# RIGHT — jq, consistent across all environments
-get-status: ## Get Crossplane XRD status
-	kubectl get xrd -o json | jq '.items[].status.conditions'
-```
-
----
-
-## Branching & Commits
-
-```
-main              stable, protected — PRs only
-dev               active development
-release/vX.Y.Z    release preparation
-fix/short-desc    bugfixes
-feat/short-desc   new features
-docs/short-desc   documentation only
-```
-
-Commit message format:
-
-```
-<type>(<scope>): <short summary>
-```
-
-Examples:
-
-```
-fix(crossplane): replace python3 with jq in crossplane-upgrade.sh
-feat(capi): add make target for external-infra-kubeconfig
-docs(readme): update quick start with make-first workflow
-chore(makefile): add lint and diff targets to all components
-release(v1.0.3): crossplane jq fix + make targets
-```
-
----
-
-## Pull Request Checklist
-
-- [ ] `make lint` passes without errors
-- [ ] `make diff` reviewed — no unintended cluster changes
-- [ ] New `make` targets documented with `##` comment
-- [ ] `.env.example` updated if new variables added
-- [ ] `CHANGELOG.md` entry added under `[Unreleased]`
-- [ ] README updated if user-facing behaviour changed
-- [ ] No raw `kubectl` / `helm` / `flux` commands in scripts — use make targets
-
----
-
-## Releasing
-
-Releases are cut from `main` by maintainers:
-
-```sh
-# Bump version in .env and CHANGELOG.md, then:
-VERSION=v1.0.3 make release
-```
-
-This tags the commit and triggers the GitHub Actions release workflow.
-
-Current release: **v1.0.2** · Next planned: **v1.0.3** (crossplane-upgrade.sh jq fix)
-
----
-
-## Open Issues & Planned Work
-
-| Issue | Target | Notes |
-|---|---|---|
-| `crossplane-upgrade.sh`: `python3` → `jq` | v1.0.3 | See `platform/cluster-management/` |
-| GitOps with Flux | backlog | Coordination with team needed |
-| OpenKubes-Docu | backlog | MkDocs Material @ docs.openkubes.ai |
-
----
-
-## Questions?
-
-Open a [GitHub Issue](https://github.com/openkubes/openkubes/issues) or join the [Kubernauts Meetup](https://www.meetup.com/kubernauts/).
+AI-assisted review can help on complex changes. You remain responsible for your submission. No specific AI tool or multi-agent workflow is required.

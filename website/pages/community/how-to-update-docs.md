@@ -38,7 +38,7 @@ Reviewers check correctness, links, formatting and security. Never include secre
 
 ## 2. Review and merge
 
-A maintainer reviews the PR. After approval, merge to `main`. The website does not publish unreviewed local changes or feature-branch drafts.
+After independent review and required checks, an authorized human decides whether to merge into `main`. Publication requires separate approval. Local edits and branch drafts are excluded.
 
 To change the **left navigation**, update [`mkdocs.yml`](https://github.com/openkubes/openkubes/blob/main/mkdocs.yml). For a new website page, add the Markdown source under `website/pages/` and ensure [`website/scripts/stage-legacy.py`](https://github.com/openkubes/openkubes/blob/main/website/scripts/stage-legacy.py) stages it before linking from the navigation.
 
@@ -77,6 +77,6 @@ You may also use `make website-publish`, which repeats the preview and dry-run c
 
 ## Need help?
 
-Open an [issue](https://github.com/openkubes/openkubes/issues), start a [discussion](https://github.com/openkubes/openkubes/discussions), or join [Kubernauts Open Hours](https://www.meetup.com/kubernauts/).
+Open an [issue](https://github.com/openkubes/openkubes/issues) or check [Kubernauts Meetup](https://www.meetup.com/kubernauts/) for upcoming events.
 
 See also the [publishing workflow documentation](https://github.com/openkubes/openkubes/blob/main/website/PUBLISH-FLOW.md).

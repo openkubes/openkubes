@@ -32,3 +32,9 @@ Reproducible validation, negative tests, and clearly scoped evidence. Experiment
 These labels describe **documents and evidence**, not a progression toward autonomous infrastructure control.
 
 For established principles, see [Security First](/architecture/security-first/). For implementation stories and announcements, see the [Blog](/blog/).
+
+## Open research and engineering opportunities
+
+Historical work areas include constrained edge profiles (OS, GitOps, images, storage and autonomy under partition), CLI design, requirements inventory and cluster deregistration. These are not assertions that the original spikes are still open; check the [current issues](https://github.com/openkubes/openkubes/issues) and research areas above before starting work.
+
+[Community](../community/index.md)

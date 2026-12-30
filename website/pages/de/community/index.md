@@ -1,64 +1,39 @@
-# OpenKubes Gemeinschaft
+<span id="openkubes-gemeinschaft"></span>
 
-**Gemeinsam Kubernetes-Plattformen bauen.**
+# OpenKubes Community
 
-OpenKubes entwickelt sich im Freien. Erkunden Sie die Projektarchive, stellen Sie Fragen, diskutieren Sie Architektur und teilen Sie Implementierungsfeedback.
+**Lerne Kubernetes-Plattformen kennen und hilf mit, sie zu verbessern.**
 
-## Teilnahme an der Diskussion
+OpenKubes ist ein Open-Source-Framework, mit dem du Kubernetes-Plattformen auf deiner eigenen Infrastruktur aufbauen und betreiben kannst. Für den Einstieg brauchst du weder einen Cluster noch ein Zertifikat oder ein Slack-Konto.
 
-- [OpenKubes GitHub Organisation](https://github.com/openkubes)
-- [OpenKubes repository](https://github.com/openkubes/openkubes)
-- [Beitrag zu GitHub](https://github.com/openkubes/openkubes/issues)
-- [Kubernauts Meetup — Open Hours](https://www.meetup.com/kubernauts/)
-- [Kubernauts Slack](https://slack.kubernauts.io)
+<span id="join-the-discussion"></span><span id="teilnahme-an-der-diskussion"></span>
 
-## Beitrag zur Dokumentation
+## So fängst du an
 
-Möchten Sie ein Tutorial verbessern, eine Seite korrigieren oder Dokumentation hinzufügen? Lesen Sie [Wie aktualisieren Sie die docs](how-to-update-docs.md) für die Quellarchive, Pull-Request Workflow, Vorschau und Publikation Schritte.
+- **Lernen.** Öffne den [OpenKubes Operator Trainer](https://trainer.openkubes.org/) auf Deutsch oder Englisch. Beginne mit Lektion 0.1 und probiere ein Szenario aus.
+- **Fragen stellen.** Durchsuche die [GitHub-Issues](https://github.com/openkubes/openkubes/issues). Beschreibe, was du ausprobiert hast, welche Version du verwendest und an welcher Stelle du Hilfe brauchst. Lass private Angaben weg.
+- **Andere kennenlernen.** Beim [Kubernauts Meetup](https://www.meetup.com/kubernauts/) findest du Veranstaltungstermine.
 
-## Zusammenarbeit
+<span id="contribute-to-the-documentation"></span><span id="beitrag-zur-dokumentation"></span><span id="governance"></span><span id="repositories"></span><span id="contribute"></span><span id="repositorien"></span><span id="beitrag"></span>
 
-OpenKubes wurde mit Unterstützung der [Clouds Sky GmbH](https://cloudssky.com/) und der [Kubernauts GmbH](https://kubernauts.de/) entwickelt. Wir begrüßen weitere Mitwirkende, Sponsoren und Partner.
+[Projektübersicht und Review](contributors.md#projektarbeit)
 
-[Diskussion über Partnerschaft oder Sponsoring](https://kubernauts.de/en/contact.html)
+## Dein erster Beitrag
 
-[Zurück zur OpenKubes Homepage](/)
+Ist eine Anleitung unklar? Nenne die Seite und beschreibe, was du erwartet hast. Du kannst auch [die Dokumentation verbessern](how-to-update-docs.md), [mehr über öffentliche Tests erfahren](testing.md) oder einen Pull Request zu einer einzelnen Änderung einreichen.
 
-## Governance
+In den [OpenKubes-Repositories](https://github.com/openkubes) findest du das passende Projekt. [openkubes](https://github.com/openkubes/openkubes) ist für das Framework und die Website zuständig, [ok-academy](https://github.com/openkubes/ok-academy) für die Lektionen, [ok-cluster](https://github.com/openkubes/ok-cluster) für die CLI und [ok-console](https://github.com/openkubes/ok-console) für die Console. Wie das Review abläuft, erklärt der [Leitfaden für Beiträge](https://github.com/openkubes/openkubes/blob/main/CONTRIBUTING.md).
 
-**KI kann argumentieren; nur Menschen verschmelzen.** Mitwirkende schlagen Änderungen an Zweigen vor; Gutachter überprüfen interne Konsistenz, Gegenargumente und Cross-ADR-Governance; Betreuer behalten die endgültige Fusionsautorität. KI-Review ist eine Prozessdisziplin, kein Ersatz für erforderliche CI- oder menschliche Zulassung. Lesen Sie die [Architekturentscheidungen](https://github.com/openkubes/openkubes/tree/main/architecture/decisions) und [engineering Methode](https://github.com/openkubes/openkubes/blob/main/docs/platform-engineering-method.md).
+Diskutiere Architekturentscheidungen und ihre Vor- und Nachteile im passenden Issue. Unabhängige Personen prüfen die Änderungen. Über den Merge entscheiden befugte Personen. KI-Unterstützung ist freiwillig.
 
-## Repositorien
+## Freiwillige Anerkennung
 
-| Repository | Anwendungsbereich |
-| --- | --- |
-| [openkubes](https://github.com/openkubes/openkubes) | Rahmen, Architektur, ADR und Wissensdiagramm |
-| [ok-Cluster](https://github.com/openkubes/ok-cluster) | Cluster-Lebenszyklus und CLI |
-| [ok-Baremetall-byoh](https://github.com/openkubes/ok-baremetal-byoh) | Native BYOH-Infrastrukturanbieter |
-| [ok-Speicherung](https://github.com/openkubes/ok-storage) | Lagerverträge und Implementierungsprofile |
-| [ok-Beobachtbarkeit](https://github.com/openkubes/ok-observability) | Per-Cluster-Beobachtungsfähigkeit |
-| [ok-local](https://github.com/openkubes/ok-local) | Alternatives lokales Entwicklungsumfeld |
-| [ok-linux](https://github.com/openkubes/ok-linux) | Basis-OS und Kantenprofile |
-| [ok-Konsole](https://github.com/openkubes/ok-console) | Plattformkonsole |
+**Die Anmeldung ist noch geschlossen.** Mit der OpenKubes Contributor Qualification (OKCQ) kannst du künftig deine praktischen Fähigkeiten in den Bereichen Test, Dokumentation oder Entwicklung kostenlos nachweisen. Mitmachen kannst du schon jetzt. Deine Anerkennung bleibt standardmäßig privat. Wir nennen dich nur mit deiner gesonderten Zustimmung öffentlich.
 
-Halten Sie echte Anmeldeinformationen und sensible Anbieterwerte aus öffentlichen Repositories. Live-Zugang erfordert unabhängig autorisierte Konnektivität.
+[Rollen und Einstieg](contributors.md) · [Häufige Fragen](faq.md)
 
-## Beitrag
+[Clouds Sky GmbH](https://cloudssky.com/) und [Kubernauts GmbH](https://kubernauts.de/) unterstützen die Entwicklung von OpenKubes.
 
-1. Lesen Sie die Engineering-Methode und relevante ADRs.
-2. Neue Abstraktionen in realen Konsumenten, keine spekulativen Anforderungen.
-3. Öffnen Sie einen scoped-Zweig und ziehen Sie Anfrage, nicht eine direkte Änderung zu main.
-4. Nehmen Sie an der Überprüfung und führen Sie die tatsächlichen Repository-Prüfungen.
-5. Lassen Sie Fusions- und Veröffentlichungsentscheidungen an autorisierte Menschen.
+<span id="sponsors-partners-and-investors"></span><span id="collaboration"></span><span id="open-research-and-engineering-opportunities"></span><span id="zusammenarbeit"></span><span id="offene-forschungs-und-ingenieurmoglichkeiten"></span><span id="sponsoren-partner-und-investoren"></span>
 
-## Offene Forschungs- und Ingenieurmöglichkeiten
-
-Historische Arbeitsbereiche umfassen eingeschränkte Kantenprofile (OS, GitOps, Bilder, Speicher und Autonomie unter Partition), CLI-Design, Anforderungsinventar und Cluster-Deregistration. Dies sind keine Behauptungen, dass die ursprünglichen Spikes noch offen sind; überprüfen Sie die [current Issues](https://github.com/openkubes/openkubes/issues) und [Research Overview](/research/) vor Beginn der Arbeit.
-
-## Sponsoren, Partner und Investoren
-
-Die Clouds Sky GmbH unterstützt das Projekt mit Cloud- und Plattform-Engineering-Erfahrung. Die Kubernauts GmbH betreibt diese Website und bringt Kubernetes-Kompetenz, Training und Community-Engagement ein. Wir freuen uns über Engineering-Beiträge, Infrastrukturunterstützung, Community-Programme und Projektförderung.
-
-Wir begrüßen auch Sondierungsgespräche über strategische Investitionen in Open-Source-Infrastruktur, Kubernetes-native Plattformen, Enterprise AI und digitale Souveränität. Jegliche Anlagestruktur, Bedingungen und teilnehmende juristische Person würden gesondert vereinbart.
-
-[Diskutiert Sponsoring, Partnerschaft oder Investition](https://kubernauts.de/en/contact.html).
+[Forschung](../research/index.md) · [Sponsoring, Partnerschaften und Investitionen](support.md) · [Startseite](/de/)
