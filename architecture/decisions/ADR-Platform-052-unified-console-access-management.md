@@ -527,8 +527,15 @@ On 2026-12-30 the founder approved D1–D8 (§16.10) for Console 1.4.0, subject 
   nothing.
 - A new assignment for a subject that already holds a live record on the cluster reuses that record's identity and
   ServiceAccount: one kubeconfig identity per person and cluster.
+- **One ServiceAccount per person** (independent qualification B1). A subject-bound record's ServiceAccount name is
+  derived from the subject, never from the Console identity. An identity's live records on a cluster belong to one
+  subject: if a `subjects.json` identity is pointed at another person while the earlier person still holds live
+  records there, a new assignment is refused (`IDENTITY_REASSIGNED`) and access never moves. Migration 036 enforces
+  the same in PostgreSQL: a live ServiceAccount never spans two subjects.
 - Records created before UAM-3a carry no subject. They keep their identity and ServiceAccount and match by identity,
-  exactly as before: no re-keying.
+  exactly as before: no re-keying. At the first UAM-3a assignment of that identity on the cluster they are bound to
+  the assigned person's subject (set once, audited `AssignmentReconciled`), so they never follow a re-pointed entry
+  afterwards.
 - A directory user must have signed in once (the directory entry must exist) before they can be assigned.
 - A directory user with Native Access but no Console access signs in to a session that holds only
   `native.kubeconfig` (D1). It lists and downloads their own kubeconfigs and releases no Console resource. A database
@@ -597,6 +604,17 @@ Credentials of one onboarded cluster:
   once. It keeps the writer and issuer only to confirm removals. The cluster is reported *Disabled* once every removal
   is confirmed; until then it is *Disable pending*, with the open items. The owner can always cut access at once by
   deleting namespace `openkubes-access` and the access setup.
+- **Super Admin withdrawal** (OK-269). Full administration is a separate ServiceAccount (`ok-super-admin`, bound to
+  `cluster-admin` only where the owner enabled it). Its kubeconfigs are withdrawn (queued `RevokePending`, anchors
+  deleted, tokens dead) when the account leaves Super Admin or is deactivated, when the cluster's switch is off
+  (Renew with full administration off: the owner's script deletes the binding and the ServiceAccount, and the
+  Console refuses a submission while either exists), or when the owner deletes the ServiceAccount. Kubeconfigs of
+  the person's ordinary assignments are not touched.
+- Removing one of a person's records while another live record on the cluster keeps the same ServiceAccount
+  removes only that record's RoleBindings; the kubeconfigs keep the remaining rights.
+- One Console process holds the owner's bootstrap tokens and the Console-managed profile set: wherever
+  Console-managed Native Access is possible, the chart runs one replica with the Recreate strategy
+  (independent qualification M1).
 
 ### 16.7 Editor boundary and its implications
 
@@ -672,3 +690,48 @@ It implies, and the documentation states:
   - restart, upgrade, rollback and the recovery fence.
 - An independent qualification of the exact candidate follows the lab. Merge, publication, rollout and each
   production cluster's onboarding need separate founder approval.
+
+### 16.12 Qualification record (2026-12-30)
+
+Final candidate: Console 1.4.0 at ok-console commit `56369e0` (branch `console/uam-3a`, not merged or published).
+Evidence: the sealed UAM-3a final qualification record in the program evidence store.
+
+- **Independent qualification** (an agent outside this workstream, not Codex):
+  - `5fe4b5a`: NO-GO. B1 blocker: after a `subjects.json` identity was re-pointed, two people could share one
+    ServiceAccount. M1: the chart did not guarantee a single Console process. M2: Renew could not withdraw full
+    administration. Plus minors.
+  - `b93c331`: GO with conditions.
+  - `8f566d5`: GO.
+  - `56369e0`: GO.
+- **Corrections** after the review: B1 (§16.4), M1 and M2 (§16.6), minors m2–m8.
+- **Two lab findings, both fixed before the final candidate:**
+  - after an outage longer than the token lifetime, readiness said *credentials missing* instead of *expired*;
+  - the browser Renew form did not offer the full-administration switch.
+- **Lab** (disposable Local, Pull and Outbound k3s clusters and Keycloak; all on the final candidate unless noted):
+  - expiry after an outage longer than the renewal window: all managed clusters *Degraded, credentials expired*;
+    no kubeconfig; a removal requested during the outage stays pending. Expiry and the three Renews ran on
+    `0e46631`; the code paths are identical in `56369e0`;
+  - Renew of every managed cluster (also browser-driven); the pending removal is confirmed after Renew;
+  - OK-269: Super Admin withdrawal through a role change (within 60 s) and through Renew with full administration
+    off (binding and ServiceAccount removed, earlier kubeconfig dead, no new one);
+  - Keycloak username and email change: the renamed person keeps their access. A new person with the old username
+    and email gets no session, no Native Access and no kubeconfig, and the records stay bound to the subject;
+  - OK-275: the cluster-specific audience is kept on Renew; a wrong audience is refused by the script before
+    anything is applied;
+  - removal while a cluster is unreachable: requested, never reported removed; confirmed once the cluster is back;
+  - restart, rollback to 1.3.0 (migrations replay; Console-managed clusters closed, profile files work), forward;
+  - one Console process: Recreate, one replica.
+- **Tests:**
+  - fresh-database PostgreSQL suite: 330 passed, 3 skipped;
+  - the non-PostgreSQL suite fails no test that the unchanged 1.3.0 baseline passes, in four reproducible runs;
+  - migration replay on a real 1.3.0 database: upgrade, replay, rollback, forward, and the pending removal survives.
+- **Accepted residuals, recorded in the release-readiness report:**
+  - records created before 1.4.0 are bound at their first 1.4.0 assignment (remove an earlier re-pointed entry's
+    access first);
+  - the 036 subject trigger stays active after a rollback;
+  - the chart uses Recreate for every Local-identity installation;
+  - submission verification still runs inside the code transaction;
+  - drift is checked at each submission, not continuously;
+  - UI notes E1–E3.
+- **Still open:** the Editor implications (§16.7) need the founder's explicit acceptance. Merge, publication, rollout
+  and each production cluster's onboarding need separate founder approval.
