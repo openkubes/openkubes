@@ -190,10 +190,14 @@ implementation detail derived from these concepts (§8). Administrators never ed
 ## 8. Authorization function and module matrix (D8)
 
 `can(user, action, target)` is the only decision point. Derived internal permissions remain for contract compatibility:
-- `inventory.all` is **not** derived from assignments (amended with M2). An assignment on *all clusters* with *all
-  namespaces* releases the whole tenant view in the release filter, exactly as `inventory.all` does there, but unlocks
-  nothing beyond viewing (no App Catalog lifecycle scope, no protected-namespace administration). `inventory.all`
-  stays a Super Admin and mapping-file permission.
+- `inventory.all` is **not** derived from assignments (amended with M2; tightened at release review). An assignment on
+  *all clusters* with *all namespaces* releases exactly what an all-namespaces assignment on each cluster releases:
+  every cluster's whole observed view, but no installation-wide totals, placements, Cluster API lifecycle or evidence
+  beyond each cluster's observation. It unlocks nothing beyond viewing (no App Catalog lifecycle scope, no
+  protected-namespace administration). `inventory.all` stays a Super Admin and mapping-file permission.
+- Permissions that only Console access gives a request (`platform.read`, `clusters.read`, `evidence.read`) are honoured
+  only where the release filter applies. Routes that check a permission without it (the OIDC kubeconfig and its
+  availability, the cluster dry-run) refuse them: Console access never yields a kubeconfig (D5).
 - See all clusters opens the same display-only status block as `visibility.all` in the mapping file, for Local and
   federated users.
 
@@ -352,8 +356,8 @@ all or selected namespaces → Viewer:
 **M2: clusters (implemented locally and functionally qualified in the lab, 2026-12-30; not released).**
 - *All clusters* (D3): one grant covers every activated cluster, including clusters registered later, with no further
   change. It combines with cluster grants (most permissive scope per namespace). Stored as cluster `*` (migration 034,
-  additive); a cluster can never be named `*`. All clusters with all namespaces shows the whole installation in the
-  Console views without `inventory.all` (§8).
+  additive); a cluster can never be named `*`. All clusters with all namespaces shows every cluster's whole observed view
+  without `inventory.all` (§8).
 - *See all clusters* (D7): a per-user switch, audited per real change, for Local and federated users. It adds the
   display-only status rows of v1.2.7 `visibility.all` and nothing else. The mapping-file path is unchanged.
 - Both are ignored while Console access is paused after a database recovery (§11).
@@ -395,6 +399,14 @@ an actor recheck for federated rows, delivered together. Until then federated ad
 **UAM-1 scope after these decisions:** M1, M2, M4 and M6 complete it. Later phases: UAM-2 (Disable and Retire for
 federated users, step-up, guards, federated Super Admin), UAM-3 (Native Access everywhere, keyed by the directory
 entry), UAM-4 (groups), UAM-5 (modules, including scoped OKAI).
+
+**Release review (2026-12-30, Console 1.3.0 candidate).** An independent read-only review of the whole UAM-1 change
+found no critical or high finding and three medium ones, fixed with a test each that fails without its fix: (1) a session
+whose cluster permission came only from Console access could fetch the OIDC kubeconfig of a Pull cluster with a profile
+(§8); (2) Resume and Move aborted where the control functions are restricted to the runtime role; (3) All clusters with
+all namespaces released the unfiltered snapshot (§8). Recorded as known limitations instead: a volume-snapshot restore of
+the same instance keeps the database identity and is not detected by the fence; directory names come from identity
+provider claims; the directory lists up to 2,000 single sign-on users.
 
 **UAM-1 consolidated qualification (2026-12-30, same lab, candidate after M6).** M2, M4 and M6 through the Console UI on the
 founder-accepted database (migrations 034 and 035): a mapped reader assigned, moved, removed from `subjects.json` and
