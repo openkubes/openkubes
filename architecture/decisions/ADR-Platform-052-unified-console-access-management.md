@@ -351,17 +351,33 @@ all or selected namespaces → Viewer:
 - An M1 build reads an All-clusters grant as a cluster that does not exist (fail closed) and ignores the switch;
   v1.2.7 ignores both tables.
 
-**Remaining UAM-1 milestones (each a separate, founder-accepted step, still user → clusters → namespaces → role):**
-- **M3 Editor:** the Editor level on Console access, with the Editor boundary and protected namespaces. Console write
-  actions still run as the user's own Kubernetes identity, so they need the user's separate Native Access assignment
-  (D5).
-- **M4 Access view:** one per-user view that shows Console access and Native Access side by side and manages each
-  separately. It replaces neither assignment.
-- **M5 OKAI scope:** OKAI investigations limited to the user's Console access scope (D8). App Catalog follows the same
-  decision when its lifecycle actions are opened to non-administrators.
+**M4: access per user (implemented locally and functionally qualified in the lab, 2026-12-30; not released).** Users →
+Console access lists, for every user, their Cluster access (Native Access, kubeconfig) read-only beside their Console
+access, including users with Cluster access only. Cluster access is managed only in its own panel (D5); the summary
+follows every change there. A configuration-mapped user is never listed as waiting for access.
+
+**Open for a founder decision before M3 and M5:**
+- **M3 Editor.** Today the only Console write action is the App Catalog lifecycle. It already runs as the user's own
+  Kubernetes identity, from their Native Access assignment, and Kubernetes RBAC decides. With D5 (separate assignments),
+  a Console *Editor* level could therefore only *restrict* what Native Access Editor already allows; it cannot add a
+  capability. Options:
+  1. Recommended: Console access keeps one role, Viewer. "Editor" is the Native Access level (v1.2.7, unchanged), shown
+     per user since M4. Revisit when a Console write action exists that does not run as the user's Kubernetes identity.
+  2. A Console Editor level required in addition to Native Access for Console write actions. This narrows v1.2.7
+     behaviour for existing Native Access holders unless they are exempted (F3).
+  3. Console write actions run by a Console-owned writer identity on a Console Editor grant. This contradicts
+     "Kubernetes RBAC stays the only authority" and needs a new security decision.
+- **M5 OKAI scope.** Opening OKAI investigations to users without `inventory.all` means restricting every data source an
+  investigation reads to the user's grants, inside the OKAI workstream's own code (separately owned). The UAM side (the
+  authorization gate) is small; the OKAI side needs its owner. Until then OKAI stays for `inventory.all` holders, as in
+  v1.2.7.
 
 **Later, outside the UAM-1 milestones:** federated Super Admin; moving existing `subjects.json` subjects onto
 assignments through an explicit, audited transfer (§10).
+
+**M4 functional qualification (2026-12-30, same lab).** A mapped federated user with Native Access and no Console access,
+and users with Console access only, on the Users page; the lab found that a mapped user who has signed in was not
+matched (fixed by carrying the Cluster access identity in the view, not by the opaque key).
 
 **M2 functional qualification (2026-12-30, same lab).** Through the Console UI: All clusters with a selected namespace on
 Local, Pull and Outbound clusters; extension to all namespaces (the whole installation, still no administration and
@@ -384,5 +400,5 @@ by the recovery fence until a Super Admin reviewed and resumed.
   clusters with all namespaces sees them (M2).
 - Cluster registration keeps requiring a configuration-mapped subject with `clusters.register`.
 
-**Estimate.** M1 and M2 each took about one engineering session, including tests and lab qualification. M3–M5 are
-about 4–6 development days plus qualification; Editor is the largest part.
+**Estimate.** M1, M2 and M4 each took about one engineering session, including tests and lab qualification. M3 and M5
+depend on the decisions above.
