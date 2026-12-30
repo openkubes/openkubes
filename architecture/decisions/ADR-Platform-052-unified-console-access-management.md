@@ -4,6 +4,9 @@
 **Status:** Accepted, under architecture authority delegated by the founder (2026-12-30). This record grants no
 implementation, migration or release authorization. Each roadmap phase is enabled only after its qualification
 evidence (§12) is recorded.
+**Refined:** 2026-12-30, after the founder's direction on this record (decisions F1–F4 below) and the first
+implementation milestone (§15).
+**Release:** a dedicated UAM release workstream, provisionally Console v1.3.0, not bundled with OK-270 or BYOH.
 **Tracking:** OK-274 (umbrella), OK-277 (central management)
 **Supersedes in part:**
 - ADR-Platform-046:
@@ -51,12 +54,19 @@ The shipped model cannot do this:
 - **Disconnected lifecycle.** Disable does not withdraw assignments, federated users cannot be disabled in the Console,
   deletion does not exist, and there is no group mapping.
 
+**Founder decisions on this record (2026-12-30):**
+- **F1.** A federated user entry is created automatically after successful authentication, with no access by default.
+- **F2.** Retired identities and historical audit attribution are preserved. Privacy erasure and retention are a separate
+  decision.
+- **F3.** Migration preserves every existing user's effective permissions. No user is silently downgraded or elevated.
+- **F4.** UAM ships in its own release workstream, provisionally Console v1.3.0.
+
 ## 2. Decision summary
 
 | # | Decision |
 |---|---|
 | D1 | **One user directory** in PostgreSQL for Local and federated users. A federated user is recorded at first successful sign-in, with no access, or imported from declarative configuration. |
-| D2 | **Two platform roles:** **Super Admin** and **User**, for both identity types. Legacy *Administrator* and *Reader* are migrated (§10). |
+| D2 | **Two platform roles:** **Super Admin** and **User**, for both identity types. Legacy Local *Administrator* and *Reader* accounts keep their exact effective permissions (F3, §10). |
 | D3 | **One access assignment:** user × cluster (one, several or *all clusters*) × namespaces (*all* or a selected list) × access level (**Viewer** or **Editor**). It is stored in PostgreSQL, audited, and effective on the next request without a restart. |
 | D4 | **Console resource access is authorized by the Console** from assignments, on observed data the cluster owner already released through the Producer. Per-user Kubernetes SAR is no longer used for Console views. |
 | D5 | **Native Kubernetes Access is an independent, optional switch on an assignment** ("Allow kubeconfig"). It is available only on clusters whose owner completed access setup. Kubernetes RBAC stays the only authority for Kubernetes API access. |
@@ -84,9 +94,11 @@ implementation detail derived from these concepts (§8). Administrators never ed
   - a new directory table keyed by `(provider, subject)`, never by email or display name (INV-037-4);
   - it holds a Console UUID, display name, email (display only), state, platform role, the See-all-clusters option,
     owner (`console` or `declarative`), and the first and last sign-in.
-- **Recording:**
+- **Recording (F1):**
   - Any user authenticated by the configured OIDC client is recorded at first sign-in with role User and no
-    assignments, and sees "No access yet".
+    assignments.
+  - Without any assignment the sign-in creates no session; the user sees "No access yet". After the first assignment
+    the next sign-in creates a session. A subject already listed in the mapping file signs in exactly as before.
   - Authentication is not authority (INV-037-2).
   - Restricting who may authenticate stays the identity provider's job, through client access policy.
   - The directory is capped (10,000 entries, the same as the mapping file). Never-assigned entries are hidden by default.
@@ -153,11 +165,13 @@ implementation detail derived from these concepts (§8). Administrators never ed
   - for a namespaced row, the assignment covers the namespace;
   - for a cluster-scoped row, an assignment with *all namespaces* covers the cluster.
 - **Evaluation:**
-  - Server-side, on every request, from PostgreSQL. An in-process cache is invalidated by one installation-wide access
-    revision.
-  - The revision is incremented in the same transaction as every change. Changes take effect on the next request: no
-    restart, no new sign-in.
-  - Sessions carry identity and assurance, not authority (INV-038-7).
+  - Server-side, on every request, from PostgreSQL: one indexed read of the user's active assignments, with no cache.
+    Changes therefore take effect on the next request: no restart, no new sign-in, and no access-revision counter.
+  - The read permissions an assignment implies are derived for that request only and never stored in the session.
+    Sessions carry identity and assurance, not authority (INV-038-7).
+  - A failed read grants nothing.
+  - If a cache is ever introduced, it must be invalidated by a revision incremented in the same transaction as every
+    change.
 - **Rationale for dropping per-user SAR on Console views:**
   - The Console displays observed state that the cluster owner already chose to release through the Producer's
     read-only, closed-field inventory.
@@ -207,22 +221,27 @@ implementation detail derived from these concepts (§8). Administrators never ed
 ## 10. Declarative configuration and migration (D11)
 
 **OIDC subject mapping (`subjects.json`):**
-- Still accepted.
-- Each entry becomes a `declarative`-owned directory entry, read-only in the UI, re-read per request and imported
-  idempotently.
-- Translation:
-  - `inventory.all` → Viewer on all clusters, all namespaces;
-  - `visibility.all` → See all clusters;
-  - `okai.settings.manage`, `security.settings.manage` and `catalog.sources.manage` → Super Admin, only together with
-    the MFA rule;
-  - `clusters.read` alone → User.
-- An installation can remove the file once all entries are Console-owned. Ownership moves by explicit, audited transfer
-  (GitOps-optional amendment, decision 2).
+- Still accepted, and still the authority for what it grants.
+- Its entries are **not copied** into the database. They are read from configuration and shown as configuration-owned,
+  read-only entries. Console assignments for the same subject only add to the mapping's permissions; they never remove
+  any.
+- Moving an entry to Console ownership is an explicit, audited transfer (GitOps-optional amendment, decision 2), not an
+  automatic import. The transfer must preserve the entry's effective permissions (F3). For example, `inventory.all`
+  becomes Viewer on all clusters and all namespaces, and settings permissions become Super Admin with the MFA rule.
+  The file can be removed once all entries are Console-owned.
 
-**Local roles:**
-- Reader → User.
-- Administrator → User with Viewer on all clusters and all namespaces. User management becomes Super Admin only.
-- Super Admin unchanged.
+**Local roles (F3):**
+- Reader, Administrator and Super Admin keep their exact effective permissions. UAM-1 changes no Local role.
+- Any later consolidation into Super Admin/User must map each account to equal effective permissions, or ask for an
+  explicit founder decision. It must never downgrade or elevate silently.
+
+**Withdrawal safety: a migration or rollback never restores withdrawn access.**
+- A revoked assignment is final. The database refuses to change it, so granting again creates a new, audited record.
+- Nothing is imported automatically, so no replay can recreate a withdrawn grant.
+- Rollback to the previous release ignores the new tables. The only effect is that database-granted access stops
+  (fail closed). Rolling forward again shows exactly the assignments that were active, and withdrawn ones stay
+  withdrawn.
+- The mapping file and existing Cluster access records keep their own lifecycle and are not changed by UAM-1.
 
 **Existing Cluster access records** become assignments with Allow kubeconfig on, keeping their ServiceAccount UID
 fencing.
@@ -242,7 +261,7 @@ fencing.
   - Enable restores them.
 
   For federated users, Disable blocks sign-in even while the identity provider still accepts the user.
-- **Retire:** a tombstone, as specified by the reviewed Local account retirement amendment draft (to be filed with phase UAM-2), extended to federated users.
+- **Retire:** a tombstone, as specified by the reviewed Local account retirement amendment draft (to be filed with phase UAM-2), extended to federated users. Retired identities and historical audit attribution are preserved (F2); privacy erasure and retention are decided separately.
   - Assignments are withdrawn and secrets scrubbed.
   - Identifiers and names stay reserved.
   - A retired federated subject is not re-created by sign-in until a Super Admin reactivates it.
@@ -260,7 +279,7 @@ fencing.
 1. **Authorization truth table:** generated tests over role × scope × kind × module (§8), including negative cases.
 2. **HTTP tests per route:** assignment and withdrawal visible on the next request with no restart; Disable ends access
    immediately.
-3. **PostgreSQL integration:** migrations, concurrent administrators, audit atomicity, revision bump, and the previous
+3. **PostgreSQL integration:** migrations, concurrent administrators, audit atomicity, final revocation, and the previous
    image on the new schema.
 4. **End to end:** Local, Pull and Outbound clusters on disposable infrastructure, with Local and federated users (with
    MFA), Allow kubeconfig on and off independently, and the founder acceptance script.
@@ -288,3 +307,39 @@ fencing.
 - **Custom roles and permission editor.** Rejected for now (KISS). Two roles and two levels cover the use case.
 - **`clusters.read` implies tenant-wide visibility.** Rejected by the founder (2026-12-30). See all clusters stays
   explicit.
+
+## 15. Implementation milestones
+
+**M1: the founder's original requirement (implemented and tested locally, 2026-12-30; not released).** User → cluster →
+all or selected namespaces → Viewer:
+- A Local Super Admin assigns and revokes Console resource access for a Local or federated user on any activated Local,
+  Pull or Outbound cluster.
+- No Secret edit, no Console restart, no Native Access prerequisite.
+- Federated users are recorded at first sign-in (F1).
+- Viewer with *all namespaces* releases the cluster's whole observed view, cluster-scoped kinds included. Viewer with
+  selected namespaces releases those namespaces only.
+- Native Access (Cluster access, kubeconfig) is unchanged and managed separately.
+- Storage (migration 033, additive): `ok_console.federated_users`, `ok_console.console_access_grants` (one active grant
+  per user and cluster; Revoked is final) and the append-only `ok_console.console_access_audit`.
+
+**Deferred from M1 to the rest of UAM-1:**
+- Editor;
+- the *All clusters, including future ones* option;
+- the See-all-clusters switch in the UI;
+- OKAI and App Catalog on the common decision;
+- federated Super Admin;
+- the Allow-kubeconfig switch on an assignment.
+
+- the *Access* page that replaces the separate Console access and Cluster access panels;
+- moving existing `subjects.json` subjects onto assignments through an explicit, audited transfer (§10);
+- live qualification on real Pull and Outbound clusters. M1 is covered by integration tests against the real Console
+  server and PostgreSQL, with fixture snapshots for the clusters.
+
+**M1 implementation notes:**
+- Unmapped federated users get no session until a grant exists. After the first grant they sign in again; later grant
+  changes apply on the next request.
+- Restricted users see no metrics. This is the same rule as v1.2.7 Native Access assignments.
+- Cluster registration keeps requiring a configuration-mapped subject with `clusters.register`.
+
+**Estimate.** M1 took about one engineering night, including tests. The remaining UAM-1 scope is about 6–9
+development days plus qualification. Cluster-wide Editor (Kubernetes RBAC) and the Access page are the largest parts.
