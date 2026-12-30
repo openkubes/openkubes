@@ -3,6 +3,7 @@
 **Date:** 2026-08-21
 
 **Status:** Proposed
+**Superseded in part by:** [ADR-Platform-052 Unified Console Access Management](ADR-Platform-052-unified-console-access-management.md) (2026-12-30); see its "Supersedes in part" list.
 
 **Extends:** ADR-Platform-036
 

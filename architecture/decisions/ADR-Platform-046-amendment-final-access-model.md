@@ -1,6 +1,7 @@
 # ADR-Platform-046 amendment · Final access model: Super Admin and Developer
 
 **Date:** 2026-12-26
+**Superseded in part by:** [ADR-Platform-052 Unified Console Access Management](ADR-Platform-052-unified-console-access-management.md) (2026-12-30); see its "Supersedes in part" list.
 **Status:** Accepted by founder decision ("Final Simplified Access Model", decisions D1–D6, 2026-12-26).
 Amends ADR-Platform-046 D-046-4, §4 and §4.1, the two-role amendment and the GitOps-optional amendment where they
 limit direct assignments to one namespace and the Viewer preset. Everything else is unchanged.

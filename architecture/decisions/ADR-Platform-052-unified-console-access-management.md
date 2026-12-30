@@ -1,0 +1,290 @@
+# ADR-Platform-052: Unified Console Access Management
+
+**Date:** 2026-12-30
+**Status:** Accepted, under architecture authority delegated by the founder (2026-12-30). This record grants no
+implementation, migration or release authorization. Each roadmap phase is enabled only after its qualification
+evidence (§12) is recorded.
+**Tracking:** OK-274 (umbrella), OK-277 (central management)
+**Supersedes in part:**
+- ADR-Platform-046:
+  - D-046-2, for Console views only;
+  - D-046-4, the cluster-scope prohibition, for one pinned read-only role;
+  - §3.2, group capture;
+  - "deletion is future behaviour".
+- ADR-Platform-046 amendment "Final access model": decision 3 (rows released by per-user LSAR/SSAR) and decision 7
+  (no ClusterRoleBindings).
+- ADR-Platform-049 amendment "Default resource inventory": decision 3 (R1 for Console views).
+- ADR-Platform-037: INV-037-1 (Local accounts for bootstrap and break-glass only).
+
+**Preserved:**
+- ADR-046 standalone installation amendment;
+- GitOps-optional amendment (one contract, two paths, explicit ownership);
+- protected namespaces, presets, admission guard and Editor boundary;
+- tenant isolation;
+- ADR-038 sessions;
+- ADR-049 data-release rules;
+- the v1.2.7 `visibility.all` behaviour.
+
+---
+
+## 1. Context
+
+The primary use case is simple. An administrator:
+1. selects a Local or federated (for example Keycloak) user;
+2. selects one or more clusters;
+3. chooses all namespaces or specific ones;
+4. assigns an access role.
+
+The administrator should not need to know about internal permissions, OIDC mapping files, native access profiles or
+cluster connectivity.
+
+The shipped model cannot do this:
+- **Two disconnected sources of authority.** Local users get permissions from a role in PostgreSQL, managed in the UI.
+  Federated users get them from a static subject-mapping Secret: no UI, no audit, and a Console restart for every grant.
+- **Visibility coupled to Kubernetes access provisioning.** Console resource visibility (R1) requires a per-user
+  Kubernetes principal on the target cluster, verified by LSAR/SSAR. A cluster without the optional access components
+  (issuer and writer) can never be assigned. Federated users on remote clusters therefore cannot be given read access
+  without per-cluster privileged setup.
+- **No scoped cluster-wide read.** Nodes, PersistentVolumes and StorageClasses are visible only with the unrestricted
+  `inventory.all`, which also gates Ask OKAI.
+- **Asymmetric administration.** Users, assignments and settings can be administered only by Local accounts.
+- **Disconnected lifecycle.** Disable does not withdraw assignments, federated users cannot be disabled in the Console,
+  deletion does not exist, and there is no group mapping.
+
+## 2. Decision summary
+
+| # | Decision |
+|---|---|
+| D1 | **One user directory** in PostgreSQL for Local and federated users. A federated user is recorded at first successful sign-in, with no access, or imported from declarative configuration. |
+| D2 | **Two platform roles:** **Super Admin** and **User**, for both identity types. Legacy *Administrator* and *Reader* are migrated (§10). |
+| D3 | **One access assignment:** user × cluster (one, several or *all clusters*) × namespaces (*all* or a selected list) × access level (**Viewer** or **Editor**). It is stored in PostgreSQL, audited, and effective on the next request without a restart. |
+| D4 | **Console resource access is authorized by the Console** from assignments, on observed data the cluster owner already released through the Producer. Per-user Kubernetes SAR is no longer used for Console views. |
+| D5 | **Native Kubernetes Access is an independent, optional switch on an assignment** ("Allow kubeconfig"). It is available only on clusters whose owner completed access setup. Kubernetes RBAC stays the only authority for Kubernetes API access. |
+| D6 | **Cluster-wide read:** an assignment with *all namespaces* includes cluster-scoped resources in the Console. With Kubernetes access, such an assignment (Viewer or Editor) gets one pinned, read-only ClusterRole through a Console-managed ClusterRoleBinding. |
+| D7 | **"See all clusters"** (the v1.2.7 `visibility.all` display rows) becomes a per-user option for both identity types, managed in the UI. It never grants resource access. |
+| D8 | **Every module uses one authorization function:** role + assignments → `can(user, action, cluster, namespace, kind)`. |
+| D9 | **Lifecycle:** Disable and Retire for both identity types. Retire is a tombstone that withdraws assignments and keeps identifiers and audit. |
+| D10 | **Groups:** a federated group can hold assignments (later phase). Groups never confer Super Admin. |
+| D11 | **Declarative configuration stays supported:** the OIDC subject mapping and future `AccessAssignment` documents. Entries from these sources are owned by them and read-only in the UI. |
+
+## 3. Concepts (the only ones an administrator sees)
+
+- **User.** A Local account or a federated user, shown in one list with a source badge, status and last sign-in.
+- **Platform role.** Super Admin (administers the installation) or User (sees only what is assigned).
+- **Access assignment.** Clusters, namespaces and level, plus the optional *Allow kubeconfig* switch.
+- **See all clusters.** Status-only rows for clusters the user is not assigned to.
+
+Internal permissions (`platform.read`, `clusters.read`, `evidence.read`, `inventory.all`, `visibility.all`, …) remain an
+implementation detail derived from these concepts (§8). Administrators never edit them.
+
+## 4. Directory (D1)
+
+- **Local users:** `ok_identity.accounts` (existing).
+- **Federated users:**
+  - a new directory table keyed by `(provider, subject)`, never by email or display name (INV-037-4);
+  - it holds a Console UUID, display name, email (display only), state, platform role, the See-all-clusters option,
+    owner (`console` or `declarative`), and the first and last sign-in.
+- **Recording:**
+  - Any user authenticated by the configured OIDC client is recorded at first sign-in with role User and no
+    assignments, and sees "No access yet".
+  - Authentication is not authority (INV-037-2).
+  - Restricting who may authenticate stays the identity provider's job, through client access policy.
+  - The directory is capped (10,000 entries, the same as the mapping file). Never-assigned entries are hidden by default.
+- **Pre-provisioning:** by exact subject, through the CLI/API and declarative configuration. The UI offers it as an
+  advanced option. Assigning by mutable username or email is not supported.
+
+## 5. Platform roles (D2)
+
+- **Super Admin:**
+  - everything in the tenant: all clusters, namespaces and kinds;
+  - manages users, roles, assignments, settings, registrations and OKAI;
+  - for both identity types.
+- **Super Admin requirements:**
+  - **Possession factor:** Local accounts use TOTP. Federated sessions must present a signed `amr` containing `otp`.
+    Without it, the session acts as a User until the next qualifying sign-in.
+  - **Fresh authentication** (≤ 15 minutes) for administrative writes. Federated step-up uses
+    `prompt=login`/`max_age`.
+  - **No self-grant.** Nobody changes their own role or assignments.
+  - **Last-Super-Admin guard** across both identity types.
+  - **Recovery** stays the attended `kubectl exec … recover` path (standalone amendment).
+  - **Groups never confer the role.**
+- **User:** nothing beyond their assignments and the See-all-clusters option.
+
+## 6. Access assignments (D3, D6)
+
+| Field | Values |
+|---|---|
+| User | One user (a group target follows in a later phase) |
+| Clusters | One or more clusters, or **All clusters**, which includes clusters registered later |
+| Namespaces | **All namespaces**, or a **selected list** |
+| Level | **Viewer** or **Editor** |
+| Allow kubeconfig | Off by default; can be switched on only where the cluster's Kubernetes access is *Ready* |
+
+**Console semantics:**
+- **Viewer, all namespaces:** every namespaced row on the cluster, including protected namespaces, plus cluster-scoped
+  kinds (Nodes, PersistentVolumes, StorageClasses, Namespaces).
+- **Viewer, selected namespaces:** rows in those namespaces only, with no cluster-scoped kinds.
+- **Editor:** the Viewer visibility of its scope, plus Console write actions in its namespaces as they ship. Such actions
+  run as the user's own Kubernetes identity, so they also need Allow kubeconfig.
+  - Editor can never target a protected namespace.
+  - *All namespaces* for Editor means every non-protected namespace that meets the Editor boundary (final access model,
+    decision 6).
+- **Union:** several assignments combine, with the most permissive scope per namespace.
+- **Never released by inventory:** Secrets and ConfigMaps (ADR-049 amendment, decision 2).
+
+**Kubernetes semantics (with Allow kubeconfig):** the existing direct path is reused.
+- One Console-managed ServiceAccount per user and cluster.
+- RoleBindings to the pinned Viewer or Editor ClusterRoles per namespace. *All namespaces* is reconciled continuously.
+- **New:** an assignment (Viewer or Editor) with *all namespaces* additionally gets one ClusterRoleBinding to the pinned
+  `openkubes-access-cluster-viewer` ClusterRole.
+  - Its rules: get/list/watch on Nodes, Namespaces, PersistentVolumes, StorageClasses, and the namespaced kinds of the
+    Viewer preset in all namespaces.
+  - Never Secrets, never write verbs.
+  - The writer may `bind` only that ClusterRole, and the admission guard rejects any other ClusterRoleBinding.
+  - This is the one read-only cluster-scope preset; any other cluster-scope grant still needs a separate decision.
+- Turning Allow kubeconfig off removes the Kubernetes objects and revokes issued kubeconfigs. Console access is
+  unchanged.
+
+## 7. Console resource authorization (D4)
+
+- A row is released when **all** hold:
+  - the cluster is in the session tenant;
+  - the user is Super Admin, **or** an active assignment covers the cluster;
+  - for a namespaced row, the assignment covers the namespace;
+  - for a cluster-scoped row, an assignment with *all namespaces* covers the cluster.
+- **Evaluation:**
+  - Server-side, on every request, from PostgreSQL. An in-process cache is invalidated by one installation-wide access
+    revision.
+  - The revision is incremented in the same transaction as every change. Changes take effect on the next request: no
+    restart, no new sign-in.
+  - Sessions carry identity and assurance, not authority (INV-038-7).
+- **Rationale for dropping per-user SAR on Console views:**
+  - The Console displays observed state that the cluster owner already chose to release through the Producer's
+    read-only, closed-field inventory.
+  - Mirroring Kubernetes RBAC per user forced a per-user principal on every cluster, coupled visibility to optional
+    privileged setup, and needed issuer LSAR rights.
+  - It also left a cache window that allows access after a revoke (OK-269), and made remote clusters unassignable.
+  - Kubernetes RBAC stays authoritative wherever Kubernetes is actually accessed: kubeconfig, and Console actions
+    executed with the user's identity.
+  - The Console shows a user exactly what an administrator assigned to them.
+- **Preserved:** fail-closed behaviour (unknown, ambiguous or unavailable state releases nothing); tenant isolation; the
+  hidden-target rule; data release rules; bounded responses.
+
+## 8. Authorization function and module matrix (D8)
+
+`can(user, action, target)` is the only decision point. Derived internal permissions remain for contract compatibility:
+- `inventory.all` holds exactly when the user is Super Admin, or has a Viewer or Editor assignment on *all clusters* with
+  *all namespaces*.
+- `visibility.all` holds exactly when See all clusters is on.
+
+| Module / action | User (Viewer scope) | User (Editor scope) | Super Admin |
+|---|---|---|---|
+| Platform Overview | Totals over assigned scope | same | Tenant |
+| Clusters list | Assigned clusters, plus status rows if See all clusters | same | All |
+| Cluster detail, Resource Explorer, Resource Map, Virtual Machines, Evidence, add-on pages | Scope | Scope | All |
+| Ask OKAI investigation | Targets in scope | same | All |
+| OKAI provider settings | — | — | Yes (fresh MFA) |
+| Get kubeconfig | Where Allow kubeconfig is on | same | Same rule (owner-authorized admin binding unchanged) |
+| App Catalog browse | Yes | Yes | Yes |
+| App Catalog install / upgrade / uninstall | — | In scope, as own Kubernetes identity | Same rule |
+| App Catalog sources | — | — | Yes |
+| GitOps / Skills-as-Code (contract for OK-270) | View in scope | Propose in scope | Approve and apply |
+| Register / deregister clusters, access setup status | — | — | Yes |
+| Users, roles, assignments, credentials | — | — | Yes (fresh MFA, no self-change) |
+| Security, platform and session settings | — | — | Yes (fresh MFA) |
+
+## 9. Kubernetes access readiness (D5)
+
+- **Per-cluster status:** *Ready*, *Not set up* (with the owner's setup instructions) or *Degraded*.
+- **No silent elevation** (final access model, decision 9): the owner still runs access setup with their own
+  credentials.
+- **Target state:** access setup hands its issuer and writer credentials to the Console through a one-time, attended
+  enrollment. They are stored sealed in PostgreSQL (existing issuer custody), so no Secret edit or Console restart is
+  needed.
+- The mechanism is identical for Local, Pull and Outbound clusters. Reachability and audience prerequisites (OK-275) are
+  checked and reported per cluster.
+
+## 10. Declarative configuration and migration (D11)
+
+**OIDC subject mapping (`subjects.json`):**
+- Still accepted.
+- Each entry becomes a `declarative`-owned directory entry, read-only in the UI, re-read per request and imported
+  idempotently.
+- Translation:
+  - `inventory.all` → Viewer on all clusters, all namespaces;
+  - `visibility.all` → See all clusters;
+  - `okai.settings.manage`, `security.settings.manage` and `catalog.sources.manage` → Super Admin, only together with
+    the MFA rule;
+  - `clusters.read` alone → User.
+- An installation can remove the file once all entries are Console-owned. Ownership moves by explicit, audited transfer
+  (GitOps-optional amendment, decision 2).
+
+**Local roles:**
+- Reader → User.
+- Administrator → User with Viewer on all clusters and all namespaces. User management becomes Super Admin only.
+- Super Admin unchanged.
+
+**Existing Cluster access records** become assignments with Allow kubeconfig on, keeping their ServiceAccount UID
+fencing.
+
+**Migrations:**
+- Additive. The previous release keeps running on the migrated schema (rollback reverts to the mapping file and the
+  previous rules).
+- Nothing is dropped until a later release.
+
+## 11. Lifecycle, audit and recovery (D9)
+
+- **Disable** (both identity types):
+  - takes effect at the next request;
+  - ends sessions;
+  - revokes kubeconfigs and Local Gateway credentials;
+  - suspends assignments and removes their Kubernetes objects, recording them for restoration;
+  - Enable restores them.
+
+  For federated users, Disable blocks sign-in even while the identity provider still accepts the user.
+- **Retire:** a tombstone, as specified by the reviewed Local account retirement amendment draft (to be filed with phase UAM-2), extended to federated users.
+  - Assignments are withdrawn and secrets scrubbed.
+  - Identifiers and names stay reserved.
+  - A retired federated subject is not re-created by sign-in until a Super Admin reactivates it.
+  - No hard delete exists in the product.
+- **Audit:** every directory, role, assignment, option and credential change, with actor, target, before/after and
+  owner, in the same transaction as the change, append-only.
+- **Recovery:**
+  - A PostgreSQL restore restores assignments.
+  - The reconciler re-converges Kubernetes objects: missing ones are re-created, and replaced ServiceAccounts are fenced
+    and reported (existing UID rule).
+  - Declarative sources re-import.
+
+## 12. Qualification (per phase, before enablement)
+
+1. **Authorization truth table:** generated tests over role × scope × kind × module (§8), including negative cases.
+2. **HTTP tests per route:** assignment and withdrawal visible on the next request with no restart; Disable ends access
+   immediately.
+3. **PostgreSQL integration:** migrations, concurrent administrators, audit atomicity, revision bump, and the previous
+   image on the new schema.
+4. **End to end:** Local, Pull and Outbound clusters on disposable infrastructure, with Local and federated users (with
+   MFA), Allow kubeconfig on and off independently, and the founder acceptance script.
+5. **Security negatives:** cross-tenant access, self-grant, group-to-Super Admin, stale session after Disable, an Editor
+   targeting a protected namespace, any ClusterRoleBinding other than the pinned cluster viewer.
+
+## 13. Consequences
+
+- One administration surface for every user. Federated access no longer needs Secret edits or restarts.
+- Console access and Kubernetes access are separate, and each is understandable on its own.
+- Remote clusters become assignable for Console access as soon as they report observed state.
+- **Accepted trade-off:**
+  - The Console can show a user observed rows that the user's own Kubernetes identity could not list.
+  - This is intentional: Console access is an administrator decision, and Kubernetes access remains Kubernetes'
+    decision.
+  - Sensitive kinds are never in the inventory.
+
+## 14. Alternatives considered
+
+- **Keep R1 (per-user SAR) and provision access components on every cluster.** Rejected: it couples read visibility to
+  privileged per-cluster setup, multiplies principals, keeps the stale-allow window, and blocks clusters whose API the
+  Console cannot reach.
+- **Keep federated authority in the mapping file and add a UI that edits the Secret.** Rejected: no per-change audit,
+  restarts, and a Secret-writing Console.
+- **Custom roles and permission editor.** Rejected for now (KISS). Two roles and two levels cover the use case.
+- **`clusters.read` implies tenant-wide visibility.** Rejected by the founder (2026-12-30). See all clusters stays
+  explicit.
