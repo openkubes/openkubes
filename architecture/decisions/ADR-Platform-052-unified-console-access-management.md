@@ -10,7 +10,8 @@ implementation milestone (§15).
 managed (D5 amended, founder direction); `inventory.all` is not derived from assignments (§8); M2 implemented (§15).
 **Founder decisions (2026-12-30, after M4):** Console access is Viewer-only (D3 amended); scoped OKAI is deferred as a
 mandatory future integration requirement (§8). Federated Super Admin moves to UAM-2 with step-up (§5, §15).
-**Release:** a dedicated UAM release workstream, provisionally Console v1.3.0, not bundled with OK-270 or BYOH.
+**Release:** UAM-1 ships as Console 1.3.0, a dedicated release not bundled with OK-270 or BYOH (release candidate
+prepared 2026-12-30; merge, publication and rollout each need founder approval).
 **Tracking:** OK-274 (umbrella), OK-277 (central management)
 **Supersedes in part:**
 - ADR-Platform-046:
