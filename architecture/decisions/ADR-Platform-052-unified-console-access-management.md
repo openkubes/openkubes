@@ -777,3 +777,55 @@ an upgrade preflight mandatory instead of changing product behaviour:
 
 The upgrade preflight keeps its name and its acknowledgement value `1.4.0` (§16.13). The value marks the boundary
 1.3.0 → 1.4.x, not the version installed.
+
+### 16.15 UAM-3b: cluster-wide read for All-namespaces assignments (2026-12-31)
+
+A requirements reconciliation found that an All-namespaces assignment did not give the cluster-wide read the original
+requirement named (`kubectl get pods -A`, namespaces, nodes). The founder approved completing the deferred UAM-3b
+(D7) for Console 1.5.0 with the existing mechanism, no new user-facing role and no redesign:
+
+- **Scope.** Every All-namespaces assignment, Viewer or Editor, Local or OIDC, gets read-only access across the
+  cluster through one Console-managed ClusterRoleBinding to the fixed ClusterRole `openkubes-access-cluster-viewer`.
+  Namespace-scoped Viewer and Editor behaviour is unchanged, and writing stays limited to qualifying namespaces.
+- **Option 2, narrowed.** The cluster viewer excludes Secrets, ConfigMaps, pod logs and (founder decision after the
+  qualification) KubeVirt VirtualMachines, whose cloud-init user data often carries credentials. It adds namespaces,
+  nodes, PersistentVolumes and StorageClasses to the Viewer kinds. The excluded kinds stay readable only through the
+  namespace presets in eligible namespaces.
+- **RBAC limitation.** Kubernetes RBAC grants whole objects and cannot hide fields. Pod and workload specifications,
+  including literal environment values, stay readable cluster-wide for all-namespaces assignments, protected
+  namespaces included; `kubectl get pods -A` is the requirement. Credentials belong in Secrets, and all namespaces is
+  for people who may see every workload specification. The access setup documentation says so.
+- **Writer guard.** The writer may create and delete only ClusterRoleBindings that bind its own ServiceAccounts to
+  the cluster viewer. Updates are refused, and RoleBindings may still reference only the presets. A cluster reports
+  cluster read as Ready only while the ClusterRole and the writer guard are exactly as rendered. Otherwise the binding
+  is skipped with a reason (setup update required, changed, or unknown).
+- **Lifecycle.** The ClusterRoleBinding follows the RoleBinding lifecycle: readback, repair, sweep of attributable
+  bindings, rollback, confirmed removal and the ServiceAccount fence. A removal is never reported complete without
+  Kubernetes confirming it, and no kubeconfig is issued while a leftover Console binding of the ServiceAccount exists.
+- **OK-294 adjusted.** Viewer for all namespaces is valid on a Ready cluster with no bindable namespace. Editor for all
+  namespaces on a Ready cluster with no Editor namespace is refused.
+- **Assignment form.** "All ready clusters" may be selected. Console access and Native Access stay separate
+  assignments; a combined form is deferred.
+- **Upgrade.** Console-managed clusters receive the new access setup by Renew; profile-file clusters by the owner
+  applying the access setup. Until then, access is unchanged and the Console asks for the setup update.
+- **Rollback acceptance gate.** Console 1.4.x does not know these bindings and leaves them in place. A binding then
+  keeps granting cluster read after its assignment is removed, and a person assigned again later receives it back
+  (same ServiceAccount name); both were reproduced in the lab. A rollback below 1.5.0 is accepted only after a gated
+  owner procedure: freeze assignment changes, roll back, delete the Console-managed ClusterRoleBindings on each
+  cluster (label `access.openkubes.io/managed-by=console`), verify none is left and no Console ServiceAccount can list
+  pods across namespaces, then lift the freeze. The deletion follows the rollback because a running 1.5.0 re-creates
+  the bindings of live assignments. The release notes must carry the gate.
+- **Can the existing mechanism prevent an unsafe rollback? Not completely.** `helm rollback` replays the stored
+  manifests and hooks of the earlier revision, and `helm upgrade` to an earlier chart renders that chart: a 1.5.0
+  chart guard or hook runs on neither path (the 1.4.0 preflight guard works only forward). Released 1.4.x code cannot
+  change. Kubernetes garbage collection cannot tie a cluster-scoped binding to a namespaced ServiceAccount. The writer
+  guard stays on the clusters after a rollback, and a guard rule taking the Console bindings as parameters could
+  refuse re-creating a ServiceAccount that a leftover binding names; but 1.4.x keeps a person's ServiceAccount while
+  another of their records remains, so that path would stay open, and the rule would be new admission logic. The gated
+  owner procedure is therefore the control.
+- **Qualification.** The candidate passed an independent review (fixes applied) and an isolated lab qualification on
+  real Kubernetes API servers: both upgrade paths, the writer guard's negative cases, a 16-case acceptance matrix,
+  parity with kubectl, lifecycle, rollback and roll-forward, and the UI. The VirtualMachine exclusion and the rollback
+  gate were requalified on the amended candidate, with VirtualMachine objects present. Full Cluster Administration
+  stays on hold.
+  Merge, publication and each production rollout need separate founder approval.
