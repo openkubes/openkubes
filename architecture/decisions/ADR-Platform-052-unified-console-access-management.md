@@ -15,7 +15,7 @@ prepared 2026-12-30; merge, publication and rollout each need founder approval).
 **Amendment (approved by the founder 2026-12-30, with requirements):** UAM-3a, Native Access on every registered
 cluster with attended owner onboarding, directory identities bound to provider, issuer and subject, a specified
 credential lifecycle, distinct revocation states, a cluster-specific audience and multi-cluster assignments (§16).
-Target release: Console 1.4.0 (OK-292).
+Target release: Console 1.4.0 (OK-292); delivered as Console 1.4.1 after the 1.4.0 publication failed (§16.14).
 **Tracking:** OK-274 (umbrella), OK-277 (central management)
 **Supersedes in part:**
 - ADR-Platform-046:
@@ -760,3 +760,20 @@ an upgrade preflight mandatory instead of changing product behaviour:
   argument loop, the permission list, an entry named like a directory identity, the connection rules), all closed;
   final verdict GO. The preflight was run against a real 1.3.0 database and in the lab against a 1.3.0 release.
   The guard was exercised in the lab: refused without the acknowledgement, upgraded with it, and 1.4.x needs none.
+
+### 16.14 Delivery release: Console 1.4.1 (2026-12-31)
+
+**1.4.0 failed publication.** It is not a supported release:
+- The founder signed and pushed `console-v1.4.0` (on ok-console `a80c78a`). Its publication failed the vulnerability
+  gate: GHSA-2xrw-5p2q-h55j (js-yaml before 4.3.3, HIGH, availability) was published hours before the tag.
+- The release workflow of the time pushed the image before scanning it. So an unsigned 1.4.0 image became public, and
+  no 1.4.0 chart was published.
+- The signed tag stays as it is.
+
+**1.4.1 contains UAM-3a unchanged.** It differs from 1.4.0 in two things:
+- js-yaml 4.3.3. App Catalog is the only runtime user of js-yaml.
+- A gate-first release workflow. Every platform of the image is scanned before anything is public, and exactly the
+  scanned image is signed, pinned by the chart and tagged.
+
+The upgrade preflight keeps its name and its acknowledgement value `1.4.0` (§16.13). The value marks the boundary
+1.3.0 → 1.4.x, not the version installed.
