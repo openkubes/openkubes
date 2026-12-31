@@ -12,6 +12,10 @@ managed (D5 amended, founder direction); `inventory.all` is not derived from ass
 mandatory future integration requirement (§8). Federated Super Admin moves to UAM-2 with step-up (§5, §15).
 **Release:** UAM-1 ships as Console 1.3.0, a dedicated release not bundled with OK-270 or BYOH (release candidate
 prepared 2026-12-30; merge, publication and rollout each need founder approval).
+**Amendment (approved by the founder 2026-12-30, with requirements):** UAM-3a, Native Access on every registered
+cluster with attended owner onboarding, directory identities bound to provider, issuer and subject, a specified
+credential lifecycle, distinct revocation states, a cluster-specific audience and multi-cluster assignments (§16).
+Target release: Console 1.4.0 (OK-292).
 **Tracking:** OK-274 (umbrella), OK-277 (central management)
 **Supersedes in part:**
 - ADR-Platform-046:
@@ -233,6 +237,7 @@ tests for out-of-scope clusters, namespaces and kinds. It is delivered with the 
   needed.
 - The mechanism is identical for Local, Pull and Outbound clusters. Reachability and audience prerequisites (OK-275) are
   checked and reported per cluster.
+- The approved design of states, onboarding, credential lifecycle and audience is §16 (UAM-3a).
 
 ## 10. Declarative configuration and migration (D11)
 
@@ -398,7 +403,7 @@ an actor recheck for federated rows, delivered together. Until then federated ad
 
 **UAM-1 scope after these decisions:** M1, M2, M4 and M6 complete it. Later phases: UAM-2 (Disable and Retire for
 federated users, step-up, guards, federated Super Admin), UAM-3 (Native Access everywhere, keyed by the directory
-entry), UAM-4 (groups), UAM-5 (modules, including scoped OKAI).
+entry; split into UAM-3a and UAM-3b, §16), UAM-4 (groups), UAM-5 (modules, including scoped OKAI).
 
 **Release review (2026-12-30, Console 1.3.0 candidate).** An independent read-only review of the whole UAM-1 change
 found no critical or high finding and three medium ones, fixed with a test each that fails without its fix: (1) a session
@@ -439,3 +444,319 @@ by the recovery fence until a Super Admin reviewed and resumed.
 - Cluster registration keeps requiring a configuration-mapped subject with `clusters.register`.
 
 **Estimate.** M1, M2, M4 and M6 each took about one engineering session, including tests and lab qualification.
+
+## 16. UAM-3a: Native Access across all clusters (approved 2026-12-30 with requirements)
+
+**Founder target:** a Local or federated user → one or more clusters → all eligible or selected namespaces → Viewer or
+Editor, on every registered cluster. UAM-1 left Native Access unchanged, so a cluster appears in Cluster access only
+when an operator has edited the access-profile Secret and restarted the Console. Federated users qualify only as
+`subjects.json` entries. This section is the smallest change that closes that gap. It reuses the final access model
+unchanged:
+- the owner-applied access setup;
+- the issuer, the bounded writer and the presets;
+- the admission guards;
+- the protected namespaces and the Editor boundary;
+- the namespace-UID and ServiceAccount-UID fences;
+- issuance of at most one hour, revocation and issuer custody.
+
+Kubernetes RBAC stays the authority. Console access and Native Access stay separate: neither grants, changes or
+removes the other.
+
+### 16.1 Decision record
+
+On 2026-12-30 the founder approved D1–D8 (§16.10) for Console 1.4.0, subject to these requirements:
+1. Federated identities are bound to the provider, the issuer and the immutable subject. Email and username are never
+   authorization keys (§16.4).
+2. The credential lifecycle is fully specified before onboarding is implemented: renewal, expiration, rotation,
+   recovery, revocation and failure handling. One-hour bootstrap credentials must not leave an unresolved operational
+   dependency (§16.5).
+3. Requested, pending and confirmed revocation stay distinct, in particular while a cluster is unreachable. Revocation
+   is never reported as successful without evidence (§16.6).
+4. The Editor security boundaries are preserved. The implications of namespace-wide Secret access and of controller
+   input modification are documented (§16.7).
+5. Existing Native Access profiles and assignments stay compatible (§16.8).
+6. OK-269 and OK-275 are qualified before Native Access is enabled on any further production cluster (§16.11).
+7. The independent qualification covers the exact release candidate.
+
+### 16.2 Readiness
+
+- Cluster access lists every activated cluster: the Local Cluster, and active Pull and Outbound enrollments.
+- States: *Ready*, *Not set up*, *Waiting for approval* or *Degraded*. A Degraded cluster shows its reason: issuer or
+  writer credentials missing, expired, invalid or rejected; API server unreachable or not trusted from the Console;
+  renewal failing; audience or cluster UID mismatch; registration inactive; or access-setup drift.
+- Each non-Ready state shows the next action: set up, renew credentials, approve, the exact egress the operator must
+  allow (the Console never changes network policy), or a cluster-owner action.
+- Each cluster has exactly one credential source: Console-managed (onboarded) or the existing profile file, which
+  stays supported for declarative installations (D8).
+
+### 16.3 Attended onboarding (owner-authorized; no Secret edit, no restart)
+
+1. A Local Super Admin, with a fresh authentication, starts onboarding for one cluster. The Console issues a
+   single-use code bound to the cluster, its pinned UID and its enrollment (or the Local pin). The code is valid for 30
+   minutes and is stored only as a hash.
+2. The cluster owner runs a reviewable `kubectl` and `curl` script with their own cluster-admin credential, which the
+   Console never holds. It:
+   - applies the access setup;
+   - creates one-hour tokens for the issuer and the writer, with the cluster's audience;
+   - submits them with the ServiceAccount UIDs, the API server, its CA and the audience.
+3. The Console refuses the submission, storing nothing, unless all of these hold:
+   - the code is valid and is consumed atomically;
+   - the token claims match exactly: subject, ServiceAccount UID, one audience, at most one hour, and at least 45
+     minutes remaining;
+   - each token authenticates (`SelfSubjectReview`) over the submitted CA;
+   - the cluster's `kube-system` UID equals the registered cluster's pin;
+   - negative access reviews show that neither identity holds more than the access setup grants (no silent elevation).
+4. A Super Admin reviews the fingerprints and approves with a fresh authentication. A submission that is not approved
+   within 30 minutes is discarded.
+5. Approval activates the cluster only after both identities have renewed once (§16.5). Activation stores the profile
+   in PostgreSQL and seals the renewed tokens in the existing issuer custody. The issuer and the writer start without
+   a restart.
+6. *Renew* repeats the flow with a renewal code. Changed ServiceAccount UIDs, API server, CA or audience are a
+   rotation and need approval as a change (§16.5).
+7. *Disable Native Access* follows §16.6.
+
+### 16.4 Directory identities
+
+- Native Access accepts enabled Local accounts, active directory entries and `subjects.json` entries.
+- A federated record stores the identity provider's immutable subject as three values: the configured provider ID,
+  the configured OIDC issuer URL, and the `sub` claim. Display name, email and username are never stored as keys and
+  never compared.
+- A record is keyed by the Console identity the subject signs in as: its `subjects.json` identity if one exists,
+  otherwise its directory entry. It matches a session only when the session's provider and subject are equal, the
+  configured issuer is the record's issuer, and the directory entry (if any) is Active. A changed issuer matches
+  nothing.
+- A new assignment for a subject that already holds a live record on the cluster reuses that record's identity and
+  ServiceAccount: one kubeconfig identity per person and cluster.
+- **One ServiceAccount per person** (independent qualification B1). A subject-bound record's ServiceAccount name is
+  derived from the subject, never from the Console identity. An identity's live records on a cluster belong to one
+  subject: if a `subjects.json` identity is pointed at another person while the earlier person still holds live
+  records there, a new assignment is refused (`IDENTITY_REASSIGNED`) and access never moves. Migration 036 enforces
+  the same in PostgreSQL: a live ServiceAccount never spans two subjects.
+- Records created before UAM-3a carry no subject. They keep their identity and ServiceAccount and match by identity,
+  exactly as before: no re-keying. At the first UAM-3a assignment of that identity on the cluster they are bound to
+  the assigned person's subject (set once, audited `AssignmentReconciled`), so they never follow a re-pointed entry
+  afterwards.
+- A directory user must have signed in once (the directory entry must exist) before they can be assigned.
+- A directory user with Native Access but no Console access signs in to a session that holds only
+  `native.kubeconfig` (D1). It lists and downloads their own kubeconfigs and releases no Console resource. A database
+  paused by the recovery fence admits neither kind of session.
+
+### 16.5 Credential lifecycle
+
+Credentials of one onboarded cluster:
+
+| Credential | Held by | Lifetime | Stored |
+|---|---|---|---|
+| Onboarding or renewal code | Super Admin → owner | 30 min, single use | hash only |
+| Bootstrap tokens (issuer, writer) | owner script → Console | ≤ 1 h, ≥ 45 min left at submission | Console memory only, never stored |
+| Issuer and writer tokens | Console | ≤ 1 h, renewed by the cluster | issuer custody (sealed, AAD-bound) |
+| User kubeconfig tokens | user | ≤ 1 h, bound to an anchor Secret | never; only grant and anchor metadata |
+
+- **Renewal.** Each of the issuer and the writer renews itself with a TokenRequest for its own ServiceAccount at 2/3
+  of its token's lifetime. It retries until the token expires. Each renewed token is sealed in custody, and a stored
+  token is only ever replaced by one that expires later.
+- **Bootstrap tokens.** The owner's tokens are held in the Console's memory, never in the database, a log or the
+  audit. The database keeps only the non-secret submission (API server, CA, audience, ServiceAccount UIDs, checks).
+  The submission must be approved within 30 minutes and before the tokens have less than 10 minutes left. A Console
+  restart discards the tokens: the request then shows *submission lost* and the flow starts again. This is the reason
+  Native Access requires one Console replica.
+- **Activation without bootstrap dependency.** Approval first renews both identities from their bootstrap tokens. Only
+  if both renewals succeed is the cluster activated with the renewed tokens. The bootstrap tokens are then discarded
+  and never used again. If a renewal fails, nothing is activated, the reason is shown, and the owner repeats the flow.
+  From activation on, the cluster depends only on the Console's own renewals.
+- **Expiration.** An identity whose renewals fail until its token expires is *Degraded: credentials expired*, with the
+  cause (unreachable, untrusted, rejected or failed). This happens when the Console is stopped, or the cluster is
+  unreachable, for longer than the remaining lifetime, at most about 20 minutes after the last renewal. Then:
+  - issuance stops and every Kubernetes decision for the cluster denies (fail closed);
+  - removal requests stay pending (§16.6);
+  - kubeconfigs issued earlier keep working until their own expiry.
+  Recovery is *Renew* (§16.3, step 6). There is no long-lived credential to fall back on, by design.
+- **Rotation.** Renew with new ServiceAccount UIDs (the owner re-created the identities), a new API server, a new CA
+  or a new audience shows the fingerprint differences. It needs a Super Admin approval with fresh authentication. On
+  approval the old issuer and writer stop and the new ones start. User ServiceAccounts and their records are not
+  affected; their UID fences still apply.
+- **Recovery.**
+  - A restart, upgrade or rollback within the token lifetime restores the issuer and the writer from custody.
+  - A longer outage, a lost or changed envelope key, or a database restored from backup leaves the credentials
+    expired or unreadable. A restored database also trips the recovery fence. The cluster is Degraded until *Renew*.
+- **Revocation of the Console's own credentials.** The owner deletes the issuer or writer ServiceAccount, which
+  invalidates every token of that identity at once. The cluster turns Degraded (credentials rejected). User kubeconfig
+  tokens belong to the user ServiceAccounts and are revoked separately (§16.6).
+- **Failure handling.** Every failure is classified and shown in readiness. No failure grants more, issues a
+  kubeconfig, or reports a revocation as done:
+  - missing, expired, invalid or rejected credentials;
+  - unreachable, untrusted, renewal failed;
+  - UID mismatch, inactive registration.
+
+### 16.6 Revocation: requested, pending, confirmed
+
+| State | Meaning | Shown as |
+|---|---|---|
+| Requested | Durable record with actor and time (assignment `Revoking`, kubeconfig `RevokePending`). The Console stops granting at once: R1 and issuance no longer count it. | Removal requested |
+| Pending | Kubernetes removal not confirmed yet, with the reason: writer not ready, cluster unreachable, or deletion unconfirmed. Kubeconfigs issued earlier remain valid until expiry (≤ 1 h) or until the owner deletes the ServiceAccount. | Removal requested, not confirmed, with the reason and the owner command |
+| Confirmed | Every object observed absent (UID-scoped deletes answer NotFound): RoleBindings and, when no other record holds it, the ServiceAccount; for a kubeconfig, its anchor Secret. | Removed (assignment `Revoked`, kubeconfig `Revoked`) |
+
+- Remove access records the request first, then deletes what it can. It reports *Removed* only on confirmation. A
+  missing or unready writer no longer refuses the request.
+- The reconcile completes pending requests whenever the cluster's writer is ready.
+- A kubeconfig whose anchor UID is unknown becomes `CleanupRequired` and is never reported as revoked.
+- *Disable Native Access* requests revocation of every assignment and kubeconfig on the cluster and stops issuance at
+  once. It keeps the writer and issuer only to confirm removals. The cluster is reported *Disabled* once every removal
+  is confirmed; until then it is *Disable pending*, with the open items. The owner can always cut access at once by
+  deleting namespace `openkubes-access` and the access setup.
+- **Super Admin withdrawal** (OK-269). Full administration is a separate ServiceAccount (`ok-super-admin`, bound to
+  `cluster-admin` only where the owner enabled it). Its kubeconfigs are withdrawn (queued `RevokePending`, anchors
+  deleted, tokens dead) when the account leaves Super Admin or is deactivated, when the cluster's switch is off
+  (Renew with full administration off: the owner's script deletes the binding and the ServiceAccount, and the
+  Console refuses a submission while either exists), or when the owner deletes the ServiceAccount. Kubeconfigs of
+  the person's ordinary assignments are not touched.
+- Removing one of a person's records while another live record on the cluster keeps the same ServiceAccount
+  removes only that record's RoleBindings; the kubeconfigs keep the remaining rights.
+- One Console process holds the owner's bootstrap tokens and the Console-managed profile set: wherever
+  Console-managed Native Access is possible, the chart runs one replica with the Recreate strategy
+  (independent qualification M1).
+
+### 16.7 Editor boundary and its implications
+
+The Editor preset and its guards are unchanged:
+- namespaced write on workloads, Services, ConfigMaps, Secrets, Jobs and HPAs;
+- never RBAC, ServiceAccounts, namespaces, CRDs or cluster scope;
+- only in namespaces that enforce Pod Security `restricted` and where no ServiceAccount holds grants;
+- never in protected namespaces;
+- no ServiceAccount-token Secrets.
+
+It implies, and the documentation states:
+- **Secrets.** An Editor can read, create, change and delete every Secret in its namespaces, and can mount any of them
+  into a Pod. Every credential stored there, such as application passwords, TLS keys and pull secrets, is disclosed to
+  that Editor. Viewers cannot read Secrets.
+- **Controller inputs.** An Editor can change objects that other controllers act on: ConfigMaps, Secrets, Deployments
+  and Services that an operator, a GitOps reconciler or a mesh reads. A controller with wider privileges may then act
+  on Editor-chosen input. The guards keep the Editor's own Pods unprivileged; they cannot vet what a controller does
+  with its inputs.
+- Editor is therefore namespace-wide trust: grant it only to people trusted with everything in that namespace. Keep
+  namespaces that feed privileged controllers protected, or Viewer-only.
+
+### 16.8 Backward compatibility
+
+- Profile files keep working unchanged (D8). ok-infra's Local profile stays file-based.
+- Assignments created before UAM-3a match by identity, unchanged. Federated records created from 1.4.0 on also carry
+  the subject.
+- Migration 036 is additive. A 1.3.0 Console on the 1.4.0 schema:
+  - ignores the subject columns;
+  - treats `Revoking` as not effective but never completes it, so the 1.4.0 reconcile completes it after a
+    re-upgrade;
+  - ignores Console-managed profiles;
+  - does not admit Native-only sessions.
+- API: the assignment list adds readiness, subject-bound flags and assignable federated users. Remove access returns
+  `requested` and `pending` instead of 503 `WRITER_NOT_READY`.
+
+### 16.9 Cluster-specific audience (OK-275) and multi-cluster assignments
+
+- Each cluster profile carries exactly one audience: the API server's own, read by the owner script and confirmed by
+  the owner. It is bound to the cluster UID, API endpoint, CA, tenant and enrollment or Local pin.
+- The issuer admission guards, the onboarding check, renewal, issuance and kubeconfig generation all enforce the same
+  value. Stale, multiple, missing or foreign audiences are refused. No control-plane change.
+- One assignment names one or more clusters explicitly, with *all eligible namespaces* or selected namespaces, at
+  Viewer or Editor. It is stored and applied as one independent record set per cluster, and the result is reported
+  per cluster: applied, skipped (with its reason) or failed. There is no cross-cluster atomicity and no standing
+  future-cluster grant (D5).
+
+### 16.10 Approved decisions
+
+- **D1:** Native-only users get sessions limited to their own Cluster access.
+- **D2:** the identity provider's subject (provider, issuer, subject) is the Native Access key; existing records keep
+  matching.
+- **D3:** onboarding by owner script with a single-use 30-minute code, then Super Admin approval with fresh
+  authentication.
+- **D4:** the writer may read its own access-setup objects by name (read-only) for drift detection.
+- **D5:** multi-cluster assignments name explicit clusters only.
+- **D6:** direct API reachability is required for the Console and for users. An Outbound proxy is a follow-up.
+- **D7:** release as Console 1.4.0. The read-only cluster-scope preset of §6 follows as UAM-3b.
+- **D8:** profile files stay supported, one credential source per cluster.
+
+### 16.11 Security gates before any further production cluster
+
+- OK-269 findings 1–4 stay remediated and are re-qualified on the exact 1.4.0 candidate, together with Super Admin
+  withdrawal, renewal beyond the first token, and restart and upgrade recovery.
+- OK-275 is delivered and qualified with a non-default audience.
+- The Editor implications (§16.7) need the founder's explicit acceptance.
+- The complete workflow is qualified in an isolated lab:
+  - disposable Local, Pull and Outbound clusters and a real identity provider;
+  - every onboarding refusal case;
+  - Local and directory-only federated users at Viewer and Editor across several clusters;
+  - protected namespaces and Pod Security;
+  - every revocation path, including an unreachable cluster;
+  - separation from Console access;
+  - restart, upgrade, rollback and the recovery fence.
+- An independent qualification of the exact candidate follows the lab. Merge, publication, rollout and each
+  production cluster's onboarding need separate founder approval.
+
+### 16.12 Qualification record (2026-12-30)
+
+Final candidate: Console 1.4.0 at ok-console commit `56369e0` (branch `console/uam-3a`, not merged or published).
+Evidence: the sealed UAM-3a final qualification record in the program evidence store.
+
+- **Independent qualification** (an independent agent outside this workstream):
+  - `5fe4b5a`: NO-GO. B1 blocker: after a `subjects.json` identity was re-pointed, two people could share one
+    ServiceAccount. M1: the chart did not guarantee a single Console process. M2: Renew could not withdraw full
+    administration. Plus minors.
+  - `b93c331`: GO with conditions.
+  - `8f566d5`: GO.
+  - `56369e0`: GO.
+- **Corrections** after the review: B1 (§16.4), M1 and M2 (§16.6), minors m2–m8.
+- **Two lab findings, both fixed before the final candidate:**
+  - after an outage longer than the token lifetime, readiness said *credentials missing* instead of *expired*;
+  - the browser Renew form did not offer the full-administration switch.
+- **Lab** (disposable Local, Pull and Outbound k3s clusters and Keycloak; all on the final candidate unless noted):
+  - expiry after an outage longer than the renewal window: all managed clusters *Degraded, credentials expired*;
+    no kubeconfig; a removal requested during the outage stays pending. Expiry and the three Renews ran on
+    `0e46631`; the code paths are identical in `56369e0`;
+  - Renew of every managed cluster (also browser-driven); the pending removal is confirmed after Renew;
+  - OK-269: Super Admin withdrawal through a role change (within 60 s) and through Renew with full administration
+    off (binding and ServiceAccount removed, earlier kubeconfig dead, no new one);
+  - Keycloak username and email change: the renamed person keeps their access. A new person with the old username
+    and email gets no session, no Native Access and no kubeconfig, and the records stay bound to the subject;
+  - OK-275: the cluster-specific audience is kept on Renew; a wrong audience is refused by the script before
+    anything is applied;
+  - removal while a cluster is unreachable: requested, never reported removed; confirmed once the cluster is back;
+  - restart, rollback to 1.3.0 (migrations replay; Console-managed clusters closed, profile files work), forward;
+  - one Console process: Recreate, one replica.
+- **Tests:**
+  - fresh-database PostgreSQL suite: 330 passed, 3 skipped;
+  - the non-PostgreSQL suite fails no test that the unchanged 1.3.0 baseline passes, in four reproducible runs;
+  - migration replay on a real 1.3.0 database: upgrade, replay, rollback, forward, and the pending removal survives.
+- **Accepted residuals, recorded in the release-readiness report:**
+  - records created before 1.4.0 are bound at their first 1.4.0 assignment (remove an earlier re-pointed entry's
+    access first);
+  - the 036 subject trigger stays active after a rollback;
+  - the chart uses Recreate for every Local-identity installation;
+  - submission verification still runs inside the code transaction;
+  - drift is checked at each submission, not continuously;
+  - UI notes E1–E3.
+- **Founder acceptance (2026-12-30):** the Editor implications (§16.7) within the qualified namespace boundaries, the
+  single-replica architecture, the Recreate strategy and the temporary upgrade interruption. Personal browser
+  acceptance is pending. Merge, publication, rollout and each production cluster's onboarding need separate founder
+  approval.
+
+### 16.13 Release preparation: mandatory upgrade preflight (2026-12-30)
+
+1.3.0 recorded no one who signed in as a `subjects.json` entry (its sign-in audit holds no subject, and its sessions
+are sealed). So no automatic check can tell whether an entry was pointed at another person after its access was
+granted. 1.4.0 binds that access to whoever the entry names at its first 1.4.0 assignment (§16.4). The founder made
+an upgrade preflight mandatory instead of changing product behaviour:
+
+- The chart ships `files/upgrade/preflight-1.4.0.sh` (read-only). It checks one Console process (replicas and any
+  HorizontalPodAutoscaler, when Console-managed Native Access will be on). Inside the running Console container it
+  lists single sign-on Native Access without a subject: per `subjects.json` entry with the subject the entry names now
+  (review), entries several subjects sign in as, access whose entry is gone, and removals still in progress. Directory
+  users are already tied to their subject. It uses the installed Console's own database connection rules.
+- The Deployment template refuses an upgrade from Console 1.3.0 or earlier until `upgrade.preflight` is `"1.4.0"`. It
+  uses `lookup` on the release's own Deployment version label. The guard runs when Helm renders against the cluster.
+  Roll forward with `helm upgrade`, not `helm rollback` to a 1.4.0 revision. Template-only pipelines must run the
+  preflight themselves.
+- The preflight is a snapshot: no grants or `subjects.json` changes between the preflight and the upgrade.
+- Product runtime code is unchanged from the qualified `56369e0`. The final candidate adds only the chart guard,
+  the preflight, docs and tests. The independent reviewer found conditions (rollback and template-only paths, an
+  argument loop, the permission list, an entry named like a directory identity, the connection rules), all closed;
+  final verdict GO. The preflight was run against a real 1.3.0 database and in the lab against a 1.3.0 release.
+  The guard was exercised in the lab: refused without the acknowledgement, upgraded with it, and 1.4.x needs none.
