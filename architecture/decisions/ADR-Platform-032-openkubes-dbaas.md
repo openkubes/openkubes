@@ -1,8 +1,9 @@
 # ADR-Platform-032: OpenKubes DBaaS — Database Platform Contracts (PostgreSQL Reference)
 
-- **Status:** **Accepted — architectural** (2026-08-17); **delivered-capability acceptance
-  candidate under OK-150**. The four contracts of §4.1 remain the governing design. OK-150 closes
-  §13's seven delivery bounds in the reference profile, pending review and merge:
+- **Status:** **Accepted — architectural** (2026-08-17); **PostgreSQL reference profile accepted**
+  under [OK-150](https://kubernauts.atlassian.net/browse/OK-150) after
+  [PR #324](https://github.com/openkubes/openkubes/pull/324) merged on 2026-09-09. The four contracts
+  of §4.1 remain the governing design. OK-150 closed §13's seven delivery bounds for this profile:
   - production RPO is measured from CNPG's default metrics; no-backlog exposure is capped by
     archive_timeout, while a measured pending count remains `Unknown/RPOPendingWALAgeUnproven`
     because default metrics do not expose its age. The per-Database collector writes one
@@ -16,6 +17,7 @@
   The reference capability has also reached `DatabaseServiceReady=True` under production policy on
   ok-robotics. That live result proves the profile, while the repository's complete `make setup`
   path and negative controls make it reproducible rather than dependent on hand-installed state.
+  Other targets and profiles require separate qualification.
 - **Datum:** 2026-08-14, semantics decided 2026-08-17
 - **Kontext:** OpenKubes Kubernetes Platform (OKE) / OpenKubes AI
 - **Betrifft:** Data-Capability der OpenKubes-Plattform (`ok-dbaas`, Arbeitstitel)
@@ -960,8 +962,8 @@ release; consider migrating to v2."* So the legacy claim model is not merely old
 removal path, and every capability in this platform is on it together. This does not change the v1
 decision (consistency with the seven XRDs already served, and an authority policy written against
 claims), but it converts "migrate eventually" into scheduled work with an external clock, and the
-migration is platform-wide rather than per-capability. It belongs on the platform backlog, not in
-this ADR's open bounds.
+migration is platform-wide rather than per-capability. It belongs on the platform backlog, outside
+the reference-profile acceptance bounds in §13.
 
 Composition is via **provider-kubernetes `Object`**, not provider-helm: the composed resources are
 CNPG custom resources rather than a chart, and `Object.status.atProvider.manifest` gives the
