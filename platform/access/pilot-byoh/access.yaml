@@ -84,6 +84,23 @@ metadata: { name: credential-issuer, namespace: openkubes-access, labels: { acce
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: credential-issuer }
 subjects: [{ kind: ServiceAccount, name: console-issuer, namespace: openkubes-system }]
 ---
+# Native Access Enablement (ADR-046 two-role access): the issuer may renew only its own short-lived token. Removing this
+# binding stops renewal; issuance then ends when the current issuer token expires (<= 1 h).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: console-issuer-renewal, namespace: openkubes-system, labels: { access.openkubes.io/pilot: byoh-two-role } }
+rules:
+- apiGroups: [""]
+  resources: [serviceaccounts/token]
+  resourceNames: [console-issuer]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: console-issuer-renewal, namespace: openkubes-system, labels: { access.openkubes.io/pilot: byoh-two-role } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: console-issuer-renewal }
+subjects: [{ kind: ServiceAccount, name: console-issuer, namespace: openkubes-system }]
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: default-deny, namespace: app-a, labels: { access.openkubes.io/pilot: byoh-two-role } }

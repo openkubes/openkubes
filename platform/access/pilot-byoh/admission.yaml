@@ -100,3 +100,29 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata: { name: openkubes-developer-workload-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
 spec: { policyName: openkubes-developer-workload-guard, validationActions: [Deny] }
+---
+# 4. Issuer token guard: every TokenRequest for exactly openkubes-system/console-issuer (the operator's seed and the
+#    Console's self-renewal) carries exactly the API audience and an effective lifetime of at most one hour.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: openkubes-issuer-token-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [openkubes-system] }]
+    resourceRules:
+    - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [serviceaccounts/token] }
+  matchConditions:
+  - name: exact-issuer
+    expression: "request.name == 'console-issuer'"
+  validations:
+  - expression: "has(object.spec.audiences) && object.spec.audiences == ['https://kubernetes.default.svc.cluster.local']"
+    message: "the issuer token carries exactly the API audience"
+  - expression: "has(object.spec.expirationSeconds) && object.spec.expirationSeconds <= 3600"
+    message: "the issuer token lives at most one hour"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: openkubes-issuer-token-guard, labels: { access.openkubes.io/pilot: byoh-two-role } }
+spec: { policyName: openkubes-issuer-token-guard, validationActions: [Deny] }
