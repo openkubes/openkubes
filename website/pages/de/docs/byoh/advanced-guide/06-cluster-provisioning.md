@@ -56,4 +56,4 @@ Validieren Sie den Workload‑Endpunkt und die CA unabhängig gegen den vorgeseh
 
 Alle erwarteten Machines und Nodes existieren; Zuordnungen sind eindeutig und entsprechen den geplanten Rollen; API‑Endpunkt und Netzwerk funktionieren; Control Plane und etcd sind gesund; Workloads können geplant werden; Komponenten‑Versionen und UIDs sind erfasst. Erfassen Sie den gerenderten Sollzustand und die tatsächlichen Identitäten. Eine HA‑Behauptung ist nicht allein durch drei Replikate gerechtfertigt: validieren Sie Load Balancer und Ausfalldomänen separat.
 
-Referenzen: [Getting Started](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/getting_started.md), [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/host_lifecycle.md).
+Referenzen: [Getting Started](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/getting_started.md), [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/host_lifecycle.md).

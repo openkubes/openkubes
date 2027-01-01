@@ -1,12 +1,14 @@
 # OpenKubes BYOH
 
-## Kubernetes auf virtuellen Maschinen und Bare-Metal-Hosts
+## Betrieb mit v1.2.0
 
-*Fortgeschrittene Nutzung & Native Cluster API Integration*
+Installieren Sie den [signierten Universal Installer](https://github.com/openkubes/ok-cluster/releases/tag/v1.2.0) und prüfen Sie Prüfsumme und Build-Attestierung wie in der [Installationsanleitung](https://github.com/openkubes/ok-cluster/blob/v1.2.0/docs/byoh-installation.md) beschrieben. Für den Einstieg stehen der [Trainer](https://trainer.openkubes.org/) und die [CLI-Kurzanleitung](https://github.com/openkubes/ok-cluster/blob/d1484039e27f76c50884c070b75c36a9f11c861f/README.md#quickstart--bring-your-own-hosts-byoh) bereit. Die Kurzanleitung erklärt, wie Sie Ubuntu-Hosts vorbereiten, SSH-Fingerprints prüfen und Cluster bereitstellen, deren Status kontrollieren und unterbrochene Vorgänge fortsetzen.
 
-> Ihre Infrastruktur. Ihre Hosts. Ihr Kubernetes.
+Für das geschützte Upgrade von Kubernetes v1.36.6 auf v1.36.7 verwenden Sie die CLI. Die [qualifizierte Topologie](09-in-place-upgrade.md) und die [Grenzen der Version](12-validation-limitations.md) sind in den jeweiligen Kapiteln beschrieben.
 
-Entwurf 0.4 — Überarbeitungen geprüft; weitere Überprüfung willkommen. Alpha; nicht produktionsreif. Kein OK CLI erforderlich.
+## Referenz zur nativen Cluster API
+
+Diese Kapitel erläutern den Provider und bewahren die Nachweise zur nativen Integration und zu früheren Laborläufen. Für den Betrieb gelten die Anleitungen der signierten Version.
 
 - [01 – Einführung](01-introduction.md)
 - [02 – Architektur](02-architecture.md)

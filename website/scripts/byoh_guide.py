@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 
-PIN = "562f7e4cbaee6cdf935a17107e9bfce75b9d8d46"
+PIN = "80755cca5dda827e99347701d8950489d146c337"
 REPO = "https://github.com/openkubes/ok-baremetal-byoh"
 CHAPTERS = (
     "01-introduction.md",

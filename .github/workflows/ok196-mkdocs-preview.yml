@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: openkubes/ok-baremetal-byoh
-          ref: 562f7e4cbaee6cdf935a17107e9bfce75b9d8d46
+          ref: 80755cca5dda827e99347701d8950489d146c337
           path: .ok196-sources/ok-baremetal-byoh
           persist-credentials: false
       - uses: actions/setup-python@v5

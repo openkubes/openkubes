@@ -12,7 +12,7 @@ mkdir -p .ok196-sources
 git clone https://github.com/openkubes/ok-cluster.git .ok196-sources/ok-cluster
 git -C .ok196-sources/ok-cluster checkout e73de4f4c4e7b421785ded992881a6074005c6bd
 git clone https://github.com/openkubes/ok-baremetal-byoh.git .ok196-sources/ok-baremetal-byoh
-git -C .ok196-sources/ok-baremetal-byoh checkout 562f7e4cbaee6cdf935a17107e9bfce75b9d8d46
+git -C .ok196-sources/ok-baremetal-byoh checkout 80755cca5dda827e99347701d8950489d146c337
 bash website/scripts/build-github-pages.sh
 ```
 

@@ -1,6 +1,14 @@
 # 09 – In-Place Upgrade
 
-Der Referenzpfad ist Kubernetes v1.36.6 zu v1.37.2 unter CAPI v1.14.4. Er wurde in einem fünf-Host-DEV/E2E Labor am 24 November 2026 ausgeführt. Die aktuelle Guard-Sicherheitsprüfung ist NO-GO für die Produktion. Schließen Sie keine Unterstützung für beliebige Upgrade-Pfade oder CPU/OS-Kombinationen ab.
+## Geschütztes CLI-Upgrade mit v1.2.0
+
+Die [CLI-Kurzanleitung](https://github.com/openkubes/ok-cluster/blob/d1484039e27f76c50884c070b75c36a9f11c861f/README.md#quickstart--bring-your-own-hosts-byoh) beschreibt `ok upgrade run` und `ok upgrade verify`. Qualifiziert ist das Upgrade von Kubernetes v1.36.6 auf v1.36.7 für einen Workload mit drei Control-Plane-Knoten, einem Worker und einem vorkonfigurierten TCP-Frontend für die API. Prüfen Sie den Plan für den ausgewählten Cluster und die Zielversion. Die Laufzeit prüft Identitäten und Zustand, erzwingt weiterhin den Guard-Schutz und entzieht nach erfolgreicher Verifikation die temporären Upgrade-Berechtigungen.
+
+Falls das Upgrade stoppt, sichern Sie die Nachweise und folgen Sie der Fehlerdiagnose der Version. Schlägt die Prüfung des Cilium-Zugriffs auf Secrets fehl, prüfen und korrigieren Sie Cilium über das [ursprüngliche Verwaltungsverfahren](https://github.com/openkubes/ok-lab/blob/291b9998d3f037bb148a3497f9c37a048c145316/docs/cilium-upgrade.md#remediate-an-existing-installation-that-fails-the-secret-access-check), bevor Sie den Vorgang erneut ausführen.
+
+## Historischer Laborablauf mit nativer Cluster API
+
+Die folgenden Abschnitte beschreiben das Upgrade von v1.36.6 auf v1.37.2 mit CAPI v1.14.4, das am 24. November 2026 in einem Labor mit fünf Hosts erprobt wurde. Die Artefakte und offenen Prüfungen gehören zu diesem Lauf.
 
 [![Controlled upgrade sequence](images/upgrade.svg)](images/upgrade.svg)
 
@@ -28,4 +36,4 @@ Das Repository stellt `hack/inplace/preflight.sh`, `progress.sh`, `host-step.sh`
 
 Manuelle Host-Freigaben (HITL) wurden validiert. Plan-level Authorization mit automatischer Host-Freigabe (HOTL) bleibt bis E2E Validierung ausstehend. Zukünftige Automatisierung muss Serialisierung, aktuelle Genehmigungsgültigkeit, Gesundheits- und Identitätsgates, explizite Stoppbedingungen und dauerhafte Audit-Evidenz erzwingen. Sie darf nicht einfach alle Hosts im Voraus annotieren.
 
-Referenzen: [Runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/inplace-upgrade.md), [Executed E2E protocol](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md). <!-- provider-neutrality: allow (link to the labeled Scaleway E2E evidence protocol) -->
+Referenzen: [Runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/inplace-upgrade.md), [Executed E2E protocol](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md). <!-- provider-neutrality: allow (link to the labeled Scaleway E2E evidence protocol) -->

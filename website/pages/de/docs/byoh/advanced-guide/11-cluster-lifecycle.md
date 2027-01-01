@@ -24,4 +24,4 @@ Der vorgeschlagene nächste E2E ist: unabhängiges Backup; kontrolliertes Decomm
 
 Zerstören/Neuaufbauen gehört zu externen Infrastruktur‑Tools, nicht zu BYOH. Es erfordert eine separate Autorisierung und Entscheidung zur Datenaufbewahrung. Management‑Move/Pivoting und Disaster‑Recovery folgen als separate Validierungsmeilensteine.
 
-References: [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/host_lifecycle.md), [In-place runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/inplace-upgrade.md).
+References: [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/host_lifecycle.md), [In-place runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/inplace-upgrade.md).

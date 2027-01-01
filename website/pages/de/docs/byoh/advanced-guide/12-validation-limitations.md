@@ -1,19 +1,15 @@
 # 12 – Validierung und Grenzen
 
-## Nachweise nach Prüfebene
+## Unterstützter Umfang von v1.2.0
 
-Implementierung, Unit- und envtest-Abdeckung, containerbasierte Installer-CI, isolierte E2E-Tests auf realen Hosts und Produktionsreife sind getrennte Prüfebenen. Ein PASS auf einer Ebene belegt kein PASS auf einer anderen.
+- Verwenden Sie den signierten Installer und die zugehörigen Release-Locks. Die [Installationsanleitung](https://github.com/openkubes/ok-cluster/blob/v1.2.0/docs/byoh-installation.md) nennt die unterstützten Plattformen und Voraussetzungen. Die [CLI-Kurzanleitung](https://github.com/openkubes/ok-cluster/blob/d1484039e27f76c50884c070b75c36a9f11c861f/README.md#quickstart--bring-your-own-hosts-byoh) beschreibt Ubuntu-24.04-Hosts auf AMD64 in einem privaten IPv4-Netz und die unabhängige Prüfung der SSH-Fingerprints.
+- Die Infrastruktur bleibt in der Verantwortung ihres Betreibers. Trennen Sie Management- und Workload-Rollen, prüfen Sie Pläne für geschützte Lebenszyklusvorgänge und halten Sie exportierte Zugangsdaten vertraulich.
+- Die Kubernetes-API zeichnet Audit-Ereignisse ab dem ersten Start lokal auf. Wenn Sie eine unabhängige Kopie benötigen, konfigurieren und prüfen Sie den separaten Collector mit verifizierter Identität. Unterbrochene Installationen oder Rückbauten setzen Sie über den dokumentierten CLI-Wiederherstellungspfad fort.
+- Die [Nachweise für v1.2.0](https://github.com/openkubes/ok-cluster/releases/tag/v1.2.0) decken das geschützte Upgrade von v1.36.6 auf v1.36.7 mit drei Control-Plane-Knoten und einem Worker ab. Die unbeaufsichtigte Neuinstallation mehrerer Cluster über die öffentliche CLI ist noch nicht qualifiziert. Geschütztes Scale-out bleibt gesperrt. Allgemeine Snapshot-Wiederherstellung, Rollback, Disaster Recovery und Protected Cluster Move liegen außerhalb des unterstützten Umfangs.
 
-| Funktion | Nachweis und Reifegrad |
-|---|---|
-| Ubuntu 24.04 / 26.04, amd64 / arm64 | Dokumentierte Unterstützung durch den Standardinstaller und Container-CI |
-| Kubernetes v1.36.6, v1.37.2 (Container-CI), Reihe v1.35 in Unit-Tests zum Versionsversatz | Dokumentierte Installer- und CI-Tests |
-| CAPI-gesteuertes In-Place-Upgrade | Ein erfolgreicher E2E-Test auf fünf realen Hosts |
-| Manuelle Host-Freigaben und Forward Recovery | In diesem Lauf erprobt |
-| Automatisierte Host-Freigabe per HOTL | Validierung steht aus |
-| Kontrollierte Host-Wiederverwendung und Außerbetriebnahme | Vollständiger E2E-Nachweis steht aus |
-| Wechsel des Management-Clusters und Disaster Recovery | Eigener E2E-Nachweis steht aus |
-| Produktionssicherheit des Guards | NO-GO, die Härtung ist unvollständig |
+## Historische Nachweise zur nativen Integration
+
+Den ursprünglichen Prüfumfang und die Ergebnisse finden Sie in der [archivierten nativen Anleitung](https://github.com/openkubes/ok-baremetal-byoh/tree/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/advanced-guide).
 
 ## E2E-Referenzlauf vom 24. November 2026
 
@@ -21,16 +17,8 @@ Der Lauf verwendete CAPI v1.14.4, drei Control-Plane-Knoten mit gestapeltem etcd
 
 Das veröffentlichte Protokoll dokumentiert Komponentenrevisionen und Hashes, einschließlich der Änderungen während der Wiederherstellung. Es unterscheidet tatsächlich eingesetzte Skripte von späteren Korrekturen. Unabhängig neu gebaute Artefakte waren im Labor bitgleich und blieben unsigniert. Der Agent aus PR #40 wurde nach dem Lauf integriert und gehört nicht zu den historisch validierten Artefakten.
 
-## Bekannte Sicherheits- und Betriebsgrenzen
+## Grenzen der nativen Integration
 
-Die aktuelle Dokumentation zur Host-Registrierung nennt weitreichende Secret-Leserechte, ungebundene Bootstrap-Token, Hostnamenkollisionen, Beschränkungen bei der Erneuerung und fehlenden Einzelwiderruf von Clientzertifikaten. Zu den Grenzen des Guards gehören die Umgehung durch privilegierte Administratoren, Risiken durch Schreibrechte im Schutz-Namespace, vertrauenswürdige Initiatoren und eine nicht atomare Serialisierung pro Host. Ein Produktionsbetrieb setzt Sicherheitshärtung und unabhängige Prüfung voraus. Die Ergebnisse enthalten keine allgemeine Zertifizierung für Hypervisoren, gemischte Architekturen, Air-Gap-Umgebungen oder Workloads.
+Prüfen Sie vor der Übernahme der nativen Beispiele die Registrierungsberechtigungen, die Gültigkeitsdauer von Zugangsdaten und die Vertrauensgrenzen des Guards. Die Zuweisung innerhalb eines Namespace allein bietet keine Mandantenisolation. Die historischen Beispiele erteilen keine Freigabe, Host- oder Admission-Prüfungen zu umgehen oder destruktive Wiederherstellungsschritte auszuführen.
 
-## Nächste Validierungsschritte
-
-Führen Sie die relevanten vollständigen Labortests aus (`tests/run.sh` im Laborkontext, Pfad und Umfang bestätigen). Validieren Sie die Kompatibilität stabiler Cilium-Versionen und pinnen Sie die Artefakte. Automatisieren Sie den Nachweis der tatsächlich ausgeführten Skripte und prüfen Sie Agent #40. Erproben Sie kontrollierte Außerbetriebnahme und Host-Wiederverwendung mit unabhängigen Backups, anschließend HOTL, Wechsel des Management-Clusters und Disaster Recovery. Protokollieren Sie fehlgeschlagene Tests und Abweichungen mit ihrem tatsächlichen Ergebnis.
-
-## Dokumentationsprüfung
-
-Claude soll alle CLI-Flags, Manifeste, Provider-Pakete und Template-Variablen gegen den gepinnten Code prüfen, Platzhalter auflösen, Providerneutralität und SVG-Links überprüfen, Sicherheitsaussagen prüfen und Ausführungsbeispiele in einer isolierten Umgebung nachvollziehen. Eine Codex-Prüfung ist nicht erforderlich. Merge und Veröffentlichung erfordern ausdrückliche Freigabe.
-
-Quellen: [README](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/README.md), [E2E-Protokoll](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md), [Host-Registrierung](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/host_registration.md). <!-- provider-neutrality: allow (link to the labeled Scaleway E2E evidence protocol) -->
+Quellen: [README](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/README.md), [E2E-Protokoll](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/scaleway-kubeadm-e2e/inplace-upgrade-testprotocol.md), [Host-Registrierung](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/host_registration.md). <!-- provider-neutrality: allow (link to the labeled Scaleway E2E evidence protocol) -->

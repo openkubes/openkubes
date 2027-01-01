@@ -42,7 +42,7 @@ Lebenszyklus‑Fähigkeiten definieren, was die Plattform tun kann; Sicherheitsr
 
 Wenn ein Hook ablehnt, kann CAPI einen gewöhnlichen Ersatz versuchen; ein aktiv korrekt gescoped Guard lehnt nicht autorisierte Operationen ab. Ein fehlgeschlagenes Upgrade darf nicht stillschweigend zu einem Ersatz werden. Forward‑Recovery setzt unterbrochene Arbeit nach Diagnose und autorierter Behebung fort; ein In‑Place‑Downgrade wird nicht unterstützt. Die Prüfung „ein Host pro Zeit“ ist kein atomarer Lock; manuelle Freigaben sind der validierte Haltepunkt. HOTL‑Automatisierung bleibt pending E2E‑Validierung.
 
-Die fünf‑Host‑E2E behielt 20/20 Machine, ByoMachine, ByoHost und Node‑UIDs sowie drei etcd‑Mitgliedsidentitäten. Der Guard bleibt NO-GO für Produktion gemäß dem Runbook. Siehe Kapitel 9–10.
+Die fünf‑Host‑E2E behielt 20/20 Machine, ByoMachine, ByoHost und Node‑UIDs sowie drei etcd‑Mitgliedsidentitäten. Für die damalige Guard-Konfiguration gab das Runbook keine Produktionsfreigabe. Siehe [Upgrade mit v1.2.0](09-in-place-upgrade.md) und [Sicherheit und Wiederherstellung](10-safety-recovery.md).
 
 ## 2.5 Host‑Lebenszyklus und Infrastruktur‑Wiederverwendung
 
@@ -67,4 +67,4 @@ Der erweiterte Lebenszyklusvertrag unterscheidet zwischen Reset, Unregister, Cle
 
 > OpenKubes besitzt die Verträge, nicht die Komponenten.
 
-Referenzen: [Host registration](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/host_registration.md), [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/host_lifecycle.md), [Upgrade runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/562f7e4cbaee6cdf935a17107e9bfce75b9d8d46/docs/inplace-upgrade.md).
+Referenzen: [Host registration](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/host_registration.md), [Host lifecycle](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/host_lifecycle.md), [Upgrade runbook](https://github.com/openkubes/ok-baremetal-byoh/blob/80755cca5dda827e99347701d8950489d146c337/docs/inplace-upgrade.md).
