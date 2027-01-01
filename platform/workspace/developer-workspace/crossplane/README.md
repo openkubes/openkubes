@@ -622,6 +622,94 @@ detects both tools in the runtime and fails closed if neither is available. The 
 addition is Python 3, followed by a newly published digest. An `xfs_io` exit status would not
 be an exact errno, so it is not a fallback. The probe always runs in the workspace runtime.
 
+## Local kind quickstart
+
+From this directory, run the OpenCode fixture through a disposable single-node kind cluster.
+The tested setup uses kind v0.33.0, a digest-pinned Kubernetes v1.34.11 node image, Crossplane 2.3.3,
+and the repository's OpenCode 1.18.33 and Git fixture Dockerfiles. You need Docker, kind,
+kubectl compatible with Kubernetes v1.34, Helm, OpenSSL, Git, Make, and Python with PyYAML
+and jsonschema. Docker needs network access to build the images and install the pinned
+Crossplane packages.
+
+```bash
+python3 -m venv /tmp/openkubes-kind-venv
+source /tmp/openkubes-kind-venv/bin/activate
+python3 -m pip install PyYAML==6.0.3 jsonschema==4.26.0
+```
+
+Choose a tool-calling model served by a reachable, unauthenticated OpenAI-compatible HTTP
+endpoint under `/v1`. On Docker Desktop the runner resolves `host.docker.internal` inside the
+kind node and defaults to port 11434. For example, with Ollama running locally and
+`qwen3-vl:8b-instruct` available, create a model alias with enough context for the fixture.
+
+```bash
+model_file=$(mktemp)
+printf '%s\n' 'FROM qwen3-vl:8b-instruct' 'PARAMETER num_ctx 16384' > "$model_file"
+ollama create ok234-quickstart-qwen:16k -f "$model_file"
+rm "$model_file"
+```
+
+### Start a workspace and keep it running
+
+With Docker Desktop and Ollama running, start the cluster and workspace from this directory.
+
+```bash
+make kind-up
+```
+
+The workspace starts with the Git fixture in `/workspace`. The target prints the command to
+open OpenCode. Use the same command to reconnect from another terminal.
+
+```bash
+kubectl --kubeconfig "$HOME/.local/state/openkubes-kind/kubeconfig" \
+  -n dw-hands-on exec -it deploy/workspace -c runtime -- opencode
+```
+
+The cluster and workspace stay up after you exit OpenCode. Keep the kubeconfig and ownership
+ledger under `$HOME/.local/state/openkubes-kind`. Set `KIND_WORKSPACE_STATE_DIR` to use a
+different new directory, and use the same value when stopping the cluster.
+
+### Verify the full lifecycle and tear down
+
+```bash
+export KIND_WORKSPACE_MODEL=ok234-quickstart-qwen:16k
+export KIND_WORKSPACE_OUT="$(mktemp -d)/run"
+set -o pipefail
+make kind-quickstart 2>&1 | tee "${KIND_WORKSPACE_OUT}.log"
+```
+
+For another endpoint, set `KIND_WORKSPACE_INFERENCE_IP` to its IPv4 address as reached by
+workspace Pods and set `KIND_WORKSPACE_INFERENCE_PORT` if needed. Set
+`KIND_WORKSPACE_MODEL` to a model served there. The generated profile allows the endpoint's
+single IPv4 address and port. The output directory must be new.
+
+The runner creates `kind-ok234-workspace` with its own kubeconfig, loads local images by
+digest, installs the capability and starts one persistent workspace. It verifies the Git
+revision, the fixture's failing test before the edit, OpenCode's successful edit and test
+tool calls, and the passing independent test. It exports `workspace.patch` and saves OpenCode
+events before invoking the ownership-checked workspace cleanup and Crossplane uninstall.
+It checks cleanup while the API server is reachable, then deletes the kind cluster and
+writes `result.json`. Docker caches the locally built images for reuse. The local-path profile
+uses `hostUsers: true` and provides no hard PVC byte-capacity limit. The run samples RBAC and
+API egress on a disposable local developer setup. See the [kind evidence](evidence/ok-234-kind.md).
+
+### Stop the cluster or recover an interrupted run
+
+Export any work you want to keep before stopping. Teardown deletes the workspace PVC along
+with the kind cluster.
+
+```bash
+make kind-down
+```
+
+The target checks the saved kubeconfig and kube-system UID before cleaning up the workspace
+and uninstalling Crossplane. It removes the kind cluster after those steps pass. Keep the
+state directory if cleanup fails so you can retry with the same ownership ledger.
+For an interrupted smoke test, run `KIND_WORKSPACE_STATE_DIR="$KIND_WORKSPACE_OUT" make kind-down`.
+
+When finished with the optional Ollama example, remove the alias you created with
+`ollama rm ok234-quickstart-qwen:16k`.
+
 ## Hands-on OpenCode quickstart
 
 Before using the enforcing profile, install and verify the `ok-storage-local-quota` StorageClass on
@@ -724,6 +812,7 @@ general agent capability, performance, or production readiness.
   matched Namespace operations, including deletion, without valid parameters.
 - **Uninstall:** delete every `DeveloperWorkspace`, then `make live-uninstall` (Composition, XRD,
   ProviderConfig, all admission policies/bindings, RBAC, provider, functions, Crossplane).
+  Package revisions and the package lock must clear while the Crossplane controller is running.
 - **Disposable cluster:** tear it down with its lifecycle tooling and delete its kubeconfig.
 
 ## Limits (not claimed)
