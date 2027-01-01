@@ -7,7 +7,7 @@
 **Extends:** ADR-Platform-037 (Console Authentication and Identity Federation)
 **Related:** ADR-Platform-011 (GitOps), ADR-Platform-013 (Workload Cluster Registration), ADR-Platform-019 (Robotics Fleet, OIDC group delegation), ADR-Platform-034 (Authorized Desired-State Transitions), ADR-Platform-035 (Hybrid Intent), ADR-Platform-036 (Console), ADR-Platform-038 (Session Store), ADR-Platform-039 (Developer Workspace), ADR-Platform-043 (Console Client Identity), ADR-Platform-044 (CMCP), ADR-Platform-045 (Enterprise Workspaces)
 **Decision owner:** OpenKubes Architecture
-**Scoped amendments:** [OK-258 Local Kubernetes access gateway](ADR-Platform-046-amendment-ok258-local-gateway.md); [Two-role Kubernetes access](ADR-Platform-046-amendment-two-role-access.md) (2026-12-21, approved in principle); [GitOps optional: direct and declarative access management](ADR-Platform-046-amendment-gitops-optional.md) (2026-12-25, accepted in principle); [Standalone installation: Local identity, first administrator and PostgreSQL](ADR-Platform-046-amendment-standalone-install.md) (2026-12-25, founder decision; resolves §16 Decision 1 for standalone installs). [Final access model: Super Admin and Developer](ADR-Platform-046-amendment-final-access-model.md) (2026-12-26, founder decision; amends D-046-4, §4, §4.1).
+**Scoped amendments:** [OK-258 Local Kubernetes access gateway](ADR-Platform-046-amendment-ok258-local-gateway.md); [Two-role Kubernetes access](ADR-Platform-046-amendment-two-role-access.md) (2026-12-21, approved in principle); [GitOps optional: direct and declarative access management](ADR-Platform-046-amendment-gitops-optional.md) (2026-12-25, accepted in principle); [Standalone installation: Local identity, first administrator and PostgreSQL](ADR-Platform-046-amendment-standalone-install.md) (2026-12-25, founder decision; resolves §16 Decision 1 for standalone installs). [Final access model: Super Admin and Developer](ADR-Platform-046-amendment-final-access-model.md) (2026-12-26, founder decision; amends D-046-4, §4, §4.1). [App Catalog lifecycle with the user's own credential](ADR-Platform-046-amendment-app-catalog-lifecycle.md) (2026-12-27, proposed; amends D-046-6).
 **Scope:** Accepted architecture and draft contracts. Acceptance is not authorization for production deployment, contract publication or privileged writes; each capability is enabled only after its §16 implementation gate is resolved, evidenced and separately approved.
 
 ---
@@ -187,9 +187,21 @@ rejection, and login while OIDC is unreachable, on real PostgreSQL in the `ok-lo
 
 | Preset | ClusterRole | Grants | Trust statement |
 |---|---|---|---|
-| `Viewer` | `openkubes-access-viewer` | get/list/watch on workloads, pods/log, services, configmaps, events, PVCs, ingresses, jobs, HPAs, quotas | Read-only; no Secrets, exec, attach, port-forward or RBAC objects |
-| `Editor` | `openkubes-access-editor` | Viewer + full lifecycle of workloads, services, configmaps, secrets, PVCs, ingresses, jobs, HPAs | **Namespace-wide trust** (below) |
-| `ProjectAdmin` | `openkubes-access-project-admin` | Editor + pods/exec, pods/attach, pods/portforward; approval eligibility for its Project (§5.1) | Namespace-wide trust; no RBAC writes |
+| `Viewer` | `openkubes-access-viewer` | get/list/watch on pods, pods/log, services, configmaps, events, PVCs, resource quotas, limit ranges, ServiceAccounts (objects only), workloads (Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs), Ingresses, NetworkPolicies, HPAs, PodDisruptionBudgets, KubeVirt VirtualMachines | Read-only; no Secrets, exec, attach, port-forward, token requests or RBAC objects |
+| `Editor` | `openkubes-access-editor` | Viewer + read of Secrets + create/update/patch/delete of pods, services, configmaps, secrets, workloads (Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs), their scale subresources and HPAs. PVCs and Ingresses stay read-only (OK-269) | **Namespace-wide trust** (below) |
+| `ProjectAdmin` | `openkubes-access-project-admin` | Editor + pods/exec, pods/attach, pods/portforward; approval eligibility for its Project (§5.1) | Not used (final access model) |
+
+The Viewer and Editor rows state the rules implemented by the Console (`VIEWER_RULES` and `EDITOR_RULES` in ok-console
+`bff/accessAssignments/accessSetup.mjs`) as amended by the [final access model](ADR-Platform-046-amendment-final-access-model.md).
+The earlier text listed PVC and Ingress writes for Editor; they were never granted. This table documents the rules; it
+does not change them.
+
+**Direct versus effective PVC behaviour.** Editor has no direct PVC writes. Editor may create StatefulSets and Pods, and
+Kubernetes controllers then create PVCs under their own identity from StatefulSet `volumeClaimTemplates` and generic
+ephemeral volumes. That is expected Kubernetes behaviour; the developer-workloads admission policy matches the requesting
+identity and does not prohibit controller provisioning. Whether Developers should be prevented from indirect
+provisioning is a separate policy question (Jira OK-273); no preset or admission change is made here. The App Catalog
+refuses claim-generating templates in its own scope check.
 
 - **Namespace-wide trust.** Anyone who can create workloads can mount any Secret and run as
   any ServiceAccount in that namespace (Kubernetes privilege escalation via workload creation).
