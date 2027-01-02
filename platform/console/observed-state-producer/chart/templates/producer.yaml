@@ -17,7 +17,9 @@ owned the omitted grants: its own ServiceAccount, under the name used now, is ma
 {{- $previous := lookup "v1" "ServiceAccount" .Release.Namespace $name | default dict -}}
 {{- $marks := dig "metadata" "annotations" dict $previous | default dict -}}
 {{- $mode := get $marks "openkubes.io/rbac" -}}
-{{- $proven := and (eq $mode "external") (eq (get $marks "meta.helm.sh/release-name") .Release.Name) -}}
+{{- $managed := eq (dig "metadata" "labels" "app.kubernetes.io/managed-by" "" $previous) "Helm" -}}
+{{- $own := and $managed (eq (get $marks "meta.helm.sh/release-name") .Release.Name) (eq (get $marks "meta.helm.sh/release-namespace") .Release.Namespace) -}}
+{{- $proven := and $own (eq $mode "external") -}}
 {{- if or (eq $mode "chart") (and .Release.IsUpgrade (not $proven)) -}}
 {{- fail (printf "rbac.create=false is refused: ServiceAccount %s/%s does not prove that release %s left its observer RBAC to the cluster owner, and Helm would delete RBAC the release created. Keep rbac.create=true and the release's name settings, or see \"Owner-provisioned RBAC\" in the chart README. A client-side dry run cannot read the proof; use --dry-run=server." .Release.Namespace $name .Release.Name) -}}
 {{- end -}}

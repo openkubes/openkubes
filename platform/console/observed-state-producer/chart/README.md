@@ -51,22 +51,30 @@ Re-render and re-apply after changing anything that affects RBAC (the release na
 
 ### Upgrades
 
-Helm deletes objects that the previous revision created and the new one omits. The ServiceAccount therefore records the mode
+Helm deletes objects that the deployed revision created and the new one omits. The ServiceAccount therefore records the mode
 in `openkubes.io/rbac` (`chart` or `external`), and an upgrade with `rbac.create: false` is refused unless the release's own
 ServiceAccount, under its current name, already says `external`. Consequences:
 
 - Keep `rbac.create: true` for a release whose RBAC the chart created. Moving it to owner provisioning is a separate, planned
   ownership migration.
 - An owner-provisioned release cannot be renamed with `nameOverride` in an upgrade; install a new release instead.
-- Releases from chart 0.9.0 or earlier carry no marker and are refused too. If the owner already provisions their RBAC, check
-  that `helm get manifest <release> -n <namespace>` contains no ClusterRole, ClusterRoleBinding, or Role or RoleBinding in
-  another namespace. Only then set the marker once:
-  `kubectl -n <namespace> annotate serviceaccount <name> openkubes.io/rbac=external`. Never set it on a release that owns
-  such an object: the next upgrade would delete it.
+- Releases from chart 0.9.0 or earlier carry no marker and are refused too. If the owner already provisions their RBAC, set
+  the marker once, as described below.
 - With `rbac.create: false` the deployer needs `get` on ServiceAccounts in the release namespace, also before the first
   install. Without it Helm stops with a Forbidden error.
 - The check reads the cluster. A client-side dry run of such an upgrade is refused; use `--dry-run=server`. Tools that render
   with `helm template` and then prune, such as some GitOps controllers, bypass it: compare the objects they would delete.
+
+To mark an existing release whose RBAC the owner already provisions:
+
+1. Run `helm history <release> -n <namespace>`. The newest revision must be `deployed`. Stop if it is `failed` or `pending`:
+   Helm compares an upgrade with the deployed revision, not with the newest one.
+2. Run `helm get manifest <release> -n <namespace> --revision <that revision>`. Stop if it contains a ClusterRole, a
+   ClusterRoleBinding, or a Role or RoleBinding in another namespace: the release owns it, and the next upgrade would delete it.
+3. Run `kubectl -n <namespace> annotate serviceaccount <name> openkubes.io/rbac=external`.
+
+The marker is a trusted statement about what the release owns; the chart cannot read the release's stored manifest. For the
+same reason a Helm post-renderer must not add RBAC outside the release namespace to such a release.
 
 If Helm reports that an observer ClusterRole "exists and cannot be imported into the current release", the grants are
 owner-provisioned: set `rbac.create: false`. Never use `--take-ownership` for them.

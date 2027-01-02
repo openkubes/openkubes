@@ -2,6 +2,7 @@ require 'open3'
 require 'yaml'
 require 'json'
 require 'socket'
+require 'timeout'
 require 'tmpdir'
 
 chart = File.join(__dir__, 'chart')
@@ -264,7 +265,7 @@ puts 'Owner manifest render-only'
 kinds = {'v1' => %w[ServiceAccount ConfigMap Service], 'apps/v1' => %w[Deployment], 'networking.k8s.io/v1' => %w[NetworkPolicy],
   'rbac.authorization.k8s.io/v1' => %w[Role RoleBinding ClusterRole ClusterRoleBinding]}
 plural = ->(kind) { kind.sub(/y\z/, 'ie').downcase + 's' }
-account, denied = nil, false
+account, denied, labels = nil, false, {'app.kubernetes.io/managed-by' => 'Helm'}
 api = TCPServer.new('127.0.0.1', 0)
 Thread.new do
   loop do
@@ -282,10 +283,12 @@ Thread.new do
             {kind: 'APIResourceList', apiVersion: 'v1', groupVersion: $1, resources: kinds[$1].map { |kind|
               {name: plural.(kind), singularName: '', namespaced: !kind.start_with?('Cluster'), kind: kind, verbs: %w[get list]} }}
           elsif $1 == 'v1/namespaces/default/serviceaccounts/obs' && !denied then account
+          elsif $1 == 'v1/namespaces/default/serviceaccounts' && !denied
+            {kind: 'ServiceAccountList', apiVersion: 'v1', metadata: {}, items: []}
           end
         end
       if body.nil?
-        status = denied && path.include?('/serviceaccounts/') ? 403 : 404
+        status = denied && path.include?('/serviceaccounts') ? 403 : 404
         body = {kind: 'Status', apiVersion: 'v1', status: 'Failure', code: status, reason: status == 403 ? 'Forbidden' : 'NotFound',
           message: status == 403 ? 'serviceaccounts "obs" is forbidden' : 'not found'}
       end
@@ -296,20 +299,23 @@ Thread.new do
   end
 end
 connected = lambda do |marks, *extra|
-  account = marks && {apiVersion: 'v1', kind: 'ServiceAccount', metadata: {name: 'obs', namespace: 'default', annotations: marks}}
+  account = marks && {apiVersion: 'v1', kind: 'ServiceAccount', metadata: {name: 'obs', namespace: 'default', annotations: marks, labels: labels}}
   Dir.mktmpdir do |home|
     File.write(config = File.join(home, 'config'), JSON.generate(apiVersion: 'v1', kind: 'Config', 'current-context': 'test',
       clusters: [{name: 'test', cluster: {server: "http://127.0.0.1:#{api.addr[1]}"}}], users: [{name: 'test', user: {}}],
       contexts: [{name: 'test', context: {cluster: 'test', user: 'test'}}]))
-    Open3.capture3({'KUBECONFIG' => config, 'HOME' => home}, 'helm', 'template', 'obs', chart, '-n', 'default', '--dry-run=server',
-      '--disable-openapi-validation', *rbac_values.flat_map { |v| ['--set-string', v] }, *extra)
+    Timeout.timeout(60) { Open3.capture3({'KUBECONFIG' => config, 'HOME' => home}, 'helm', 'template', 'obs', chart, '-n', 'default', '--dry-run=server',
+      '--disable-openapi-validation', *rbac_values.flat_map { |v| ['--set-string', v] }, *extra) }
   end
 end
-marks = ->(mode, release = 'obs') { {'openkubes.io/rbac' => mode, 'meta.helm.sh/release-name' => release}.compact }
+marks = lambda do |mode, release = 'obs', namespace = 'default'|
+  {'openkubes.io/rbac' => mode, 'meta.helm.sh/release-name' => release, 'meta.helm.sh/release-namespace' => namespace}.compact
+end
 handover, upgrade, refusal = %w[--set rbac.create=false], ['--is-upgrade'], 'rbac.create=false is refused'
 rename = %w[--set nameOverride=obs-new]
 {'a chart-owned release' => [marks.('chart')], 'an unmarked release (chart 0.9.0)' => [marks.(nil)], 'a missing ServiceAccount' => [nil],
   'an unannotated ServiceAccount' => [{}], 'an unknown marker' => [marks.('other')], "another release's ServiceAccount" => [marks.('external', 'x')],
+  'a release of the same name from another namespace' => [marks.('external', 'obs', 'x')],
   'a renamed chart-owned release' => [marks.('chart'), *rename], 'a renamed external release' => [marks.('external'), *rename]
 }.each do |label, (state, *extra)|
   output, errors, status = connected.(state, *handover, *upgrade, *extra)
@@ -325,7 +331,16 @@ abort 'An upgrade of an external release must render what an external install re
 end
 _, errors, status = connected.(marks.('chart'), *handover)
 abort 'A chart-owned ServiceAccount must be refused outside upgrades too' if status.success? || !errors.include?(refusal)
+labels = {}
+_, errors, status = connected.(marks.('external'), *handover, *upgrade)
+abort 'A ServiceAccount that Helm does not manage is no proof' if status.success? || !errors.include?(refusal)
+labels = {'app.kubernetes.io/managed-by' => 'Helm'}
+owner_mode = [*handover, '--set', 'rbac.ownerManifest=true']
+_, errors, status = connected.(nil, *owner_mode)
+abort 'ownerManifest must be refused on a cluster, also in an empty namespace' if status.success? || !errors.include?('never install or upgrade with it')
 denied = true
+_, errors, status = connected.(nil, *owner_mode)
+abort "ownerManifest must stop when the cluster denies the check: #{errors}" if status.success? || !errors.match?(/forbidden/i)
 _, errors, status = connected.(marks.('external'), *handover, *upgrade)
 abort "A denied read must stop the upgrade: #{errors}" if status.success? || errors.include?(refusal) || !errors.match?(/forbidden/i)
 puts 'RBAC handover refused without proof from the cluster'
