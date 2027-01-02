@@ -7,7 +7,6 @@ per-Pod value leaves the cluster. A value that metrics-server does not report st
 import copy
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
-from math import ceil
 import re
 from threading import Event, Thread
 from time import monotonic
@@ -26,38 +25,41 @@ DEADLINE_SECONDS = 1.0
 # metrics-server ignores `limit` and never pages, so the response size is the only read bound.
 MAX_BYTES = 4 * 1024 * 1024
 NAMESPACES = 500
-MAX_AMOUNT = 10 ** 18
+MAX_CORES = 10 ** 9
+MAX_MEMORY_BYTES = 10 ** 18
 # The clock skew that the producer and the Console already accept for other observations.
 MAX_FUTURE_SKEW = timedelta(seconds=60)
 
 TIMESTAMP = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z", re.ASCII)
 WINDOW = re.compile(r"(?=\d)(?:(\d{1,3})h)?(?:(\d{1,2})m)?(?:(\d{1,2}(?:\.\d{1,9})?)s)?", re.ASCII)
-QUANTITY = re.compile(r"(\d{1,20}(?:\.\d{1,9})?)(n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?", re.ASCII)
-SCALE = {None: Fraction(1), "n": Fraction(1, 10 ** 9), "u": Fraction(1, 10 ** 6), "m": Fraction(1, 1000),
-         **{unit: Fraction(1000) ** power for power, unit in enumerate(("k", "M", "G", "T", "P", "E"), 1)},
-         **{unit: Fraction(1024) ** power for power, unit in enumerate(("Ki", "Mi", "Gi", "Ti", "Pi", "Ei"), 1)}}
+QUANTITY = re.compile(r"(\d{1,20})(?:\.(\d{1,9}))?(n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?", re.ASCII)
+# Amounts are integers in units of 10^-18, the finest a quantity above can say (nine decimals of a nano): sums stay exact.
+UNIT = 10 ** 18
+SCALE = {None: UNIT, "n": UNIT // 10 ** 9, "u": UNIT // 10 ** 6, "m": UNIT // 1000,
+         **{unit: UNIT * 1000 ** power for power, unit in enumerate(("k", "M", "G", "T", "P", "E"), 1)},
+         **{unit: UNIT * 1024 ** power for power, unit in enumerate(("Ki", "Mi", "Gi", "Ti", "Pi", "Ei"), 1)}}
 
 
-def amount(value, factor=1):
-    """A Kubernetes quantity in whole 1/factor units, rounded up like Kubernetes does: a positive measurement never becomes 0."""
+def amount(value, most):
+    """A Kubernetes quantity in units of 10^-18, exact."""
     match = QUANTITY.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         raise ValueError("Invalid quantity.")
-    result = ceil(Fraction(match[1]) * SCALE[match[2]] * factor)
-    if result > MAX_AMOUNT:
+    result = int(match[1] + (match[2] or "").ljust(9, "0")) * SCALE[match[3]] // 10 ** 9
+    if result > most * UNIT:
         raise ValueError("Implausible quantity.")
     return result
 
 
 def measured(usage):
-    """(CPU in nanocores, memory in bytes). Both must be reported."""
+    """(cores, bytes of memory) as exact amounts. Both must be reported."""
     usage = object_data(usage)
-    return amount(usage.get("cpu"), 10 ** 9), amount(usage.get("memory"))
+    return amount(usage.get("cpu"), MAX_CORES), amount(usage.get("memory"), MAX_MEMORY_BYTES)
 
 
 def rounded(cpu, memory):
-    """(millicores, MiB), rounded up once from the exact sums: only a measured zero is 0."""
-    return ceil(Fraction(cpu, 10 ** 6)), ceil(Fraction(memory, 1024 ** 2))
+    """(millicores, MiB). The only rounding, and upwards: only a measured zero is 0."""
+    return -(-cpu // SCALE["m"]), -(-memory // SCALE["Mi"])
 
 
 def quantities(cpu, memory):

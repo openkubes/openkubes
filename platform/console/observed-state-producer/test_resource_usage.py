@@ -227,6 +227,9 @@ class ResourceUsageTests(unittest.TestCase):
             usage, _ = usage_of(metrics={PODS: [pod_metric("p", f"ns-{i:04d}", ("1m", "1Ki")) for i in reversed(range(count))]})
             self.assertEqual(([len(usage[key]) for key in COLUMNS], usage["truncated"]), ([500, 500, 500, 0], truncated))
             self.assertEqual(usage["namespaces"], [f"ns-{i:04d}" for i in range(500)])
+        client = MetricsClient(metrics={PODS: [pod_metric("p", f"ns-{i:04d}", ("1m", "1Ki")) for i in range(501)]})
+        usage, _ = resource_usage.collect(client, {("ns-0499", "missing"), ("ns-0500", "missing")}, now, monotonic() + 1)
+        self.assertEqual((usage["partial"], usage["truncated"]), ([499], True), "never an index outside the columns")
 
     def test_future_samples_are_unreadable(self):
         for stamp, readable in (("2026-12-25T10:01:00Z", True), ("2026-12-25T10:01:00.000000000Z", True), ("2026-12-25T10:01:00.000000001Z", False),
@@ -265,10 +268,13 @@ class ResourceUsageTests(unittest.TestCase):
         self.assertEqual((events.count("work"), events[-1]), (2, "clock"), "the last check covers all the work")
 
     def test_quantities_are_exact(self):
-        for value, factor, expected in (("1", 10 ** 9, 10 ** 9), ("250m", 10 ** 9, 250_000_000), ("1.5", 10 ** 9, 1_500_000_000),
-                                        ("7u", 10 ** 9, 7000), ("9n", 10 ** 9, 9), ("0.1n", 10 ** 9, 1), ("1m", 1, 1), ("0", 1, 0), ("1k", 1, 1000), ("2G", 1, 2 * 10 ** 9),
-                                        ("3Ki", 1, 3072), ("1.5Gi", 1, 1_610_612_736), ("2Ti", 1, 2 * 1024 ** 4)):
-            self.assertEqual(resource_usage.amount(value, factor), expected, value)
+        for value, expected in (("1", "1"), ("250m", "0.25"), ("1.5", "1.5"), ("7u", "0.000007"), ("9n", "0.000000009"), ("0", "0"),
+                                ("0.000000001n", "0.000000000000000001"), ("1k", "1000"), ("2G", "2000000000"), ("3Ki", "3072"),
+                                ("1.5Gi", "1610612736"), ("2Ti", str(2 * 1024 ** 4)), ("0.000000001Ki", "0.000001024")):
+            self.assertEqual(Fraction(resource_usage.amount(value, 10 ** 18), 10 ** 18), Fraction(expected), value)
+        for cpu, memory, valid in ((str(10 ** 9), str(10 ** 18), True), (f"{10 ** 9}.000000001", "1", False), ("1", str(10 ** 18 + 1), False)):
+            _, nodes = usage_of(metrics={NODES: [node_metric("good"), node_metric("big", cpu, memory)]})
+            self.assertEqual("big" in nodes, valid, (cpu, memory))
         for value, seconds in (("15.683s", "15.683"), ("1m0s", "60"), ("1h2m3s", "3723"), ("2m", "120")):
             self.assertEqual(resource_usage.window_seconds(value), Fraction(seconds))
 
@@ -439,6 +445,11 @@ class ResourceUsageTests(unittest.TestCase):
             usage, nodes = usage_of(metrics={NODES: [node_metric("n", cpu, memory)], PODS: [pod_metric("p", "demo", (cpu, memory))]})
             self.assertEqual((usage["cpuMillicores"] + usage["memoryMiB"]), list(expected))
             self.assertEqual(nodes["n"], dict(zip(COLUMNS[1:3], expected)))
+        # Fractions of a byte or nanocore are added exactly: together these are 1 m and 1 MiB, not a little more.
+        parts = ("999999.5n", "1048575500m"), ("0.5n", "500m")
+        for pods in ([pod_metric("p", "demo", *parts)], [pod_metric(f"p-{i}", "demo", part) for i, part in enumerate(parts)]):
+            usage, _ = usage_of(metrics={PODS: pods})
+            self.assertEqual((usage["cpuMillicores"], usage["memoryMiB"]), ([1], [1]))
 
     def test_the_size_for_500_namespaces(self):
         names = [f"{i:03d}{'n' * 60}" for i in range(500)]
