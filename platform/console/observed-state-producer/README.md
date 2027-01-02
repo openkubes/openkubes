@@ -356,7 +356,7 @@ the inventory's Pod list is truncated or not observed; no row is then marked, an
 more than 60 s ahead of the producer's clock (the skew accepted for other observations) is unreadable.
 
 The two requests run after all nineteen kinds with their own 1 s budget, checked again after each response and after the
-aggregation, so a missing, failing or slow metrics-server never removes an inventory kind; it can delay a fresh
+aggregation, and the read itself stops at the budget even when a response trickles in, so a missing, failing or slow metrics-server never removes an inventory kind; it can delay a fresh
 collection. Usage is added only after the inventory was fitted to the transport budget and only takes the space that is
 left: without room it is `unavailable` with null, or without, node `usage`, and absent when even the status does not fit. metrics-server ignores `limit`: each
 response is bounded to 4 MiB instead, and a larger one makes usage `unavailable`.

@@ -1,13 +1,17 @@
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import tempfile
+from threading import Thread
+from time import monotonic, sleep
 import unittest
 from unittest.mock import Mock, patch
+from urllib.request import urlopen
 
 import resource_inventory
 import resource_usage
-from app import KubernetesApiClient, ObservedStateProducer, ProducerConfig, serialized_size
+from app import KubernetesApiClient, ObservedStateProducer, ProducerConfig, read_until, serialized_size
 from test_app import hosting_observation
 from test_ownership import tenant_map
 from test_resource_inventory import SECRET, TS, FakeClient, full_cluster, http_error, meta, pod
@@ -238,8 +242,50 @@ class ResourceUsageTests(unittest.TestCase):
 
     def test_request_has_no_query_and_keeps_its_bounds(self):
         client = Mock(spec=KubernetesApiClient)
-        KubernetesApiClient.list_metrics(client, PODS, timeout=0.5, max_bytes=10)
-        client._get_json.assert_called_once_with("/apis/metrics.k8s.io/v1beta1/pods", timeout=0.5, max_bytes=10)
+        with patch("app.monotonic", return_value=100.0):
+            KubernetesApiClient.list_metrics(client, PODS, timeout=0.5, max_bytes=10)
+        client._get_json.assert_called_once_with("/apis/metrics.k8s.io/v1beta1/pods", timeout=0.5, max_bytes=10, deadline=100.5)
+
+    def test_a_bounded_read_never_exceeds_its_limit(self):
+        endless = Mock(read1=lambda size: b"x" * size)
+        self.assertEqual(len(read_until(endless, 100_000, float("inf"))), 100_000)
+
+    def test_a_trickling_response_stops_at_the_deadline(self):
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):  # noqa: N802
+                body = json.dumps({"items": ["x" * 200_000]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                pieces = 20 if self.path == "/slow" else 2
+                size = len(body) // pieces + 1
+                for start in range(0, len(body), size):
+                    try:
+                        self.wfile.write(body[start:start + size])
+                    except OSError:
+                        return
+                    sleep(0.1 if self.path == "/slow" else 0)
+
+            def log_message(self, *_args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.NamedTemporaryFile("w") as token:
+            Thread(target=server.serve_forever, daemon=True).start()
+            token.write("token")
+            token.flush()
+            client = KubernetesApiClient("127.0.0.1", 1, token_file=token.name, ca_file=None,
+                                         opener=lambda request, context, timeout: urlopen(request, timeout=timeout))
+            client.base_url = f"http://127.0.0.1:{server.server_port}"
+            self.assertEqual(len(client.list_metrics("/fast", timeout=5, max_bytes=10 ** 6)["items"][0]), 200_000)
+            with self.assertRaises(RuntimeError):
+                client.list_metrics("/fast", timeout=5, max_bytes=100_000)
+            started = monotonic()
+            with self.assertRaises(TimeoutError):
+                client.list_metrics("/slow", timeout=0.3, max_bytes=10 ** 6)
+            self.assertLess(monotonic() - started, 0.9, "every chunk arrives within the socket timeout, the whole does not")
+            server.shutdown()
 
     def test_usage_never_costs_an_inventory_row(self):
         pods = [pod_metric("p", f"{i:03d}{'n' * 60}", ("99", "64Gi")) for i in range(500)]

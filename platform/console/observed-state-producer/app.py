@@ -446,6 +446,19 @@ class ReloadingTlsServer(ThreadingHTTPServer):
         self._suppressed_handshakes = 0
 
 
+def read_until(response: Any, limit: int, deadline: float) -> bytes:
+    """At most `limit` bytes. The deadline is checked after every chunk; each chunk waits at most the socket timeout."""
+    body = bytearray()
+    while len(body) < limit:
+        chunk = response.read1(min(65536, limit - len(body)))
+        if not chunk:
+            break
+        body += chunk
+        if monotonic() >= deadline:
+            raise TimeoutError("The Kubernetes API response exceeds its deadline.")
+    return bytes(body)
+
+
 class KubernetesApiClient:
     """Minimal in-cluster, read-only client. The ServiceAccount token never leaves this class."""
 
@@ -494,7 +507,8 @@ class KubernetesApiClient:
             ),
         }
 
-    def _get_json(self, path: str, *, timeout: float | None = None, max_bytes: int = 2 * 1024 * 1024) -> dict[str, Any]:
+    def _get_json(self, path: str, *, timeout: float | None = None, max_bytes: int = 2 * 1024 * 1024,
+                  deadline: float | None = None) -> dict[str, Any]:
         token = self.token_file.read_text(encoding="utf-8").strip()
         if not token:
             raise RuntimeError("The mounted ServiceAccount token is empty.")
@@ -506,7 +520,7 @@ class KubernetesApiClient:
         with self.opener(request, context=self.context, timeout=min(timeout, self.timeout_seconds) if timeout is not None else self.timeout_seconds) as response:
             if response.status != 200:
                 raise RuntimeError("The Kubernetes API rejected the read-only observed-state query.")
-            body = response.read(max_bytes + 1)
+            body = response.read(max_bytes + 1) if deadline is None else read_until(response, max_bytes + 1, deadline)
             if len(body) > max_bytes:
                 raise RuntimeError("The Kubernetes API response exceeds the response limit.")
             payload = json.loads(body)
@@ -607,7 +621,8 @@ class KubernetesApiClient:
         return self._get_json(f"{path}?{query}", timeout=timeout, max_bytes=max_bytes)
 
     def list_metrics(self, path: str, *, timeout: float, max_bytes: int) -> dict[str, Any]:
-        return self._get_json(path, timeout=timeout, max_bytes=max_bytes)
+        # metrics-server is optional and may be slow: unlike the socket timeout, the deadline also ends a trickling response.
+        return self._get_json(path, timeout=timeout, max_bytes=max_bytes, deadline=monotonic() + timeout)
 
     def get_service_endpoint_slices(self, path: str, name: str, *, timeout: float) -> dict[str, Any]:
         query = urlencode({"limit": 24, "labelSelector": f"kubernetes.io/service-name={name}"})
