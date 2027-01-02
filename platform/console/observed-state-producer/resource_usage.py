@@ -188,7 +188,8 @@ def columns(names, values, short):
         excess = len(json.dumps(result, separators=(",", ":"))) - MAX_COLUMN_BYTES
         if excess <= 0:
             return result
-        # No row takes as much as 120 bytes, so this never drops one too many.
+        # Dropping r rows saves at most 106 * r + 126 bytes (the mask can disappear with them), less than 120 * (r + 1):
+        # this never drops one too many.
         count -= max(1, excess // 120)
 
 
