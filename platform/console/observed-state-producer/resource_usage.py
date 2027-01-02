@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from math import ceil
 import re
+from threading import Thread
 from time import monotonic
 from urllib.error import HTTPError
 
@@ -59,7 +60,10 @@ def window_seconds(value):
     if match is None:
         raise ValueError("Invalid window.")
     hours, minutes, seconds = (Fraction(part or 0) for part in match.groups())
-    return hours * 3600 + minutes * 60 + seconds
+    length = hours * 3600 + minutes * 60 + seconds
+    if not length:
+        raise ValueError("Nothing was sampled.")
+    return length
 
 
 def instant(value):
@@ -75,7 +79,7 @@ def sample(resource, latest):
     a measurement: only the oldest time is reported, so nothing else would reveal it."""
     timestamp, window = resource.get("timestamp"), resource.get("window")
     taken = instant(timestamp)
-    if taken[0] > latest:
+    if taken > latest:
         raise ValueError("The sample is in the future.")
     return (taken, timestamp), (window_seconds(window), window)
 
@@ -130,7 +134,10 @@ def namespace_usage(items, latest):
             if not dns_name(name) or (namespace, name) in seen or not isinstance(containers, list) or not containers:
                 raise ValueError("Incompatible Pod usage.")
             seen.add((namespace, name))
-            used = [measured(object_data(container).get("usage")) for container in containers]
+            names = [object_data(container).get("name") for container in containers]
+            if not all(map(dns_name, names)) or len(set(names)) < len(names):
+                raise ValueError("Unnamed or repeated container.")
+            used = [measured(container.get("usage")) for container in containers]
             namespaces.setdefault(namespace, []).append(
                 (sample(item, latest), (sum(cpu for cpu, _ in used), sum(memory for _, memory in used))))
         except ValueError:
@@ -147,18 +154,19 @@ def running_pods(inventory):
             if any(container["state"] == "running" for container in item["containers"])}
 
 
-def collect(client, inventory, now, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS):
-    """Return (usage, {node name: quantities}). Both lists must succeed; any failure yields a status and no values."""
+def collect(client, running, now, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS):
+    """Return (usage, {node name: quantities}). Both lists must succeed; any failure yields a status and no values.
+    `running` is the result of running_pods()."""
     deadline = clock() + deadline_seconds
     try:
         node_items, pod_items = (listed(client, path, deadline, clock) for path in (NODES_PATH, PODS_PATH))
-        latest = now().astimezone(timezone.utc).replace(tzinfo=None) + MAX_FUTURE_SKEW
+        limit = now().astimezone(timezone.utc).replace(tzinfo=None) + MAX_FUTURE_SKEW
+        latest = limit.replace(microsecond=0), f"{limit.microsecond:06d}000"
         nodes = node_usage(node_items, latest)
         namespaces, reported = namespace_usage(pod_items, latest)
         if not nodes:
             # metrics-server answers with an empty list until its first scrape: nothing was measured yet.
             raise ValueError("No node usage was reported.")
-        running = running_pods(inventory)
         short = {namespace for namespace, _ in (running or set()) - reported}
         names = sorted(namespaces)
         samples = [taken for taken, _ in nodes.values()] + [taken for pods in namespaces.values() for taken, _ in pods]
@@ -182,6 +190,30 @@ def collect(client, inventory, now, *, clock=monotonic, deadline_seconds=DEADLIN
 
 def unreported(status):
     return {"status": status, "source": SOURCE}, {}
+
+
+class Collector:
+    """Reads usage in its own thread, one at a time, and waits for it only until a deadline. Whatever metrics-server or the
+    connection does, the caller continues then: the late result is dropped, and no second read starts beside a stuck one."""
+
+    def __init__(self, client, now):
+        self.client, self.now = client, now
+        self.task = None
+
+    def read(self, inventory, finish_by):
+        wait = min(DEADLINE_SECONDS, finish_by - monotonic())
+        if wait <= 0 or (self.task is not None and self.task.is_alive()):
+            return unreported("unavailable")
+        running, results = running_pods(inventory), []
+        self.task = Thread(target=lambda: results.append(collect(self.client, running, self.now, deadline_seconds=wait)),
+                           name="producer-usage", daemon=True)
+        try:
+            self.task.start()
+        except RuntimeError:
+            # No thread available: usage is optional, the inventory is not.
+            return unreported("unavailable")
+        self.task.join(wait)
+        return results[0] if results else unreported("unavailable")
 
 
 def attach(snapshot, usage, nodes, budget, serialized_size):

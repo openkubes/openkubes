@@ -349,17 +349,23 @@ must succeed, otherwise `usage` carries only the status and every node `usage` i
 processes, so it is not the sum of the namespaces.
 
 A namespace sum covers the Pods metrics-server reports. A namespace row carries `partial: true` when a Pod that the
-inventory lists with a running container has no sample, for example because it just started. `coverageChecked` is false when
-the inventory's Pod list is truncated or not observed; no row is then marked, and the sums may be low.
+inventory lists with a running container has no sample, for example because it just started. `coverageChecked` says only that
+this comparison of Pod names was made, before any row was dropped for the transport budget; it does not check single
+containers. It is false when the inventory's Pod list is truncated or not observed; no row is then marked, and the sums may
+be low. A namespace without a row has no usable sample: that is not zero usage. `truncated` refers only to the 500 rows.
 
 `observedAt` is the time metrics-server reports, unchanged even when it is old: the Console decides what is stale. A sample
 more than 60 s ahead of the producer's clock (the skew accepted for other observations) is unreadable.
 
-The two requests run after all nineteen kinds with their own 1 s budget, checked again after each response and after the
-aggregation, and the read itself stops at the budget even when a response trickles in, so a missing, failing or slow metrics-server never removes an inventory kind; it can delay a fresh
-collection. Usage is added only after the inventory was fitted to the transport budget and only takes the space that is
-left: without room it is `unavailable` with null, or without, node `usage`, and absent when even the status does not fit. metrics-server ignores `limit`: each
-response is bounded to 4 MiB instead, and a larger one makes usage `unavailable`.
+The two requests run after all nineteen kinds, in one background task. The collection waits for it at most 1 s, and never
+longer than 3.5 s after the query started, because the Console's Pull reader gives up after 5 s in total. After that the
+usage of this collection is `unavailable` and a late answer is dropped; while a stuck request is still open no second one
+starts. So a missing, failing, slow or hanging metrics-server never removes an inventory kind, and it delays a fresh
+collection by at most that wait. Usage is not read at all when the inventory itself left no time.
+
+Usage is added only after the inventory was fitted to the transport budget and only takes the space that is left: without
+room it is `unavailable` with null, or without, node `usage`, and absent when even the status does not fit. metrics-server
+ignores `limit`: each response is bounded to 4 MiB instead, and a larger one makes usage `unavailable`.
 
 Secrets and ConfigMaps remain excluded: the chart grants neither, and the chart test fails if any role does.
 A cluster without `autoscaling/v2` or `policy/v1` reports that kind as `unavailable`; the other kinds are unaffected.

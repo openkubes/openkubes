@@ -3,7 +3,7 @@ from fractions import Fraction
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 import unittest
 from unittest.mock import Mock, patch
@@ -30,7 +30,8 @@ def node_metric(name, cpu="250m", memory="1Gi", **fields):
 
 
 def pod_metric(name, namespace, *usage, **fields):
-    return metric(name, namespace, containers=[{"name": SECRET, "usage": {"cpu": cpu, "memory": memory}} for cpu, memory in usage],
+    return metric(name, namespace, containers=[{"name": f"{SECRET}-{i}", "usage": {"cpu": cpu, "memory": memory}}
+                                               for i, (cpu, memory) in enumerate(usage)],
                   **fields)
 
 
@@ -50,16 +51,20 @@ class MetricsClient(FakeClient):
         return {"metadata": {}, "items": self.metrics[path]}
 
 
+def running_in(client):
+    return resource_usage.running_pods(resource_inventory.observe(client, "cluster-x", TS))
+
+
 def usage_of(**options):
     """Collect as the producer does: the inventory first, then usage."""
     client = MetricsClient(**options)
-    return resource_usage.collect(client, resource_inventory.observe(client, "cluster-x", TS), now)
+    return resource_usage.collect(client, running_in(client), now)
 
 
 def observed(client, budget=10 ** 9):
     inventory = resource_inventory.observe(client, "cluster-x", TS)
     snapshot = {"data": {"resourceInventory": inventory}}
-    resource_usage.attach(snapshot, *resource_usage.collect(client, inventory, now), budget, serialized_size)
+    resource_usage.attach(snapshot, *resource_usage.collect(client, resource_usage.running_pods(inventory), now), budget, serialized_size)
     return inventory
 
 
@@ -143,7 +148,7 @@ class ResourceUsageTests(unittest.TestCase):
         broken = {"cpu": {"cpu": "-1"}, "no-memory": {"memory": None}, "number": {"cpu": 1}, "exponent": {"cpu": "1e3"},
                   "unit": {"memory": "1Xi"}, "huge": {"memory": "99999999999999999999Ei"}, "stamp": {"timestamp": "yesterday"}, "impossible": {"timestamp": "2026-02-30T10:00:00Z"},
                   "digits": {"cpu": "\u0661"},
-                  "no-stamp": {"timestamp": None}, "window": {"window": ""}, "no-window": {"window": None}}
+                  "no-stamp": {"timestamp": None}, "window": {"window": ""}, "zero": {"window": "0s"}, "zeros": {"window": "0m0s"}, "no-window": {"window": None}}
         usage, nodes = usage_of(metrics={NODES: [node_metric("good"), *(node_metric(name, **fields) for name, fields in broken.items())]})
         self.assertEqual((usage["status"], list(nodes)), ("observed", ["good"]))
 
@@ -151,6 +156,8 @@ class ResourceUsageTests(unittest.TestCase):
         good = pod_metric("good", "demo", ("1m", "1Ki"))
         for bad in (pod_metric("bad", "demo", ("1m", "1Ki"), (None, "1Ki")), pod_metric("bad", "demo", ("1m", "x")),
                     pod_metric("bad", "demo"), metric("bad", "demo"), metric("bad", "demo", containers=["x"]), metric("bad", "demo", containers=5),
+                    *(metric("bad", "demo", containers=[{"name": name, "usage": {"cpu": "1m", "memory": "1Ki"}} for name in names])
+                      for names in (("same", "same"), (None,), ("Not A Name",), (["x"],))),
                     pod_metric("bad", "demo", ("1m", "1Ki"), timestamp="x"), pod_metric(None, "demo", ("1m", "1Ki")),
                     pod_metric("good", "demo", ("1m", "1Ki"))):
             for pods in ([good, bad], [bad, good]):
@@ -198,7 +205,8 @@ class ResourceUsageTests(unittest.TestCase):
             self.assertEqual(usage["byNamespace"][0]["namespace"], "ns-0000")
 
     def test_future_samples_are_unreadable(self):
-        for stamp, readable in (("2026-12-25T10:01:00Z", True), ("2026-12-25T10:01:01Z", False), ("2099-01-01T00:00:00Z", False)):
+        for stamp, readable in (("2026-12-25T10:01:00Z", True), ("2026-12-25T10:01:00.000000000Z", True), ("2026-12-25T10:01:00.000000001Z", False),
+                                ("2026-12-25T10:01:01Z", False), ("2099-01-01T00:00:00Z", False)):
             usage, nodes = usage_of(metrics={
                 NODES: [node_metric("node-a"), node_metric("ahead", timestamp=stamp)],
                 PODS: [pod_metric("p", "demo", ("1m", "1Ki")), pod_metric("p", "ahead", ("1m", "1Ki"), timestamp=stamp)]})
@@ -206,8 +214,7 @@ class ResourceUsageTests(unittest.TestCase):
             self.assertEqual(("ahead" in nodes, "ahead" in [row["namespace"] for row in usage["byNamespace"]]), (readable,) * 2, stamp)
         self.assertEqual(usage_of(metrics={NODES: [node_metric("node-a", timestamp="2099-01-01T00:00:00Z")]})[0], UNAVAILABLE)
         client = MetricsClient()
-        inventory = resource_inventory.observe(client, "cluster-x", TS)
-        usage, _ = resource_usage.collect(client, inventory, lambda: now().astimezone(timezone(timedelta(hours=-5))))
+        usage, _ = resource_usage.collect(client, running_in(client), lambda: now().astimezone(timezone(timedelta(hours=-5))))
         self.assertEqual(usage["status"], "observed", "the clock's own time zone does not matter")
 
     def test_usage_runs_last_with_its_own_shared_budget(self):
@@ -219,17 +226,17 @@ class ResourceUsageTests(unittest.TestCase):
             self.assertTrue(0 < timeout <= 1.0)
             self.assertEqual(max_bytes, 4 * 1024 * 1024)
         # Clock reads: start, before and after the node list, before and after the Pod list, after the aggregation.
-        inventory = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)
+        running = running_in(FakeClient(full_cluster()))
         for times, status, timeouts in (((0, 0, 0.5, 0.75, 0.8, 0.9), "observed", [1.0, 0.25]), ((0, 0, 1.0), "unavailable", [1.0]),
                                         ((0, 0, 0.5, 1.0), "unavailable", [1.0]), ((0, 0, 0.5, 0.75, 5.9), "unavailable", [1.0, 0.25]),
                                         ((0, 0, 0.5, 0.75, 0.9, 1.0), "unavailable", [1.0, 0.25])):
             client = MetricsClient()
-            usage, nodes = resource_usage.collect(client, inventory, now, clock=ticking(*times))
+            usage, nodes = resource_usage.collect(client, running, now, clock=ticking(*times))
             self.assertEqual((usage["status"], bool(nodes), [timeout for timeout, _ in client.options]),
                              (status, status == "observed", timeouts), times)
         events, quantities = [], resource_usage.quantities
         with patch("resource_usage.quantities", side_effect=lambda *used: events.append("work") or quantities(*used)):
-            resource_usage.collect(MetricsClient(), inventory, now, clock=lambda: events.append("clock") or 0)
+            resource_usage.collect(MetricsClient(), running, now, clock=lambda: events.append("clock") or 0)
         self.assertEqual((events.count("work"), events[-1]), (2, "clock"), "the last check covers all the work")
 
     def test_quantities_are_exact(self):
@@ -286,6 +293,56 @@ class ResourceUsageTests(unittest.TestCase):
                 client.list_metrics("/slow", timeout=0.3, max_bytes=10 ** 6)
             self.assertLess(monotonic() - started, 0.9, "every chunk arrives within the socket timeout, the whole does not")
             server.shutdown()
+
+    def test_a_stuck_metrics_server_never_holds_the_collection(self):
+        release, asked = Event(), []
+
+        class Stuck(MetricsClient):
+            def list_metrics(self, path, **options):
+                asked.append(path)
+                release.wait(20)
+                return super().list_metrics(path, **options)
+        client = Stuck()
+        inventory = resource_inventory.observe(client, "cluster-x", TS)
+        before = json.dumps(inventory)
+        collector = resource_usage.Collector(client, now)
+        with patch("resource_usage.DEADLINE_SECONDS", 0.2):
+            started = monotonic()
+            self.assertEqual(collector.read(inventory, started + 60), (UNAVAILABLE, {}))
+            self.assertLess(monotonic() - started, 1, "ignoring every timeout does not help metrics-server")
+            self.assertEqual(collector.read(inventory, monotonic() + 60), (UNAVAILABLE, {}))
+            self.assertEqual(len(asked), 1, "no second request beside a stuck one")
+            release.set()
+            collector.task.join(5)
+            self.assertEqual(json.dumps(inventory), before, "a late answer changes nothing")
+            self.assertEqual(collector.read(inventory, monotonic() + 60)[0]["status"], "observed", "and the next read works")
+
+    def test_a_slow_inventory_leaves_less_time_or_none(self):
+        client = MetricsClient()
+        inventory = resource_inventory.observe(client, "cluster-x", TS)
+        for left, timeout in ((60, 1.0), (0.5, 0.5)):
+            client.options.clear()
+            self.assertEqual(resource_usage.Collector(client, now).read(inventory, monotonic() + left)[0]["status"], "observed")
+            self.assertTrue(timeout - 0.3 < client.options[0][0] <= timeout, client.options)
+        client.options.clear()
+        collector = resource_usage.Collector(client, now)
+        self.assertEqual(collector.read(inventory, monotonic()), (UNAVAILABLE, {}))
+        self.assertEqual((client.options, collector.task), ([], None), "no time left, nothing started")
+        with patch("resource_usage.Thread.start", side_effect=RuntimeError("can't start new thread")):
+            self.assertEqual(collector.read(inventory, monotonic() + 60), (UNAVAILABLE, {}))
+        self.assertEqual(collector.read(inventory, monotonic() + 60)[0]["status"], "observed")
+        # The time counts from the start of the query, before the producer's other reads.
+        fake, clock = MetricsClient(), [100.0]
+        with tempfile.TemporaryDirectory() as directory, patch("app.monotonic", lambda: clock[0]):
+            producer = producer_for(directory, fake, resource_usage=True)
+
+            def slow_read(*_args):
+                clock[0] += 2
+                return hosting_observation()
+            producer.client.read_hosting_cluster.side_effect = slow_read
+            producer._usage = Mock(read=Mock(return_value=(UNAVAILABLE, {})))
+            producer.snapshot_v2(include_resource_inventory=True)
+            self.assertEqual(producer._usage.read.call_args.args[1], 103.5)
 
     def test_usage_never_costs_an_inventory_row(self):
         pods = [pod_metric("p", f"{i:03d}{'n' * 60}", ("99", "64Gi")) for i in range(500)]

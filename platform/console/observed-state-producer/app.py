@@ -1069,6 +1069,9 @@ SNAPSHOT_BUDGET_BYTES = 1024 * 1024
 RESOURCE_INVENTORY_BUDGET_BYTES = 4 * 1024 * 1024
 # One cluster-wide collection serves every request within this window, bounding the Kubernetes API request rate.
 RESOURCE_INVENTORY_TTL_SECONDS = 10.0
+# The Console's Pull reader waits 5 s in total. Optional usage must be finished this long after the query started, so that
+# fitting, serializing and sending the observation keep the rest.
+RESOURCE_USAGE_FINISH_SECONDS = 3.5
 
 
 def serialized_size(value: Any) -> int:
@@ -1286,9 +1289,10 @@ class ObservedStateProducer:
         self.now = now
         self.tenants = load_ownership_file(config.ownership_file)
         self._resource_inventory_lock = Lock()
+        self._usage = resource_usage.Collector(client, now) if config.resource_usage else None
         self._resource_inventory: tuple[float, tuple[dict[str, Any], tuple[dict[str, Any], dict[str, Any]] | None]] | None = None
 
-    def resource_inventory(self) -> tuple[dict[str, Any], tuple[dict[str, Any], dict[str, Any]] | None]:
+    def resource_inventory(self, query_started: float) -> tuple[dict[str, Any], tuple[dict[str, Any], dict[str, Any]] | None]:
         """The inventory and, when enabled, the usage read right after it (kept apart until the inventory is fitted)."""
         with self._resource_inventory_lock:
             cached = self._resource_inventory
@@ -1296,8 +1300,8 @@ class ObservedStateProducer:
                 observed_at = isoformat(self.now())
                 started = monotonic()
                 inventory = resource_inventory.observe(self.client, f"cluster-{self.config.hosting_name}", observed_at)
-                # Last, with its own budget: every kind is already collected when metrics-server is asked.
-                usage = resource_usage.collect(self.client, inventory, self.now) if self.config.resource_usage else None
+                # Last, in the time that is left: every kind is already collected when metrics-server is asked.
+                usage = self._usage.read(inventory, query_started + RESOURCE_USAGE_FINISH_SECONDS) if self._usage else None
                 cached = (started, (inventory, usage))
                 self._resource_inventory = cached
             return copy.deepcopy(cached[1])
@@ -1306,6 +1310,7 @@ class ObservedStateProducer:
         self, *, include_inventory: bool = False, include_vm_inventory: bool = False, include_cluster_identity: bool = False,
         include_synthetic_log: bool = False, include_synthetic_memory: bool = False, include_resource_inventory: bool = False,
     ) -> dict[str, Any]:
+        query_started = monotonic() if self._usage else 0.0
         snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
         if include_cluster_identity:
             snapshot["data"]["clusterIdentity"] = {
@@ -1394,7 +1399,7 @@ class ObservedStateProducer:
         if include_resource_inventory and self.config.resource_inventory:
             usage = None
             try:
-                snapshot["data"]["resourceInventory"], usage = self.resource_inventory()
+                snapshot["data"]["resourceInventory"], usage = self.resource_inventory(query_started)
             except Exception:
                 print("observed-state-producer resource inventory unavailable", flush=True)
                 snapshot["data"]["resourceInventory"] = {
