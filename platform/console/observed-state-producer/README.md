@@ -340,9 +340,12 @@ NodeMetrics and one PodMetrics list (`resource_usage.py`) and adds:
 - `kinds.nodes.items[].usage`: `{cpuMillicores, memoryMiB}`, or null where metrics-server reports nothing valid for that
   node.
 - `usage`: `status` (`observed`, `forbidden`, `unavailable`) and `source` (`metrics-server`). Only when observed also
-  `observedAt` (the oldest sample), `window` (the longest sampling window), `truncated`, `coverageChecked` and the columns
-  `namespaces` (at most 500, in name order), `cpuMillicores`, `memoryMiB` and `partial`. The first three have equal length
-  and the same index is the same namespace; `partial` lists the indexes of incomplete sums.
+  `observedAt` (the oldest sample), `window` (the longest sampling window), `truncated`, `coverageChecked`, `partial` and the
+  columns `namespaces` (at most 500, in name order), `cpuMillicores` and `memoryMiB`. The columns have equal length and the
+  same index is the same namespace.
+- `usage.partial` marks the namespaces with an incomplete sum, one bit each in column order: lowercase hex, four namespaces
+  per character, highest bit first, padded with zero bits. For six namespaces, `48` (`0100 1000`) marks the second and the
+  fifth. It is empty when none is marked.
 
 Values are integers, rounded up once from the exact sum: a positive value is at least 1 and only a measured zero is 0.
 Rounding adds less than 1 millicore and 1 MiB to the reported sum, a large share of a very small value; what a missing Pod
@@ -351,20 +354,20 @@ estimated and a missing value is never 0: a namespace with an unreadable or repe
 node. Both lists must succeed, otherwise `usage` carries only the status and every node `usage` is null. Node usage
 includes system processes, so it is not the sum of the namespaces.
 
-A namespace sum covers the Pods metrics-server reports. A namespace is in `partial` when a Pod that the inventory lists
-with a running container has no sample, for example because it just started. `coverageChecked` says only that this
+A namespace sum covers the Pods metrics-server reports. A namespace is marked in `partial` when a Pod that the inventory
+lists with a running container has no sample, for example because it just started. `coverageChecked` says only that this
 comparison of Pod names was made, before any row was dropped for the transport budget; it does not check single containers.
 It is false when the inventory's Pod list is truncated or not observed; `partial` is then empty, and the sums may be low. A
 namespace that is not listed has no reported value, which never means zero: it has no usable sample, or `truncated` is true
-and it comes after the first 500.
+and it comes after the last one listed.
 
-The size depends on the values. Measured as the compact JSON the producer sends, for 500 namespaces with names of 63
-characters (the longest Kubernetes allows), `usage` takes:
+`usage` takes at most 40,000 bytes as the compact JSON the producer sends; with longer values the last namespaces are
+dropped and `truncated` is true. Measured for 500 namespaces with names of 63 characters (the longest Kubernetes allows):
 
 | In every namespace | Every sum complete | Every sum partial |
 | --- | --- | --- |
-| 250 millicores, 1 GiB | 37.7 KB | 39.6 KB |
-| 64 cores, 256 GiB | 39.7 KB | 41.6 KB |
+| 250 millicores, 1 GiB | 37.7 KB | 37.8 KB |
+| 64 cores, 256 GiB | 39.7 KB | 39.8 KB |
 
 `observedAt` is the time metrics-server reports, unchanged even when it is old: the Console decides what is stale. A sample
 more than 60 s ahead of the producer's clock (the skew accepted for other observations) is unreadable.

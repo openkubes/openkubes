@@ -7,6 +7,7 @@ per-Pod value leaves the cluster. A value that metrics-server does not report st
 import copy
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
+import json
 import re
 from threading import Event, Thread
 from time import monotonic
@@ -25,6 +26,8 @@ DEADLINE_SECONDS = 1.0
 # metrics-server ignores `limit` and never pages, so the response size is the only read bound.
 MAX_BYTES = 4 * 1024 * 1024
 NAMESPACES = 500
+# `usage` stays within 40,000 bytes; its other fields take less than 150.
+MAX_COLUMN_BYTES = 40_000 - 150
 MAX_CORES = 10 ** 9
 MAX_MEMORY_BYTES = 10 ** 18
 # The clock skew that the producer and the Console already accept for other observations.
@@ -165,6 +168,30 @@ def running_pods(inventory):
             if any(container["state"] == "running" for container in item["containers"])}
 
 
+def partial_mask(flags):
+    """One bit per namespace, four per lowercase hex character, highest bit first and padded with zeros; "" when none is set."""
+    if not any(flags):
+        return ""
+    bits = "".join("1" if flag else "0" for flag in flags)
+    width = -(-len(bits) // 4)
+    return f"{int(bits.ljust(width * 4, '0'), 2):0{width}x}"
+
+
+def columns(names, values, short):
+    """Columns, because repeated keys would cost more than the values: index i is one namespace. The last namespaces are
+    dropped until the columns fit."""
+    count = len(values)
+    while True:
+        rows = names[:count]
+        result = {"truncated": count < len(names), "namespaces": rows, "cpuMillicores": [cpu for cpu, _ in values[:count]],
+                  "memoryMiB": [memory for _, memory in values[:count]], "partial": partial_mask([name in short for name in rows])}
+        excess = len(json.dumps(result, separators=(",", ":"))) - MAX_COLUMN_BYTES
+        if excess <= 0:
+            return result
+        # No row takes as much as 120 bytes, so this never drops one too many.
+        count -= max(1, excess // 120)
+
+
 def collect(client, running, now, deadline, *, clock=monotonic):
     """Return (usage, {node name: quantities}). Both lists must succeed; any failure yields a status and no values.
     `running` is the result of running_pods()."""
@@ -179,16 +206,12 @@ def collect(client, running, now, deadline, *, clock=monotonic):
             raise ValueError("No node usage was reported.")
         short = {namespace for namespace, _ in (running or set()) - reported}
         names = sorted(namespaces)
-        rows = names[:NAMESPACES]
-        values = [rounded(*map(sum, zip(*(used for _, used in namespaces[name])))) for name in rows]
         samples = [taken for taken, _ in nodes.values()] + [taken for pods in namespaces.values() for taken, _ in pods]
         # The oldest sample and the longest window: the values are never presented as newer or sharper than they are.
         usage = {"status": "observed", "source": SOURCE, "observedAt": min(taken for taken, _ in samples)[1],
-                 "window": max(window for _, window in samples)[1], "truncated": len(names) > NAMESPACES,
-                 "coverageChecked": running is not None,
-                 # Columns, because repeated keys would cost more than the values: index i is one namespace.
-                 "namespaces": rows, "cpuMillicores": [cpu for cpu, _ in values], "memoryMiB": [memory for _, memory in values],
-                 "partial": [index for index, name in enumerate(rows) if name in short]}
+                 "window": max(window for _, window in samples)[1], "coverageChecked": running is not None,
+                 **columns(names, [rounded(*map(sum, zip(*(used for _, used in namespaces[name])))) for name in names[:NAMESPACES]],
+                           short)}
         node_quantities = {name: quantities(*used) for name, (_, used) in nodes.items()}
         remaining(deadline, clock)
         return usage, node_quantities

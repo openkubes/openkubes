@@ -120,7 +120,7 @@ class ResourceUsageTests(unittest.TestCase):
         self.assertEqual(inventory["usage"], {
             "status": "observed", "source": "metrics-server", "observedAt": OLD, "window": "1m0s", "truncated": False, "coverageChecked": True,
             # 1.67483 m and 25 MiB + 1536 bytes; 0 and 18.29 MiB. Rounded up after adding, not per container.
-            "namespaces": ["demo", "kube-system"], "cpuMillicores": [2, 0], "memoryMiB": [26, 19], "partial": []})
+            "namespaces": ["demo", "kube-system"], "cpuMillicores": [2, 0], "memoryMiB": [26, 19], "partial": ""})
         self.assertEqual([item["usage"] for item in inventory["kinds"]["nodes"]["items"]],
                          [{"cpuMillicores": 87, "memoryMiB": 1916}, None], "an unreported node is null, never 0")
         body = json.dumps(inventory)
@@ -201,10 +201,10 @@ class ResourceUsageTests(unittest.TestCase):
         metrics = {PODS: [pod_metric("web", "demo", ("1m", "1Ki")), pod_metric("ok", "other", ("1m", "1Ki"))]}
         usage, _ = usage_of(items={"/api/v1/pods": pods}, metrics=metrics)
         self.assertTrue(usage["coverageChecked"])
-        self.assertEqual([usage[key] for key in COLUMNS], [["demo", "other"], [1, 1], [1, 1], [0]])
+        self.assertEqual([usage[key] for key in COLUMNS], [["demo", "other"], [1, 1], [1, 1], "8"])
         reverse = {PODS: [pod_metric("web", "demo", ("1m", "1Ki")), pod_metric("new", "demo", ("1m", "1Ki"))]}
         reverse[PODS].append(pod_metric("else", "other", ("1m", "1Ki")))
-        self.assertEqual(usage_of(items={"/api/v1/pods": pods}, metrics=reverse)[0]["partial"], [1], "the index, not the order found")
+        self.assertEqual(usage_of(items={"/api/v1/pods": pods}, metrics=reverse)[0]["partial"], "4", "the second bit, not the order found")
         many = {"/api/v1/pods": [pod(f"p-{i:04d}") for i in range(501)]}
         for options in ({"items": many}, {"items": {}, "forbid": True}):
             client = MetricsClient(options["items"], metrics)
@@ -212,7 +212,7 @@ class ResourceUsageTests(unittest.TestCase):
                 client.errors = {"/api/v1/pods": http_error(403)}
             usage = observed(client)["usage"]
             self.assertEqual((usage["status"], usage["coverageChecked"]), ("observed", False))
-            self.assertEqual(usage["partial"], [])
+            self.assertEqual(usage["partial"], "")
 
     def test_samples_are_compared_as_times(self):
         for stamps, oldest in (((TS, "2026-12-25T10:00:00.500Z"), TS), (("2026-12-25T10:00:00.5Z", "2026-12-25T10:00:00.25Z"), "2026-12-25T10:00:00.25Z"),
@@ -229,7 +229,8 @@ class ResourceUsageTests(unittest.TestCase):
             self.assertEqual(usage["namespaces"], [f"ns-{i:04d}" for i in range(500)])
         client = MetricsClient(metrics={PODS: [pod_metric("p", f"ns-{i:04d}", ("1m", "1Ki")) for i in range(501)]})
         usage, _ = resource_usage.collect(client, {("ns-0499", "missing"), ("ns-0500", "missing")}, now, monotonic() + 1)
-        self.assertEqual((usage["partial"], usage["truncated"]), ([499], True), "never an index outside the columns")
+        self.assertEqual((usage["partial"], usage["truncated"]), ("0" * 124 + "1", True), "never a bit outside the columns")
+        self.assertEqual(len(usage["namespaces"]), 500)
 
     def test_future_samples_are_unreadable(self):
         for stamp, readable in (("2026-12-25T10:01:00Z", True), ("2026-12-25T10:01:00.000000000Z", True), ("2026-12-25T10:01:00.000000001Z", False),
@@ -460,10 +461,41 @@ class ResourceUsageTests(unittest.TestCase):
             client = MetricsClient(metrics={PODS: [pod_metric("p", name, used) for name in names]})
             for coverage, pods in (("complete", set()), ("all partial", running)):
                 usage, _ = resource_usage.collect(client, pods, now, monotonic() + 5)
-                self.assertEqual(len(usage["partial"]), len(pods))
+                self.assertEqual((usage["partial"], usage["truncated"]), ("f" * 125 if pods else "", False))
                 sizes[f"{label}, {coverage}"] = serialized_size(usage)
         print(f"\n500 namespaces with 63-character names, bytes: {sizes}")
-        self.assertLessEqual(max(sizes["typical, all partial"], sizes["large, complete"]), 40_000)
+        self.assertLessEqual(max(sizes.values()), 40_000)
+
+    def test_the_last_namespaces_are_dropped_at_the_byte_cap(self):
+        names = [f"{i:03d}{'n' * 60}" for i in range(500)]
+        values = [(10 ** (i % 17), 10 ** (16 - i % 17)) for i in range(500)]
+        size = lambda count, truncated: serialized_size({
+            "truncated": truncated, "namespaces": names[:count], "cpuMillicores": [cpu for cpu, _ in values[:count]],
+            "memoryMiB": [memory for _, memory in values[:count]], "partial": "f" * -(-count // 4)})
+        for count in (500, 499, 498, 400, 7, 1, 0):
+            for spare in (0, 1):
+                # Exactly enough room for `count` namespaces, and one byte more; one byte less drops exactly one.
+                with patch("resource_usage.MAX_COLUMN_BYTES", size(count, count < 500) + spare):
+                    result = resource_usage.columns(names, values, set(names))
+                self.assertEqual((len(result["namespaces"]), result["truncated"]), (count, count < 500))
+                self.assertEqual({len(result[key]) for key in COLUMNS[:3]}, {count})
+            if count:
+                with patch("resource_usage.MAX_COLUMN_BYTES", size(count, count < 500) - 1):
+                    result = resource_usage.columns(names, values, set(names))
+                self.assertEqual((len(result["namespaces"]), result["truncated"]), (count - 1, True))
+        # End to end with the real cap, the longest other fields and values no cluster has.
+        pods = [pod_metric("p", name, ("100000", "100Ti"), timestamp="2026-12-25T10:00:00.123456789Z", window="100h59m59.123456789s")
+                for name in names]
+        client = MetricsClient(metrics={PODS: pods})
+        usage, _ = resource_usage.collect(client, {(name, "missing") for name in names}, now, monotonic() + 5)
+        self.assertEqual(usage["truncated"], True)
+        self.assertEqual(usage["namespaces"], names[:len(usage["namespaces"])])
+        self.assertTrue(39_900 - 90 < serialized_size(usage) <= 40_000, serialized_size(usage))
+
+    def test_partial_mask(self):
+        for flags, mask in (([], ""), ([0] * 9, ""), ([1], "8"), ([0, 1], "4"), ([0, 1, 0, 0, 1, 0], "48"), ([1] * 4, "f"),
+                            ([0] * 7 + [1], "01"), ([1] * 5, "f8"), ([1, 0, 1, 0, 1, 0, 1, 1], "ab")):
+            self.assertEqual(resource_usage.partial_mask(flags), mask, flags)
 
     def test_usage_never_costs_an_inventory_row(self):
         pods = [pod_metric("p", f"{i:03d}{'n' * 60}", ("99", "64Gi")) for i in range(500)]
