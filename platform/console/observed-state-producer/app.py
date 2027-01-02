@@ -1282,7 +1282,7 @@ class ObservedStateProducer:
                 started = monotonic()
                 inventory = resource_inventory.observe(self.client, f"cluster-{self.config.hosting_name}", observed_at)
                 # Last, with its own budget: every kind is already collected when metrics-server is asked.
-                usage = resource_usage.collect(self.client, inventory) if self.config.resource_usage else None
+                usage = resource_usage.collect(self.client, inventory, self.now) if self.config.resource_usage else None
                 cached = (started, (inventory, usage))
                 self._resource_inventory = cached
             return copy.deepcopy(cached[1])

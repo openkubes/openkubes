@@ -352,13 +352,13 @@ A namespace sum covers the Pods metrics-server reports. A namespace row carries 
 inventory lists with a running container has no sample, for example because it just started. `coverageChecked` is false when
 the inventory's Pod list is truncated or not observed; no row is then marked, and the sums may be low.
 
-`observedAt` is the time metrics-server reports, unchanged even when it is old or ahead of the producer's clock. The
-Console decides what is stale.
+`observedAt` is the time metrics-server reports, unchanged even when it is old: the Console decides what is stale. A sample
+more than 60 s ahead of the producer's clock (the skew accepted for other observations) is unreadable.
 
 The two requests run after all nineteen kinds with their own 1 s budget, checked again after each response and after the
 aggregation, so a missing, failing or slow metrics-server never removes an inventory kind; it can delay a fresh
 collection. Usage is added only after the inventory was fitted to the transport budget and only takes the space that is
-left: without room it is `unavailable`, or absent when even that does not fit. metrics-server ignores `limit`: each
+left: without room it is `unavailable` with null, or without, node `usage`, and absent when even the status does not fit. metrics-server ignores `limit`: each
 response is bounded to 4 MiB instead, and a larger one makes usage `unavailable`.
 
 Secrets and ConfigMaps remain excluded: the chart grants neither, and the chart test fails if any role does.

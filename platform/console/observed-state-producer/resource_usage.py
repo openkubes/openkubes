@@ -4,7 +4,7 @@ One NodeMetrics and one PodMetrics LIST. Pod usage is summed per namespace here:
 per-Pod value leaves the cluster. A value that metrics-server does not report stays absent: it is never 0 and never estimated.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from math import ceil
 import re
@@ -22,6 +22,8 @@ DEADLINE_SECONDS = 1.0
 MAX_BYTES = 4 * 1024 * 1024
 NAMESPACES = 500
 MAX_AMOUNT = 10 ** 18
+# The clock skew that the producer and the Console already accept for other observations.
+MAX_FUTURE_SKEW = timedelta(seconds=60)
 
 TIMESTAMP = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z", re.ASCII)
 WINDOW = re.compile(r"(?=\d)(?:(\d{1,3})h)?(?:(\d{1,2})m)?(?:(\d{1,2}(?:\.\d{1,9})?)s)?", re.ASCII)
@@ -68,10 +70,14 @@ def instant(value):
     return datetime.fromisoformat(match[1]), match[2] or ""
 
 
-def sample(resource):
-    """((time, timestamp), (window length, window)) of one NodeMetrics or PodMetrics object."""
+def sample(resource, latest):
+    """((time, timestamp), (window length, window)) of one NodeMetrics or PodMetrics object. A sample after `latest` is not
+    a measurement: only the oldest time is reported, so nothing else would reveal it."""
     timestamp, window = resource.get("timestamp"), resource.get("window")
-    return (instant(timestamp), timestamp), (window_seconds(window), window)
+    taken = instant(timestamp)
+    if taken[0] > latest:
+        raise ValueError("The sample is in the future.")
+    return (taken, timestamp), (window_seconds(window), window)
 
 
 def listed(client, path, deadline, clock):
@@ -92,7 +98,7 @@ def remaining(deadline, clock):
     return left
 
 
-def node_usage(items):
+def node_usage(items, latest):
     """{node name: (sample, (cpu, memory))}. A node that is unreadable or reported twice has no value."""
     nodes, seen = {}, set()
     for item in items:
@@ -104,13 +110,13 @@ def node_usage(items):
             continue
         seen.add(name)
         try:
-            nodes[name] = sample(item), measured(item.get("usage"))
+            nodes[name] = sample(item, latest), measured(item.get("usage"))
         except ValueError:
             continue
     return nodes
 
 
-def namespace_usage(items):
+def namespace_usage(items, latest):
     """({namespace: [(sample, (cpu, memory)) per Pod]}, {(namespace, Pod name)}). A namespace with an unreadable or repeated
     Pod is left out: a sum without it, or with it counted twice, would be wrong."""
     namespaces, unreadable, seen = {}, set(), set()
@@ -126,7 +132,7 @@ def namespace_usage(items):
             seen.add((namespace, name))
             used = [measured(object_data(container).get("usage")) for container in containers]
             namespaces.setdefault(namespace, []).append(
-                (sample(item), (sum(cpu for cpu, _ in used), sum(memory for _, memory in used))))
+                (sample(item, latest), (sum(cpu for cpu, _ in used), sum(memory for _, memory in used))))
         except ValueError:
             unreadable.add(namespace)
     return {name: pods for name, pods in namespaces.items() if name not in unreadable}, seen
@@ -141,12 +147,14 @@ def running_pods(inventory):
             if any(container["state"] == "running" for container in item["containers"])}
 
 
-def collect(client, inventory, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS):
+def collect(client, inventory, now, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS):
     """Return (usage, {node name: quantities}). Both lists must succeed; any failure yields a status and no values."""
     deadline = clock() + deadline_seconds
     try:
-        nodes = node_usage(listed(client, NODES_PATH, deadline, clock))
-        namespaces, reported = namespace_usage(listed(client, PODS_PATH, deadline, clock))
+        node_items, pod_items = (listed(client, path, deadline, clock) for path in (NODES_PATH, PODS_PATH))
+        latest = now().astimezone(timezone.utc).replace(tzinfo=None) + MAX_FUTURE_SKEW
+        nodes = node_usage(node_items, latest)
+        namespaces, reported = namespace_usage(pod_items, latest)
         if not nodes:
             # metrics-server answers with an empty list until its first scrape: nothing was measured yet.
             raise ValueError("No node usage was reported.")
@@ -160,8 +168,9 @@ def collect(client, inventory, *, clock=monotonic, deadline_seconds=DEADLINE_SEC
                  "coverageChecked": running is not None,
                  "byNamespace": [{"namespace": name, **quantities(*map(sum, zip(*(used for _, used in namespaces[name])))),
                                   **({"partial": True} if name in short else {})} for name in names[:NAMESPACES]]}
+        node_quantities = {name: quantities(*used) for name, (_, used) in nodes.items()}
         remaining(deadline, clock)
-        return usage, {name: quantities(*used) for name, (_, used) in nodes.items()}
+        return usage, node_quantities
     except HTTPError as error:
         code = error.code
         error.close()
@@ -177,7 +186,8 @@ def unreported(status):
 
 def attach(snapshot, usage, nodes, budget, serialized_size):
     """Add usage to an inventory that was already fitted to the budget. Usage only takes the space that is left: when it
-    does not fit it is unavailable, and when even that does not fit it is absent. No inventory row is ever dropped for it."""
+    does not fit it is unavailable (the nodes say null, or nothing when that is too long), and when even the status does not
+    fit it is absent. No inventory row is ever dropped for it."""
     inventory = snapshot["data"].get("resourceInventory")
     if not inventory:
         return
@@ -188,6 +198,7 @@ def attach(snapshot, usage, nodes, budget, serialized_size):
             row["usage"] = values.get(row["name"])
         if serialized_size(snapshot) <= budget:
             return
-    del inventory["usage"]
     for row in rows:
         del row["usage"]
+    if serialized_size(snapshot) > budget:
+        del inventory["usage"]
