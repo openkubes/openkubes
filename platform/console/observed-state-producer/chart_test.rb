@@ -272,6 +272,13 @@ abort 'rbac.create=false must change nothing but RBAC and the marker' unless
   external.reject(&outside).map { |r| without_marker(r) } == full.reject(&outside).map { |r| without_marker(r) }
 abort 'Owner manifest must be exactly the omitted objects' unless owner.map { |r| key(r) }.sort == full.select(&outside).map { |r| key(r) }.sort &&
   owner.sort_by { |r| key(r) } == full.select(&outside).sort_by { |r| key(r) }
+# The optional usage role (chart 0.10.0) is cluster-scoped: it belongs to the owner too.
+usage_on = [[], ['rbac.create=false'], ['rbac.create=false', 'rbac.ownerManifest=true']].map do |mode|
+  rbac_render(chart, rbac_values, ['resourceInventory.usage=true', *mode]).select { |r| r['kind'].match?(/Role/) }
+end
+abort 'Usage RBAC must move to the owner manifest with rbac.create=false' unless
+  usage_on[0].count { |r| r.dig('metadata', 'name').end_with?('-resource-usage') } == 2 && usage_on[1].none?(&outside) &&
+  usage_on[2].sort_by { |r| key(r) } == usage_on[0].select(&outside).sort_by { |r| key(r) }
 sa = ->(rs) { rs.find { |r| r['kind'] == 'ServiceAccount' }.dig('metadata', 'annotations', 'openkubes.io/rbac') }
 abort 'ServiceAccount must record the RBAC mode' unless sa.(full) == 'chart' && sa.(external) == 'external'
 _, errors, status = Open3.capture3('helm', 'template', 'obs', chart, *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.ownerManifest=true')
