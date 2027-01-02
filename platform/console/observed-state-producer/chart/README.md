@@ -58,6 +58,10 @@ objects.
 Re-render and re-apply after changing anything that affects RBAC (the release name or namespace, `nameOverride`,
 `resourceInventory`, `workloadInventory`, `diagnosticServices`, `vmInventory`, `clusterApiLifecycle`).
 
+Apply new grants before the release uses them: with `resourceInventory.usage` enabled but the owner manifest not re-applied,
+usage is reported as `forbidden`. Applying a smaller manifest removes nothing. After disabling an option the owner deletes the
+grants that are no longer rendered, for usage the ClusterRole and ClusterRoleBinding ending in `-observer-resource-usage`.
+
 ### Upgrades
 
 Helm deletes objects that the deployed revision created and the new one omits. The ServiceAccount therefore records the mode
