@@ -57,6 +57,10 @@
         "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}
       }
     },
+    "rbac": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"create": {"type": "boolean"}, "ownerManifest": {"type": "boolean"}}
+    },
     "resourceInventory": {
       "type": "object", "additionalProperties": false,
       "properties": {"enabled": {"type": "boolean"}}

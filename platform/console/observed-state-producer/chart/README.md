@@ -27,6 +27,58 @@ and chart 0.9.0 adds the last seven kinds; `appVersion` stays `v0alpha2` because
 
 Set `workloadInventory` to an optional map of up to three namespaces to at most eight named Deployments in each namespace. Kubernetes list permissions for ReplicaSets, Pods and Events are limited to those namespaces. The producer fences returned data by controller ownership and Event object UID. The underlying RBAC is not intended to grant access to Secret data, application logs, pod execution or writes. The namespace and the TLS Secret lifecycle belong to the installer.
 
+## Owner-provisioned RBAC (restricted deployers)
+
+By default (`rbac.create: true`) the release creates and owns all observer RBAC. Where a restricted Helm deployer may not
+create ClusterRoles or Roles in other namespaces, the cluster owner provisions them and the release sets
+`rbac.create: false`. The chart then renders no cluster-scoped object and nothing outside the release namespace. It
+keeps the ServiceAccount, its namespace-local Role and RoleBinding and every other object. Helm never adopts, changes or
+deletes the owner objects.
+
+The owner renders exactly the omitted objects from the same values and applies them with their own credentials:
+
+```sh
+helm template <release> <chart> -n <namespace> -f values.yaml \
+  --set rbac.create=false --set rbac.ownerManifest=true > owner-rbac.yaml
+```
+
+`rbac.ownerManifest` renders nothing but this RBAC. It is render-only: the chart refuses it on every upgrade and on any
+render connected to a cluster (install, `--dry-run=server`), so a release can never drop its local grants or own the owner's
+objects.
+
+Re-render and re-apply after changing anything that affects RBAC (the release name or namespace, `nameOverride`,
+`resourceInventory`, `workloadInventory`, `diagnosticServices`, `vmInventory`, `clusterApiLifecycle`).
+
+### Upgrades
+
+Helm deletes objects that the deployed revision created and the new one omits. The ServiceAccount therefore records the mode
+in `openkubes.io/rbac` (`chart` or `external`), and an upgrade with `rbac.create: false` is refused unless the release's own
+ServiceAccount, under its current name, already says `external`. Consequences:
+
+- Keep `rbac.create: true` for a release whose RBAC the chart created. Moving it to owner provisioning is a separate, planned
+  ownership migration.
+- An owner-provisioned release cannot be renamed with `nameOverride` in an upgrade; install a new release instead.
+- Releases from chart 0.9.0 or earlier carry no marker and are refused too. If the owner already provisions their RBAC, set
+  the marker once, as described below.
+- With `rbac.create: false` the deployer needs `get` on ServiceAccounts in the release namespace, also before the first
+  install. Without it Helm stops with a Forbidden error.
+- The check reads the cluster. A client-side dry run of such an upgrade is refused; use `--dry-run=server`. Tools that render
+  with `helm template` and then prune, such as some GitOps controllers, bypass it: compare the objects they would delete.
+
+To mark an existing release whose RBAC the owner already provisions:
+
+1. Run `helm history <release> -n <namespace>`. The newest revision must be `deployed`. Stop if it is `failed` or `pending`:
+   Helm compares an upgrade with the deployed revision, not with the newest one.
+2. Run `helm get manifest <release> -n <namespace> --revision <that revision>`. Stop if it contains a ClusterRole, a
+   ClusterRoleBinding, or a Role or RoleBinding in another namespace: the release owns it, and the next upgrade would delete it.
+3. Run `kubectl -n <namespace> annotate serviceaccount <name> openkubes.io/rbac=external`.
+
+The marker is a trusted statement about what the release owns; the chart cannot read the release's stored manifest. For the
+same reason a Helm post-renderer must not add RBAC outside the release namespace to such a release.
+
+If Helm reports that an observer ClusterRole "exists and cannot be imported into the current release", the grants are
+owner-provisioned: set `rbac.create: false`. Never use `--take-ownership` for them.
+
 ## Outbound connections
 
 Set `outbound.url` to the exact HTTPS observation receiver supplied by enrollment. Put a TLS client certificate and key in `tls.crt` and `tls.key` of the referenced Secret. Put the receiver CA bundle in `client-ca.crt` in the Secret, or in the ConfigMap if `tls.clientCaConfigMap` is set. The chart creates a Pod health endpoint in this mode. Observation traffic only leaves the cluster over mTLS, and the chart creates no Service. The existing v0alpha2 payload carries the Kubernetes cluster UID, the default resource inventory and the configured Workload Inventory. The published body is at most 4 MiB. The cluster needs egress to the receiver and its Kubernetes API.
