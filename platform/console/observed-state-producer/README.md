@@ -357,11 +357,12 @@ be low. A namespace without a row has no usable sample: that is not zero usage. 
 `observedAt` is the time metrics-server reports, unchanged even when it is old: the Console decides what is stale. A sample
 more than 60 s ahead of the producer's clock (the skew accepted for other observations) is unreadable.
 
-The two requests run after all nineteen kinds, in one background task. The collection waits for it at most 1 s, and never
-longer than 3.5 s after the query started, because the Console's Pull reader gives up after 5 s in total. After that the
-usage of this collection is `unavailable` and a late answer is dropped; while a stuck request is still open no second one
-starts. So a missing, failing, slow or hanging metrics-server never removes an inventory kind, and it delays a fresh
-collection by at most that wait. Usage is not read at all when the inventory itself left no time.
+The two requests run after all nineteen kinds, in one background thread. The inventory is released first, and each query
+then waits for usage at most 1 s after the requests began and never longer than 3.5 s after that query itself started,
+because the Console's Pull reader gives up after 5 s in total. Without an answer by then, usage is `unavailable` for that
+query. So a missing, failing, slow or hanging metrics-server never removes an inventory kind, never makes one query wait for
+another's usage, and delays a query by at most that wait. The thread checks its 1 s budget between steps and discards a late
+result; a blocked socket can keep it longer, and until it ends no second read starts.
 
 Usage is added only after the inventory was fitted to the transport budget and only takes the space that is left: without
 room it is `unavailable` with null, or without, node `usage`, and absent when even the status does not fit. metrics-server

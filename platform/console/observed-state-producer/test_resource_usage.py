@@ -3,7 +3,7 @@ from fractions import Fraction
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import tempfile
-from threading import Event, Thread
+from threading import Event, Thread, current_thread
 from time import monotonic, sleep
 import unittest
 from unittest.mock import Mock, patch
@@ -17,6 +17,8 @@ from test_ownership import tenant_map
 from test_resource_inventory import SECRET, TS, FakeClient, full_cluster, http_error, meta, pod
 
 NODES, PODS = resource_usage.NODES_PATH, resource_usage.PODS_PATH
+HEAD = {NODES: {"kind": "NodeMetricsList", "apiVersion": "metrics.k8s.io/v1beta1"},
+        PODS: {"kind": "PodMetricsList", "apiVersion": "metrics.k8s.io/v1beta1"}}
 OLD, NEW = "2026-12-25T09:59:30Z", "2026-12-25T09:59:45Z"
 
 
@@ -48,7 +50,21 @@ class MetricsClient(FakeClient):
         self.options.append((timeout, max_bytes))
         if path in self.metric_errors:
             raise self.metric_errors[path]
-        return {"metadata": {}, "items": self.metrics[path]}
+        return {**HEAD[path], "metadata": {}, "items": self.metrics[path]}
+
+
+class StuckClient(MetricsClient):
+    """A metrics-server that answers only when released, whatever timeout it is given."""
+
+    def __init__(self):
+        super().__init__()
+        self.release, self.reached, self.asked = Event(), Event(), []
+
+    def list_metrics(self, path, **options):
+        self.asked.append(path)
+        self.reached.set()
+        self.release.wait(20)
+        return super().list_metrics(path, **options)
 
 
 def running_in(client):
@@ -58,13 +74,13 @@ def running_in(client):
 def usage_of(**options):
     """Collect as the producer does: the inventory first, then usage."""
     client = MetricsClient(**options)
-    return resource_usage.collect(client, running_in(client), now)
+    return resource_usage.collect(client, running_in(client), now, monotonic() + 1)
 
 
 def observed(client, budget=10 ** 9):
     inventory = resource_inventory.observe(client, "cluster-x", TS)
     snapshot = {"data": {"resourceInventory": inventory}}
-    resource_usage.attach(snapshot, *resource_usage.collect(client, resource_usage.running_pods(inventory), now), budget, serialized_size)
+    resource_usage.attach(snapshot, *resource_usage.collect(client, resource_usage.running_pods(inventory), now, monotonic() + 1), budget, serialized_size)
     return inventory
 
 
@@ -131,8 +147,11 @@ class ResourceUsageTests(unittest.TestCase):
 
     def test_incompatible_lists_are_unavailable(self):
         for path, good in ((NODES, node_metric("node-a")), (PODS, pod_metric("p", "demo", ("1m", "1Ki")))):
-            for listing in ({}, {"items": None}, {"items": {}}, {"items": "x"}, {"items": [good, "x"]}, {"items": [None, good]},
-                            {"items": [good], "metadata": {"continue": "more"}}):
+            head = HEAD[path]
+            for listing in ({}, head, {**head, "items": None}, {**head, "items": {}}, {**head, "items": "x"},
+                            {**head, "items": [good, "x"]}, {**head, "items": [None, good]}, {"items": [good]},
+                            {**head, "items": [good], "kind": "PodList"}, {**head, "items": [good], "apiVersion": "v1"},
+                            *({**head, "items": [good], "metadata": {"continue": token}} for token in ("more", False, 0, {}))):
                 with self.subTest(path=path, listing=listing):
                     client = MetricsClient()
                     original = client.list_metrics
@@ -157,7 +176,7 @@ class ResourceUsageTests(unittest.TestCase):
         for bad in (pod_metric("bad", "demo", ("1m", "1Ki"), (None, "1Ki")), pod_metric("bad", "demo", ("1m", "x")),
                     pod_metric("bad", "demo"), metric("bad", "demo"), metric("bad", "demo", containers=["x"]), metric("bad", "demo", containers=5),
                     *(metric("bad", "demo", containers=[{"name": name, "usage": {"cpu": "1m", "memory": "1Ki"}} for name in names])
-                      for names in (("same", "same"), (None,), ("Not A Name",), (["x"],))),
+                      for names in (("same", "same"), (None,), ("Not A Name",), (["x"],), ("worker.sidecar",), ("x" * 64,))),
                     pod_metric("bad", "demo", ("1m", "1Ki"), timestamp="x"), pod_metric(None, "demo", ("1m", "1Ki")),
                     pod_metric("good", "demo", ("1m", "1Ki"))):
             for pods in ([good, bad], [bad, good]):
@@ -214,7 +233,8 @@ class ResourceUsageTests(unittest.TestCase):
             self.assertEqual(("ahead" in nodes, "ahead" in [row["namespace"] for row in usage["byNamespace"]]), (readable,) * 2, stamp)
         self.assertEqual(usage_of(metrics={NODES: [node_metric("node-a", timestamp="2099-01-01T00:00:00Z")]})[0], UNAVAILABLE)
         client = MetricsClient()
-        usage, _ = resource_usage.collect(client, running_in(client), lambda: now().astimezone(timezone(timedelta(hours=-5))))
+        usage, _ = resource_usage.collect(client, running_in(client), lambda: now().astimezone(timezone(timedelta(hours=-5))),
+                                          monotonic() + 1)
         self.assertEqual(usage["status"], "observed", "the clock's own time zone does not matter")
 
     def test_usage_runs_last_with_its_own_shared_budget(self):
@@ -225,18 +245,18 @@ class ResourceUsageTests(unittest.TestCase):
         for timeout, max_bytes in client.options:
             self.assertTrue(0 < timeout <= 1.0)
             self.assertEqual(max_bytes, 4 * 1024 * 1024)
-        # Clock reads: start, before and after the node list, before and after the Pod list, after the aggregation.
+        # Clock reads: before and after the node list, before and after the Pod list, after the aggregation.
         running = running_in(FakeClient(full_cluster()))
-        for times, status, timeouts in (((0, 0, 0.5, 0.75, 0.8, 0.9), "observed", [1.0, 0.25]), ((0, 0, 1.0), "unavailable", [1.0]),
-                                        ((0, 0, 0.5, 1.0), "unavailable", [1.0]), ((0, 0, 0.5, 0.75, 5.9), "unavailable", [1.0, 0.25]),
-                                        ((0, 0, 0.5, 0.75, 0.9, 1.0), "unavailable", [1.0, 0.25])):
+        for times, status, timeouts in (((0, 0.5, 0.75, 0.8, 0.9), "observed", [1.0, 0.25]), ((0, 1.0), "unavailable", [1.0]),
+                                        ((0, 0.5, 1.0), "unavailable", [1.0]), ((0, 0.5, 0.75, 5.9), "unavailable", [1.0, 0.25]),
+                                        ((0, 0.5, 0.75, 0.9, 1.0), "unavailable", [1.0, 0.25])):
             client = MetricsClient()
-            usage, nodes = resource_usage.collect(client, running, now, clock=ticking(*times))
+            usage, nodes = resource_usage.collect(client, running, now, 1.0, clock=ticking(*times))
             self.assertEqual((usage["status"], bool(nodes), [timeout for timeout, _ in client.options]),
                              (status, status == "observed", timeouts), times)
         events, quantities = [], resource_usage.quantities
         with patch("resource_usage.quantities", side_effect=lambda *used: events.append("work") or quantities(*used)):
-            resource_usage.collect(MetricsClient(), running, now, clock=lambda: events.append("clock") or 0)
+            resource_usage.collect(MetricsClient(), running, now, 1.0, clock=lambda: events.append("clock") or 0)
         self.assertEqual((events.count("work"), events[-1]), (2, "clock"), "the last check covers all the work")
 
     def test_quantities_are_exact(self):
@@ -294,55 +314,114 @@ class ResourceUsageTests(unittest.TestCase):
             self.assertLess(monotonic() - started, 0.9, "every chunk arrives within the socket timeout, the whole does not")
             server.shutdown()
 
-    def test_a_stuck_metrics_server_never_holds_the_collection(self):
-        release, asked = Event(), []
-
-        class Stuck(MetricsClient):
-            def list_metrics(self, path, **options):
-                asked.append(path)
-                release.wait(20)
-                return super().list_metrics(path, **options)
-        client = Stuck()
+    def test_a_stuck_metrics_server_never_holds_a_query(self):
+        client = StuckClient()
+        self.addCleanup(client.release.set)
         inventory = resource_inventory.observe(client, "cluster-x", TS)
         before = json.dumps(inventory)
         collector = resource_usage.Collector(client, now)
         with patch("resource_usage.DEADLINE_SECONDS", 0.2):
             started = monotonic()
-            self.assertEqual(collector.read(inventory, started + 60), (UNAVAILABLE, {}))
-            self.assertLess(monotonic() - started, 1, "ignoring every timeout does not help metrics-server")
-            self.assertEqual(collector.read(inventory, monotonic() + 60), (UNAVAILABLE, {}))
-            self.assertEqual(len(asked), 1, "no second request beside a stuck one")
-            release.set()
+            reading = collector.start(inventory)
+            self.assertLess(monotonic() - started, 0.1, "starting never waits")
+            self.assertEqual(reading.wait(started + 60), (UNAVAILABLE, {}))
+            self.assertTrue(0.15 < monotonic() - started < 1, "ignoring every timeout does not help metrics-server")
+            started = monotonic()
+            self.assertEqual(collector.start(inventory).wait(started + 60), (UNAVAILABLE, {}))
+            self.assertLess(monotonic() - started, 0.1)
+            self.assertEqual(len(client.asked), 1, "no second request beside a stuck one")
+            client.release.set()
             collector.task.join(5)
-            self.assertEqual(json.dumps(inventory), before, "a late answer changes nothing")
-            self.assertEqual(collector.read(inventory, monotonic() + 60)[0]["status"], "observed", "and the next read works")
+            self.assertEqual(reading.wait(monotonic() + 60), (UNAVAILABLE, {}), "a late result is discarded for every query")
+            self.assertEqual(json.dumps(inventory), before)
+            self.assertEqual(collector.start(inventory).wait(monotonic() + 60)[0]["status"], "observed", "and the next read works")
 
-    def test_a_slow_inventory_leaves_less_time_or_none(self):
+    def test_overlapping_queries_wait_only_for_themselves(self):
+        fake = StuckClient()
+        self.addCleanup(fake.release.set)
+        with tempfile.TemporaryDirectory() as directory, patch("resource_usage.DEADLINE_SECONDS", 3.0), \
+                patch("app.RESOURCE_USAGE_FINISH_SECONDS", 0.5):
+            producer = producer_for(directory, fake, resource_usage=True)
+            early_read, results = Event(), {}
+
+            def hosting(*_args):
+                if current_thread().name == "early":
+                    early_read.wait(5)
+                return hosting_observation()
+            producer.client.read_hosting_cluster.side_effect = hosting
+
+            def query(name):
+                inventory = producer.snapshot_v2(include_resource_inventory=True)["data"]["resourceInventory"]
+                results[name] = monotonic(), inventory
+
+            # "early" starts first but is slow before the inventory; "late" refreshes the inventory and meets a stuck usage read.
+            early = Thread(target=query, args=("early",), name="early")
+            early.start()
+            sleep(0.6)
+            late = Thread(target=query, args=("late",), name="late")
+            late.start()
+            self.assertTrue(fake.reached.wait(5))
+            released = monotonic()
+            early_read.set()
+            early.join(5)
+            self.assertLess(results["early"][0] - released, 0.25, "its own time is over: it takes the inventory and does not wait")
+            self.assertNotIn("late", results, "the other query is still waiting for usage")
+            late.join(5)
+            self.assertLess(results["late"][0] - released, 1.5)
+            for _, inventory in results.values():
+                self.assertEqual(inventory["usage"], UNAVAILABLE)
+                self.assertTrue(all(kind["status"] == "observed" for kind in inventory["kinds"].values()))
+            self.assertEqual(len(fake.asked), 1)
+
+    def test_queries_share_a_result_without_sharing_objects(self):
+        client = MetricsClient()
+        collector = resource_usage.Collector(client, now)
+        reading = collector.start(resource_inventory.observe(client, "cluster-x", TS))
+        first, second = reading.wait(monotonic() + 60), reading.wait(0)
+        self.assertEqual(first[0]["status"], "observed")
+        self.assertEqual(first, second, "a result that is there needs no waiting time")
+        before = json.dumps(second)
+        first[0]["byNamespace"].clear()
+        first[1].clear()
+        self.assertEqual(json.dumps(second), before)
+        self.assertEqual(json.dumps(reading.wait(0)), before)
+
+    def test_only_a_finished_reading_counts(self):
+        reading = resource_usage.Reading(monotonic())
+        reading.result = ({"status": "observed"}, {})
+        self.assertEqual(reading.wait(monotonic() + 60), (UNAVAILABLE, {}))
+        reading.finish(reading.result)
+        self.assertEqual(reading.wait(0), ({"status": "observed"}, {}))
+
+    def test_a_reading_has_one_second(self):
+        client = MetricsClient()
+        collector = resource_usage.Collector(client, now)
+        collector.start(resource_inventory.observe(client, "cluster-x", TS)).wait(monotonic() + 60)
+        self.assertTrue(0.7 < client.options[0][0] <= 1.0, client.options)
+
+    def test_a_reading_that_cannot_start_is_unavailable(self):
         client = MetricsClient()
         inventory = resource_inventory.observe(client, "cluster-x", TS)
-        for left, timeout in ((60, 1.0), (0.5, 0.5)):
-            client.options.clear()
-            self.assertEqual(resource_usage.Collector(client, now).read(inventory, monotonic() + left)[0]["status"], "observed")
-            self.assertTrue(timeout - 0.3 < client.options[0][0] <= timeout, client.options)
-        client.options.clear()
         collector = resource_usage.Collector(client, now)
-        self.assertEqual(collector.read(inventory, monotonic()), (UNAVAILABLE, {}))
-        self.assertEqual((client.options, collector.task), ([], None), "no time left, nothing started")
         with patch("resource_usage.Thread.start", side_effect=RuntimeError("can't start new thread")):
-            self.assertEqual(collector.read(inventory, monotonic() + 60), (UNAVAILABLE, {}))
-        self.assertEqual(collector.read(inventory, monotonic() + 60)[0]["status"], "observed")
-        # The time counts from the start of the query, before the producer's other reads.
-        fake, clock = MetricsClient(), [100.0]
+            started = monotonic()
+            self.assertEqual(collector.start(inventory).wait(started + 60), (UNAVAILABLE, {}))
+            self.assertLess(monotonic() - started, 0.1)
+        self.assertEqual(collector.start(inventory).wait(monotonic() + 60)[0]["status"], "observed")
+
+    def test_the_wait_counts_from_the_start_of_the_query(self):
+        clock = [100.0]
         with tempfile.TemporaryDirectory() as directory, patch("app.monotonic", lambda: clock[0]):
-            producer = producer_for(directory, fake, resource_usage=True)
+            producer = producer_for(directory, MetricsClient(), resource_usage=True)
 
             def slow_read(*_args):
                 clock[0] += 2
                 return hosting_observation()
             producer.client.read_hosting_cluster.side_effect = slow_read
-            producer._usage = Mock(read=Mock(return_value=(UNAVAILABLE, {})))
+            reading = Mock(wait=Mock(return_value=(UNAVAILABLE, {})))
+            producer._usage = Mock(start=Mock(return_value=reading))
             producer.snapshot_v2(include_resource_inventory=True)
-            self.assertEqual(producer._usage.read.call_args.args[1], 103.5)
+            reading.wait.assert_called_once_with(103.5)
 
     def test_usage_never_costs_an_inventory_row(self):
         pods = [pod_metric("p", f"{i:03d}{'n' * 60}", ("99", "64Gi")) for i in range(500)]

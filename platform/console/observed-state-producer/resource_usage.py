@@ -4,11 +4,12 @@ One NodeMetrics and one PodMetrics LIST. Pod usage is summed per namespace here:
 per-Pod value leaves the cluster. A value that metrics-server does not report stays absent: it is never 0 and never estimated.
 """
 
+import copy
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from math import ceil
 import re
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic
 from urllib.error import HTTPError
 
@@ -17,7 +18,10 @@ from workload_inventory import DNS_LABEL, dns_name, object_data
 SOURCE = "metrics-server"
 NODES_PATH = "/apis/metrics.k8s.io/v1beta1/nodes"
 PODS_PATH = "/apis/metrics.k8s.io/v1beta1/pods"
-# Own wall-clock budget, spent only after the inventory kinds were collected: a slow metrics-server never costs a kind.
+API_VERSION = "metrics.k8s.io/v1beta1"
+LIST_KINDS = {NODES_PATH: "NodeMetricsList", PODS_PATH: "PodMetricsList"}
+# Own wall-clock budget, spent only after the inventory kinds were collected: a slow metrics-server never costs a kind. The
+# reading thread checks it between steps (a blocked socket may outlive it); the queries never wait longer than this.
 DEADLINE_SECONDS = 1.0
 # metrics-server ignores `limit` and never pages, so the response size is the only read bound.
 MAX_BYTES = 4 * 1024 * 1024
@@ -88,9 +92,9 @@ def listed(client, path, deadline, clock):
     listing = client.list_metrics(path, timeout=remaining(deadline, clock), max_bytes=MAX_BYTES)
     remaining(deadline, clock)
     items = listing.get("items")
-    if not isinstance(items, list):
+    if (listing.get("apiVersion"), listing.get("kind")) != (API_VERSION, LIST_KINDS[path]) or not isinstance(items, list):
         raise ValueError("Incompatible list response.")
-    if object_data(listing.get("metadata")).get("continue"):
+    if object_data(listing.get("metadata")).get("continue") not in (None, ""):
         raise ValueError("Incomplete list response.")
     return items
 
@@ -135,7 +139,7 @@ def namespace_usage(items, latest):
                 raise ValueError("Incompatible Pod usage.")
             seen.add((namespace, name))
             names = [object_data(container).get("name") for container in containers]
-            if not all(map(dns_name, names)) or len(set(names)) < len(names):
+            if not all(isinstance(name, str) and DNS_LABEL.fullmatch(name) for name in names) or len(set(names)) < len(names):
                 raise ValueError("Unnamed or repeated container.")
             used = [measured(container.get("usage")) for container in containers]
             namespaces.setdefault(namespace, []).append(
@@ -154,10 +158,9 @@ def running_pods(inventory):
             if any(container["state"] == "running" for container in item["containers"])}
 
 
-def collect(client, running, now, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS):
+def collect(client, running, now, deadline, *, clock=monotonic):
     """Return (usage, {node name: quantities}). Both lists must succeed; any failure yields a status and no values.
     `running` is the result of running_pods()."""
-    deadline = clock() + deadline_seconds
     try:
         node_items, pod_items = (listed(client, path, deadline, clock) for path in (NODES_PATH, PODS_PATH))
         limit = now().astimezone(timezone.utc).replace(tzinfo=None) + MAX_FUTURE_SKEW
@@ -192,28 +195,46 @@ def unreported(status):
     return {"status": status, "source": SOURCE}, {}
 
 
+class Reading:
+    """One usage collection that several queries may use. Each waits only as long as its own time allows."""
+
+    def __init__(self, deadline):
+        self.deadline, self.done = deadline, Event()
+        self.result = unreported("unavailable")
+
+    def finish(self, result):
+        self.result = result
+        self.done.set()
+
+    def wait(self, finish_by):
+        """The result if it is there, or arrives before both deadlines; otherwise usage is unavailable for this query."""
+        left = min(self.deadline, finish_by) - monotonic()
+        return copy.deepcopy(self.result) if self.done.wait(max(0, left)) else unreported("unavailable")
+
+
 class Collector:
-    """Reads usage in its own thread, one at a time, and waits for it only until a deadline. Whatever metrics-server or the
-    connection does, the caller continues then: the late result is dropped, and no second read starts beside a stuck one."""
+    """Reads usage in a background thread, one at a time, so that nothing metrics-server or the connection does can hold the
+    inventory. Called only by the query that refreshes the inventory, under its lock: it never waits."""
 
     def __init__(self, client, now):
         self.client, self.now = client, now
         self.task = None
 
-    def read(self, inventory, finish_by):
-        wait = min(DEADLINE_SECONDS, finish_by - monotonic())
-        if wait <= 0 or (self.task is not None and self.task.is_alive()):
-            return unreported("unavailable")
-        running, results = running_pods(inventory), []
-        self.task = Thread(target=lambda: results.append(collect(self.client, running, self.now, deadline_seconds=wait)),
+    def start(self, inventory):
+        reading = Reading(monotonic() + DEADLINE_SECONDS)
+        if self.task is not None and self.task.is_alive():
+            # No second read beside a stuck one.
+            reading.finish(unreported("unavailable"))
+            return reading
+        running = running_pods(inventory)
+        self.task = Thread(target=lambda: reading.finish(collect(self.client, running, self.now, reading.deadline)),
                            name="producer-usage", daemon=True)
         try:
             self.task.start()
         except RuntimeError:
             # No thread available: usage is optional, the inventory is not.
-            return unreported("unavailable")
-        self.task.join(wait)
-        return results[0] if results else unreported("unavailable")
+            reading.finish(unreported("unavailable"))
+        return reading
 
 
 def attach(snapshot, usage, nodes, budget, serialized_size):
