@@ -1,14 +1,15 @@
+from fractions import Fraction
 import json
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import resource_inventory
 import resource_usage
-from app import RESOURCE_INVENTORY_BUDGET_BYTES, KubernetesApiClient, ObservedStateProducer, ProducerConfig, serialized_size
+from app import KubernetesApiClient, ObservedStateProducer, ProducerConfig, serialized_size
 from test_app import NOW, hosting_observation
 from test_ownership import tenant_map
-from test_resource_inventory import SECRET, TS, FakeClient, full_cluster, http_error, meta
+from test_resource_inventory import SECRET, TS, FakeClient, full_cluster, http_error, meta, pod
 
 NODES, PODS = resource_usage.NODES_PATH, resource_usage.PODS_PATH
 OLD, NEW = "2026-12-25T09:59:30Z", "2026-12-25T09:59:45Z"
@@ -45,7 +46,33 @@ class MetricsClient(FakeClient):
 
 
 def usage_of(**options):
-    return resource_usage.collect(MetricsClient(**options))
+    """Collect as the producer does: the inventory first, then usage."""
+    client = MetricsClient(**options)
+    return resource_usage.collect(client, resource_inventory.observe(client, "cluster-x", TS))
+
+
+def observed(client, budget=10 ** 9):
+    inventory = resource_inventory.observe(client, "cluster-x", TS)
+    snapshot = {"data": {"resourceInventory": inventory}}
+    resource_usage.attach(snapshot, *resource_usage.collect(client, inventory), budget, serialized_size)
+    return inventory
+
+
+def ticking(*times):
+    ticks = iter(times)
+    return lambda: next(ticks)
+
+
+UNAVAILABLE = {"status": "unavailable", "source": "metrics-server"}
+
+
+def producer_for(directory, fake, **options):
+    client = Mock()
+    client.read_hosting_cluster.return_value = hosting_observation()
+    client.list_resource_page.side_effect, client.list_metrics.side_effect = fake.list_resource_page, fake.list_metrics
+    owners = tenant_map(directory, {"management/ok-mgmt": "platform", "hosting/ok-shared": "team-a"})
+    return ObservedStateProducer(client, ProducerConfig(source_mode="hosting-cluster", resource_inventory=True,
+                                                        ownership_file=owners, **options), now=lambda: NOW)
 
 
 class ResourceUsageTests(unittest.TestCase):
@@ -56,9 +83,9 @@ class ResourceUsageTests(unittest.TestCase):
             PODS: [pod_metric("web-1", "demo", ("672830n", "25Mi"), ("1m", "512")),
                    pod_metric("web-2", "demo", ("2u", "1Ki"), timestamp=OLD, window="1m0s"),
                    pod_metric("dns", "kube-system", ("0", "18728Ki"))]})
-        inventory = resource_inventory.observe(client, "cluster-x", TS, usage=True)
+        inventory = observed(client)
         self.assertEqual(inventory["usage"], {
-            "status": "observed", "source": "metrics-server", "observedAt": OLD, "window": "1m0s", "truncated": False,
+            "status": "observed", "source": "metrics-server", "observedAt": OLD, "window": "1m0s", "truncated": False, "coverageChecked": True,
             "byNamespace": [{"namespace": "demo", "cpu": "1674830n", "memory": str(25 * 1024 ** 2 + 512 + 1024)},
                             {"namespace": "kube-system", "cpu": "0n", "memory": "18728Ki"}]})
         self.assertEqual([item["usage"] for item in inventory["kinds"]["nodes"]["items"]],
@@ -66,13 +93,6 @@ class ResourceUsageTests(unittest.TestCase):
         body = json.dumps(inventory)
         for leaked in (SECRET, "web-1", "web-2", "dns", "containers"):
             self.assertNotIn(leaked, body)
-
-    def test_disabled_usage_reads_and_adds_nothing(self):
-        client = MetricsClient()
-        inventory = resource_inventory.observe(client, "cluster-x", TS)
-        self.assertNotIn("usage", inventory)
-        self.assertNotIn("usage", inventory["kinds"]["nodes"]["items"][0])
-        self.assertEqual(client.options, [])
 
     def test_no_failure_changes_the_inventory(self):
         plain = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)
@@ -83,7 +103,7 @@ class ResourceUsageTests(unittest.TestCase):
         for path in (NODES, PODS):
             for error, status in cases:
                 with self.subTest(path=path, error=repr(error)):
-                    inventory = resource_inventory.observe(MetricsClient(errors={path: error}), "cluster-x", TS, usage=True)
+                    inventory = observed(MetricsClient(errors={path: error}))
                     self.assertEqual(inventory.pop("usage"), {"status": status, "source": "metrics-server"})
                     self.assertEqual([item.pop("usage") for item in inventory["kinds"]["nodes"]["items"]], [None])
                     self.assertEqual(inventory, plain)
@@ -91,26 +111,29 @@ class ResourceUsageTests(unittest.TestCase):
     def test_a_forbidden_node_kind_still_allows_usage(self):
         client = MetricsClient()
         client.errors = {"/api/v1/nodes": http_error(403)}
-        inventory = resource_inventory.observe(client, "cluster-x", TS, usage=True)
+        inventory = observed(client)
         self.assertEqual(inventory["kinds"]["nodes"], {"status": "forbidden", "truncated": False})
         self.assertEqual(inventory["usage"]["status"], "observed")
 
     def test_incompatible_lists_are_unavailable(self):
-        for path in (NODES, PODS):
-            for items in (None, {}, "x"):
-                with self.subTest(path=path, items=items):
-                    self.assertEqual(usage_of(metrics={path: items}), ({"status": "unavailable", "source": "metrics-server"}, {}))
-        for items in ([], ["x", None], [node_metric("node-a", cpu=None)], [node_metric("Not A Node")]):
+        for path, good in ((NODES, node_metric("node-a")), (PODS, pod_metric("p", "demo", ("1m", "1Ki")))):
+            for listing in ({}, {"items": None}, {"items": {}}, {"items": "x"}, {"items": [good, "x"]}, {"items": [None, good]},
+                            {"items": [good], "metadata": {"continue": "more"}}):
+                with self.subTest(path=path, listing=listing):
+                    client = MetricsClient()
+                    original = client.list_metrics
+                    client.list_metrics = lambda asked, **options: listing if asked == path else original(asked, **options)
+                    self.assertEqual(observed(client)["usage"], UNAVAILABLE)
+        for items in ([], [node_metric("node-a", cpu=None)], [node_metric("Not A Node")]):
             with self.subTest(nodes=items):
-                self.assertEqual(usage_of(metrics={NODES: items})[0]["status"], "unavailable", "nothing measured is not observed")
-
-    def test_entries_that_are_not_objects_are_skipped(self):
-        usage, nodes = usage_of(metrics={NODES: ["x", None, node_metric("node-a")], PODS: [1, pod_metric("p", "demo", ("1m", "1Ki"))]})
-        self.assertEqual((usage["status"], list(nodes), len(usage["byNamespace"])), ("observed", ["node-a"], 1))
+                self.assertEqual(usage_of(metrics={NODES: items})[0], UNAVAILABLE, "nothing measured is not observed")
+        for namespace in (None, "Not_Valid"):
+            self.assertEqual(usage_of(metrics={PODS: [pod_metric("p", namespace, ("1m", "1Ki"))]})[0], UNAVAILABLE)
 
     def test_invalid_node_samples_are_absent(self):
         broken = {"cpu": {"cpu": "-1"}, "no-memory": {"memory": None}, "number": {"cpu": 1}, "exponent": {"cpu": "1e3"},
-                  "unit": {"memory": "1Xi"}, "huge": {"memory": "99999999999999999999Ei"}, "stamp": {"timestamp": "yesterday"},
+                  "unit": {"memory": "1Xi"}, "huge": {"memory": "99999999999999999999Ei"}, "stamp": {"timestamp": "yesterday"}, "impossible": {"timestamp": "2026-02-30T10:00:00Z"},
+                  "digits": {"cpu": "\u0661"},
                   "no-stamp": {"timestamp": None}, "window": {"window": ""}, "no-window": {"window": None}}
         usage, nodes = usage_of(metrics={NODES: [node_metric("good"), *(node_metric(name, **fields) for name, fields in broken.items())]})
         self.assertEqual((usage["status"], list(nodes)), ("observed", ["good"]))
@@ -118,14 +141,46 @@ class ResourceUsageTests(unittest.TestCase):
     def test_a_namespace_with_an_unreadable_pod_is_left_out(self):
         good = pod_metric("good", "demo", ("1m", "1Ki"))
         for bad in (pod_metric("bad", "demo", ("1m", "1Ki"), (None, "1Ki")), pod_metric("bad", "demo", ("1m", "x")),
-                    pod_metric("bad", "demo"), metric("bad", "demo"), metric("bad", "demo", containers=["x"]),
-                    pod_metric("bad", "demo", ("1m", "1Ki"), timestamp="x")):
+                    pod_metric("bad", "demo"), metric("bad", "demo"), metric("bad", "demo", containers=["x"]), metric("bad", "demo", containers=5),
+                    pod_metric("bad", "demo", ("1m", "1Ki"), timestamp="x"), pod_metric(None, "demo", ("1m", "1Ki")),
+                    pod_metric("good", "demo", ("1m", "1Ki"))):
             for pods in ([good, bad], [bad, good]):
                 with self.subTest(pods=pods):
                     usage, _ = usage_of(metrics={PODS: [*pods, pod_metric("other", "other", ("1m", "1Ki"))]})
                     self.assertEqual([item["namespace"] for item in usage["byNamespace"]], ["other"])
-        usage, _ = usage_of(metrics={PODS: [good, pod_metric("x", "Not_Valid", ("1m", "1Ki")), pod_metric("x", None, ("1m", "1Ki"))]})
-        self.assertEqual([item["namespace"] for item in usage["byNamespace"]], ["demo"])
+
+    def test_a_node_reported_twice_has_no_value(self):
+        for items in ([node_metric("twice"), node_metric("twice", cpu="1"), node_metric("twice")],
+                      [node_metric("twice", cpu=None), node_metric("twice")]):
+            usage, nodes = usage_of(metrics={NODES: [*items, node_metric("once")]})
+            self.assertEqual((usage["status"], list(nodes)), ("observed", ["once"]))
+
+    def test_running_pods_without_usage_mark_their_namespace(self):
+        pods = [pod("web", "demo"), pod("new", "demo"), pod("crashed", "other"), pod("ok", "other"), pod("gone", "silent")]
+        for item in pods:
+            item["status"]["containerStatuses"][0]["state"] = {"running": {}}
+        pods[2]["status"]["containerStatuses"][0]["state"] = {"waiting": {"reason": "CrashLoopBackOff"}}
+        metrics = {PODS: [pod_metric("web", "demo", ("1m", "1Ki")), pod_metric("ok", "other", ("1m", "1Ki"))]}
+        usage, _ = usage_of(items={"/api/v1/pods": pods}, metrics=metrics)
+        self.assertTrue(usage["coverageChecked"])
+        self.assertEqual(usage["byNamespace"], [{"namespace": "demo", "cpu": "1000000n", "memory": "1Ki", "partial": True},
+                                                {"namespace": "other", "cpu": "1000000n", "memory": "1Ki"}])
+        many = {"/api/v1/pods": [pod(f"p-{i:04d}") for i in range(501)]}
+        for options in ({"items": many}, {"items": {}, "forbid": True}):
+            client = MetricsClient(options["items"], metrics)
+            if options.get("forbid"):
+                client.errors = {"/api/v1/pods": http_error(403)}
+            usage = observed(client)["usage"]
+            self.assertEqual((usage["status"], usage["coverageChecked"]), ("observed", False))
+            self.assertFalse(any("partial" in row for row in usage["byNamespace"]))
+
+    def test_samples_are_compared_as_times(self):
+        for stamps, oldest in (((TS, "2026-12-25T10:00:00.500Z"), TS), (("2026-12-25T10:00:00.5Z", "2026-12-25T10:00:00.25Z"), "2026-12-25T10:00:00.25Z"),
+                               (("2099-01-01T00:00:00Z", TS), TS), (("2099-01-01T00:00:00Z",) * 2, "2099-01-01T00:00:00Z")):
+            for first, second in (stamps, stamps[::-1]):
+                usage, _ = usage_of(metrics={NODES: [node_metric("node-a", timestamp=first)],
+                                             PODS: [pod_metric("p", "demo", ("1m", "1Ki"), timestamp=second)]})
+                self.assertEqual(usage["observedAt"], oldest, "reported as measured; the Console decides what is stale")
 
     def test_namespaces_are_bounded_and_marked(self):
         for count, truncated in ((500, False), (501, True)):
@@ -135,44 +190,66 @@ class ResourceUsageTests(unittest.TestCase):
 
     def test_usage_runs_last_with_its_own_shared_budget(self):
         client = MetricsClient()
-        resource_inventory.observe(client, "cluster-x", TS, usage=True)
+        observed(client)
         self.assertEqual([call[0] for call in client.calls[-2:]], [NODES, PODS])
         self.assertEqual(len(client.calls), 21)
         for timeout, max_bytes in client.options:
             self.assertTrue(0 < timeout <= 1.0)
             self.assertEqual(max_bytes, 4 * 1024 * 1024)
-        client, ticks = MetricsClient(), iter([0, 0, 0.75])
-        resource_usage.collect(client, clock=lambda: next(ticks))
-        self.assertEqual([timeout for timeout, _ in client.options], [1.0, 0.25])
-        client, ticks = MetricsClient(), iter([0, 0, 1.0])
-        self.assertEqual(resource_usage.collect(client, clock=lambda: next(ticks))[0]["status"], "unavailable")
-        self.assertEqual(len(client.options), 1, "no Pod request after the budget is spent")
+        # Clock reads: start, before and after the node list, before and after the Pod list, after the aggregation.
+        inventory = resource_inventory.observe(FakeClient(full_cluster()), "cluster-x", TS)
+        for times, status, timeouts in (((0, 0, 0.5, 0.75, 0.8, 0.9), "observed", [1.0, 0.25]), ((0, 0, 1.0), "unavailable", [1.0]),
+                                        ((0, 0, 0.5, 1.0), "unavailable", [1.0]), ((0, 0, 0.5, 0.75, 5.9), "unavailable", [1.0, 0.25]),
+                                        ((0, 0, 0.5, 0.75, 0.9, 1.0), "unavailable", [1.0, 0.25])):
+            client = MetricsClient()
+            usage, nodes = resource_usage.collect(client, inventory, clock=ticking(*times))
+            self.assertEqual((usage["status"], bool(nodes), [timeout for timeout, _ in client.options]),
+                             (status, status == "observed", timeouts), times)
 
     def test_quantities_are_exact(self):
         for value, factor, expected in (("1", 10 ** 9, 10 ** 9), ("250m", 10 ** 9, 250_000_000), ("1.5", 10 ** 9, 1_500_000_000),
-                                        ("7u", 10 ** 9, 7000), ("9n", 10 ** 9, 9), ("1k", 1, 1000), ("2G", 1, 2 * 10 ** 9),
+                                        ("7u", 10 ** 9, 7000), ("9n", 10 ** 9, 9), ("0.1n", 10 ** 9, 1), ("1m", 1, 1), ("0", 1, 0), ("1k", 1, 1000), ("2G", 1, 2 * 10 ** 9),
                                         ("3Ki", 1, 3072), ("1.5Gi", 1, 1_610_612_736), ("2Ti", 1, 2 * 1024 ** 4)):
             self.assertEqual(resource_usage.amount(value, factor), expected, value)
         for value, seconds in (("15.683s", "15.683"), ("1m0s", "60"), ("1h2m3s", "3723"), ("2m", "120")):
-            self.assertEqual(str(resource_usage.window_seconds(value)), seconds)
+            self.assertEqual(resource_usage.window_seconds(value), Fraction(seconds))
 
     def test_request_has_no_query_and_keeps_its_bounds(self):
         client = Mock(spec=KubernetesApiClient)
         KubernetesApiClient.list_metrics(client, PODS, timeout=0.5, max_bytes=10)
         client._get_json.assert_called_once_with("/apis/metrics.k8s.io/v1beta1/pods", timeout=0.5, max_bytes=10)
 
-    def test_usage_keeps_the_transport_budget(self):
+    def test_usage_never_costs_an_inventory_row(self):
         pods = [pod_metric("p", f"{i:03d}{'n' * 60}", ("99", "64Gi")) for i in range(500)]
         usage, _ = usage_of(metrics={PODS: pods})
         print(f"\n500 namespaces with 63-character names: {serialized_size(usage)} bytes")
         nodes = [{"metadata": meta(f"node-{i:03d}", f"uid-{i}")} for i in range(200)]
-        client = MetricsClient({"/api/v1/nodes": nodes}, {NODES: [node_metric(f"node-{i:03d}") for i in range(200)], PODS: pods})
-        snapshot = {"data": {"resourceInventory": resource_inventory.observe(client, "cluster-x", TS, usage=True)}}
-        self.assertLess(serialized_size(snapshot), RESOURCE_INVENTORY_BUDGET_BYTES)
-        resource_inventory.fit(snapshot, serialized_size(usage) + 20_000, serialized_size)
-        inventory = snapshot["data"]["resourceInventory"]
-        self.assertEqual(len(inventory["usage"]["byNamespace"]), 500)
-        self.assertTrue(inventory["kinds"]["nodes"]["truncated"])
+        fake = MetricsClient({"/api/v1/nodes": nodes, "/api/v1/pods": [pod(f"p-{i:04d}") for i in range(300)]},
+                             {NODES: [node_metric(f"node-{i:03d}") for i in range(200)], PODS: pods})
+        with tempfile.TemporaryDirectory() as directory:
+            plain, full = (producer_for(directory, fake, resource_usage=flag) for flag in (False, True))
+
+            def body(producer, budget):
+                with patch("app.RESOURCE_INVENTORY_BUDGET_BYTES", budget):
+                    snapshot = producer.snapshot_v2(include_resource_inventory=True)
+                self.assertLessEqual(serialized_size(snapshot), budget)
+                return snapshot
+
+            def core(snapshot):
+                inventory = snapshot["data"]["resourceInventory"]
+                present = inventory.pop("usage", None)
+                values = [row.pop("usage", "absent") for row in inventory["kinds"]["nodes"]["items"]]
+                return json.dumps(snapshot), present, values
+
+            size = serialized_size(body(plain, 10 ** 9))
+            for budget, status in ((10 ** 9, "observed"), (size + 60_000, "unavailable"), (size, None), (size // 2, None)):
+                with self.subTest(status=status, budget=budget):
+                    expected, _, _ = core(body(plain, budget))
+                    actual, present, values = core(body(full, budget))
+                    self.assertEqual(actual, expected, "the inventory is byte-identical with and without usage")
+                    self.assertEqual(present and present["status"], status)
+                    self.assertEqual(all(value == "absent" for value in values), status is None)
+                    self.assertEqual(all(value is None for value in values), status == "unavailable")
 
     def test_configuration_and_producer(self):
         enabled = {"OK_OBSERVER_SOURCE_MODE": "hosting-cluster", "OK_OBSERVER_RESOURCE_INVENTORY": "true"}
@@ -182,17 +259,14 @@ class ResourceUsageTests(unittest.TestCase):
                             {"OK_OBSERVER_SOURCE_MODE": "hosting-cluster", "OK_OBSERVER_RESOURCE_USAGE": "true"}):
             with self.assertRaises(ValueError):
                 ProducerConfig.from_environment(environment)
-        fake, client = MetricsClient(), Mock()
-        client.read_hosting_cluster.return_value = hosting_observation()
-        client.list_resource_page.side_effect, client.list_metrics.side_effect = fake.list_resource_page, fake.list_metrics
+        fake = MetricsClient()
         with tempfile.TemporaryDirectory() as directory:
-            owners = tenant_map(directory, {"management/ok-mgmt": "platform", "hosting/ok-shared": "team-a"})
             for flag in (False, True):
-                producer = ObservedStateProducer(client, ProducerConfig(
-                    source_mode="hosting-cluster", resource_inventory=True, resource_usage=flag, ownership_file=owners), now=lambda: NOW)
+                producer = producer_for(directory, fake, resource_usage=flag)
                 for _ in range(2):
                     inventory = producer.snapshot_v2(include_resource_inventory=True)["data"]["resourceInventory"]
                     self.assertEqual("usage" in inventory, flag)
+                    self.assertEqual("usage" in inventory["kinds"]["nodes"]["items"][0], flag)
         self.assertEqual(len(fake.options), 2, "usage shares the 10 s inventory cache")
 
 

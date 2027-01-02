@@ -12,7 +12,6 @@ import re
 from time import monotonic
 from urllib.error import HTTPError
 
-import resource_usage
 from workload_inventory import IDENTIFIER, dns_name, integer, object_data
 
 SCHEMA = "openkubes.resource-inventory/v1"
@@ -532,14 +531,10 @@ def collect(client, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS, max_r
     return kinds
 
 
-def observe(client, cluster_id, observed_at, *, usage=False, **options):
+def observe(client, cluster_id, observed_at, **options):
     kinds = collect(client, **options)
     status = "observed" if any(kind["status"] == "observed" for kind in kinds.values()) else "unavailable"
-    inventory = {"schema": SCHEMA, "clusterId": cluster_id, "observedAt": observed_at, "status": status, "kinds": kinds}
-    if usage:
-        # Last, with its own budget: every kind is already collected when metrics-server is asked.
-        resource_usage.attach(inventory, client)
-    return inventory
+    return {"schema": SCHEMA, "clusterId": cluster_id, "observedAt": observed_at, "status": status, "kinds": kinds}
 
 
 def fit(snapshot, budget, serialized_size):

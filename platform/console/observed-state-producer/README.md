@@ -340,16 +340,26 @@ NodeMetrics and one PodMetrics list (`resource_usage.py`) and adds:
 - `kinds.nodes.items[].usage`: `{cpu, memory}`, or null where metrics-server reports nothing valid for that node.
 - `usage`: `status` (`observed`, `forbidden`, `unavailable`) and `source` (`metrics-server`). Only when observed also
   `observedAt` (the oldest sample), `window` (the longest sampling window), `byNamespace` (`[{namespace, cpu, memory}]`,
-  at most 500 in name order) and `truncated`.
+  at most 500 in name order), `truncated` and `coverageChecked`.
 
-Values are Kubernetes quantities: CPU in nanocores (`n`), memory in `Ki`, or in bytes when not a multiple of 1024. Pod
-usage is summed per namespace here; no Pod or container name or value is emitted. Nothing is estimated and a missing value
-is never 0: a namespace with any unreadable Pod sample is left out. Both lists must succeed, otherwise `usage` carries only
-the status and every node `usage` is null. Node usage includes system processes, so it is not the sum of the namespaces.
+Values are Kubernetes quantities, rounded up: CPU in nanocores (`n`), memory in `Ki`, or in bytes when not a multiple of
+1024. Pod usage is summed per namespace here; no Pod or container name or value is emitted. Nothing is estimated and a
+missing value is never 0: a namespace with an unreadable or repeated Pod sample is left out, and so is a node. Both lists
+must succeed, otherwise `usage` carries only the status and every node `usage` is null. Node usage includes system
+processes, so it is not the sum of the namespaces.
 
-The two requests run after all nineteen kinds with their own 1 s budget, so a missing, failing or slow metrics-server
-never removes an inventory kind; it can delay a fresh collection by up to that budget. metrics-server ignores `limit`:
-each response is bounded to 4 MiB instead, and a larger one makes usage `unavailable`.
+A namespace sum covers the Pods metrics-server reports. A namespace row carries `partial: true` when a Pod that the
+inventory lists with a running container has no sample, for example because it just started. `coverageChecked` is false when
+the inventory's Pod list is truncated or not observed; no row is then marked, and the sums may be low.
+
+`observedAt` is the time metrics-server reports, unchanged even when it is old or ahead of the producer's clock. The
+Console decides what is stale.
+
+The two requests run after all nineteen kinds with their own 1 s budget, checked again after each response and after the
+aggregation, so a missing, failing or slow metrics-server never removes an inventory kind; it can delay a fresh
+collection. Usage is added only after the inventory was fitted to the transport budget and only takes the space that is
+left: without room it is `unavailable`, or absent when even that does not fit. metrics-server ignores `limit`: each
+response is bounded to 4 MiB instead, and a larger one makes usage `unavailable`.
 
 Secrets and ConfigMaps remain excluded: the chart grants neither, and the chart test fails if any role does.
 A cluster without `autoscaling/v2` or `policy/v1` reports that kind as `unavailable`; the other kinds are unaffected.

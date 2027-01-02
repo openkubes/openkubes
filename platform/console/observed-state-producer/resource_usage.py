@@ -4,7 +4,9 @@ One NodeMetrics and one PodMetrics LIST. Pod usage is summed per namespace here:
 per-Pod value leaves the cluster. A value that metrics-server does not report stays absent: it is never 0 and never estimated.
 """
 
-from decimal import Decimal
+from datetime import datetime
+from fractions import Fraction
+from math import ceil
 import re
 from time import monotonic
 from urllib.error import HTTPError
@@ -21,20 +23,20 @@ MAX_BYTES = 4 * 1024 * 1024
 NAMESPACES = 500
 MAX_AMOUNT = 10 ** 18
 
-TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z")
-WINDOW = re.compile(r"(?=\d)(?:(\d{1,3})h)?(?:(\d{1,2})m)?(?:(\d{1,2}(?:\.\d{1,9})?)s)?")
-QUANTITY = re.compile(r"(\d{1,20}(?:\.\d{1,9})?)(n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?")
-SCALE = {None: Decimal(1), "n": Decimal("1e-9"), "u": Decimal("1e-6"), "m": Decimal("1e-3"),
-         **{unit: Decimal(1000) ** power for power, unit in enumerate(("k", "M", "G", "T", "P", "E"), 1)},
-         **{unit: Decimal(1024) ** power for power, unit in enumerate(("Ki", "Mi", "Gi", "Ti", "Pi", "Ei"), 1)}}
+TIMESTAMP = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z", re.ASCII)
+WINDOW = re.compile(r"(?=\d)(?:(\d{1,3})h)?(?:(\d{1,2})m)?(?:(\d{1,2}(?:\.\d{1,9})?)s)?", re.ASCII)
+QUANTITY = re.compile(r"(\d{1,20}(?:\.\d{1,9})?)(n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?", re.ASCII)
+SCALE = {None: Fraction(1), "n": Fraction(1, 10 ** 9), "u": Fraction(1, 10 ** 6), "m": Fraction(1, 1000),
+         **{unit: Fraction(1000) ** power for power, unit in enumerate(("k", "M", "G", "T", "P", "E"), 1)},
+         **{unit: Fraction(1024) ** power for power, unit in enumerate(("Ki", "Mi", "Gi", "Ti", "Pi", "Ei"), 1)}}
 
 
 def amount(value, factor=1):
-    """A Kubernetes quantity as an integer number of 1/factor units; ValueError when it is not a plain quantity."""
+    """A Kubernetes quantity in whole 1/factor units, rounded up like Kubernetes does: a positive measurement never becomes 0."""
     match = QUANTITY.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         raise ValueError("Invalid quantity.")
-    result = int(Decimal(match[1]) * SCALE[match[2]] * factor)
+    result = ceil(Fraction(match[1]) * SCALE[match[2]] * factor)
     if result > MAX_AMOUNT:
         raise ValueError("Implausible quantity.")
     return result
@@ -54,90 +56,138 @@ def window_seconds(value):
     match = WINDOW.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         raise ValueError("Invalid window.")
-    hours, minutes, seconds = (Decimal(part or 0) for part in match.groups())
+    hours, minutes, seconds = (Fraction(part or 0) for part in match.groups())
     return hours * 3600 + minutes * 60 + seconds
 
 
-def sample(resource):
-    """(timestamp, (window length, window)) of one NodeMetrics or PodMetrics object."""
-    timestamp, window = resource.get("timestamp"), resource.get("window")
-    if not isinstance(timestamp, str) or not TIMESTAMP.fullmatch(timestamp):
+def instant(value):
+    """A sortable UTC time; ValueError for a date or time that does not exist. "10:00:00.5Z" sorts before "10:00:00Z" as text."""
+    match = TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
         raise ValueError("Invalid timestamp.")
-    return timestamp, (window_seconds(window), window)
+    return datetime.fromisoformat(match[1]), match[2] or ""
+
+
+def sample(resource):
+    """((time, timestamp), (window length, window)) of one NodeMetrics or PodMetrics object."""
+    timestamp, window = resource.get("timestamp"), resource.get("window")
+    return (instant(timestamp), timestamp), (window_seconds(window), window)
 
 
 def listed(client, path, deadline, clock):
-    remaining = deadline - clock()
-    if remaining <= 0:
-        raise TimeoutError("The usage deadline expired.")
-    items = client.list_metrics(path, timeout=remaining, max_bytes=MAX_BYTES).get("items")
+    listing = client.list_metrics(path, timeout=remaining(deadline, clock), max_bytes=MAX_BYTES)
+    remaining(deadline, clock)
+    items = listing.get("items")
     if not isinstance(items, list):
         raise ValueError("Incompatible list response.")
-    return [item for item in items if isinstance(item, dict)]
+    if object_data(listing.get("metadata")).get("continue"):
+        raise ValueError("Incomplete list response.")
+    return items
 
 
-def node_usage(items, samples):
-    nodes = {}
+def remaining(deadline, clock):
+    left = deadline - clock()
+    if left <= 0:
+        raise TimeoutError("The usage deadline expired.")
+    return left
+
+
+def node_usage(items):
+    """{node name: (sample, (cpu, memory))}. A node that is unreadable or reported twice has no value."""
+    nodes, seen = {}, set()
     for item in items:
         name = object_data(item.get("metadata")).get("name")
         if not dns_name(name):
             continue
+        if name in seen:
+            nodes.pop(name, None)
+            continue
+        seen.add(name)
         try:
-            taken, usage = sample(item), measured(item.get("usage"))
+            nodes[name] = sample(item), measured(item.get("usage"))
         except ValueError:
             continue
-        samples.append(taken)
-        nodes[name] = quantities(*usage)
     return nodes
 
 
-def namespace_usage(items, samples):
-    totals, incomplete = {}, set()
+def namespace_usage(items):
+    """({namespace: [(sample, (cpu, memory)) per Pod]}, {(namespace, Pod name)}). A namespace with an unreadable or repeated
+    Pod is left out: a sum without it, or with it counted twice, would be wrong."""
+    namespaces, unreadable, seen = {}, set(), set()
     for item in items:
-        namespace = object_data(item.get("metadata")).get("namespace")
+        metadata = object_data(item.get("metadata"))
+        namespace, name = metadata.get("namespace"), metadata.get("name")
         if not isinstance(namespace, str) or not DNS_LABEL.fullmatch(namespace):
-            continue
+            raise ValueError("Pod usage without a namespace.")
         try:
-            taken, containers = sample(item), item.get("containers")
-            if not isinstance(containers, list) or not containers:
-                raise ValueError("Incompatible container usage.")
+            containers = item.get("containers")
+            if not dns_name(name) or (namespace, name) in seen or not isinstance(containers, list) or not containers:
+                raise ValueError("Incompatible Pod usage.")
+            seen.add((namespace, name))
             used = [measured(object_data(container).get("usage")) for container in containers]
+            namespaces.setdefault(namespace, []).append(
+                (sample(item), (sum(cpu for cpu, _ in used), sum(memory for _, memory in used))))
         except ValueError:
-            # A sum without this Pod would understate the namespace: report no value for it instead.
-            incomplete.add(namespace)
-            continue
-        samples.append(taken)
-        cpu, memory = totals.get(namespace, (0, 0))
-        totals[namespace] = cpu + sum(value[0] for value in used), memory + sum(value[1] for value in used)
-    return [{"namespace": name, **quantities(*totals[name])} for name in sorted(totals) if name not in incomplete]
+            unreadable.add(namespace)
+    return {name: pods for name, pods in namespaces.items() if name not in unreadable}, seen
 
 
-def collect(client, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS):
+def running_pods(inventory):
+    """{(namespace, name)} of the listed Pods with a running container, or None when the Pod list is not complete."""
+    pods = inventory["kinds"]["pods"]
+    if pods["status"] != "observed" or pods["truncated"]:
+        return None
+    return {(item["namespace"], item["name"]) for item in pods["items"]
+            if any(container["state"] == "running" for container in item["containers"])}
+
+
+def collect(client, inventory, *, clock=monotonic, deadline_seconds=DEADLINE_SECONDS):
     """Return (usage, {node name: quantities}). Both lists must succeed; any failure yields a status and no values."""
     deadline = clock() + deadline_seconds
     try:
-        samples = []
-        nodes = node_usage(listed(client, NODES_PATH, deadline, clock), samples)
-        namespaces = namespace_usage(listed(client, PODS_PATH, deadline, clock), samples)
+        nodes = node_usage(listed(client, NODES_PATH, deadline, clock))
+        namespaces, reported = namespace_usage(listed(client, PODS_PATH, deadline, clock))
         if not nodes:
             # metrics-server answers with an empty list until its first scrape: nothing was measured yet.
             raise ValueError("No node usage was reported.")
+        running = running_pods(inventory)
+        short = {namespace for namespace, _ in (running or set()) - reported}
+        names = sorted(namespaces)
+        samples = [taken for taken, _ in nodes.values()] + [taken for pods in namespaces.values() for taken, _ in pods]
+        # The oldest sample and the longest window: the values are never presented as newer or sharper than they are.
+        usage = {"status": "observed", "source": SOURCE, "observedAt": min(taken for taken, _ in samples)[1],
+                 "window": max(window for _, window in samples)[1], "truncated": len(names) > NAMESPACES,
+                 "coverageChecked": running is not None,
+                 "byNamespace": [{"namespace": name, **quantities(*map(sum, zip(*(used for _, used in namespaces[name])))),
+                                  **({"partial": True} if name in short else {})} for name in names[:NAMESPACES]]}
+        remaining(deadline, clock)
+        return usage, {name: quantities(*used) for name, (_, used) in nodes.items()}
     except HTTPError as error:
         code = error.code
         error.close()
-        return {"status": "forbidden" if code in (401, 403) else "unavailable", "source": SOURCE}, {}
+        return unreported("forbidden" if code in (401, 403) else "unavailable")
     except Exception:
         # Usage is optional: no failure of it may reach the inventory.
-        return {"status": "unavailable", "source": SOURCE}, {}
-    # The oldest sample and the longest window: the values are never presented as newer or sharper than they are.
-    return {"status": "observed", "source": SOURCE, "observedAt": min(taken for taken, _ in samples),
-            "window": max(window for _, window in samples)[1], "truncated": len(namespaces) > NAMESPACES,
-            "byNamespace": namespaces[:NAMESPACES]}, nodes
+        return unreported("unavailable")
 
 
-def attach(inventory, client, **options):
-    """Add `usage` to the inventory and `usage` (or null) to every listed node."""
-    usage, nodes = collect(client, **options)
-    inventory["usage"] = usage
-    for node in inventory["kinds"]["nodes"].get("items", []):
-        node["usage"] = nodes.get(node["name"])
+def unreported(status):
+    return {"status": status, "source": SOURCE}, {}
+
+
+def attach(snapshot, usage, nodes, budget, serialized_size):
+    """Add usage to an inventory that was already fitted to the budget. Usage only takes the space that is left: when it
+    does not fit it is unavailable, and when even that does not fit it is absent. No inventory row is ever dropped for it."""
+    inventory = snapshot["data"].get("resourceInventory")
+    if not inventory:
+        return
+    rows = object_data(inventory["kinds"].get("nodes")).get("items", [])
+    for entry, values in ((usage, nodes), unreported("unavailable")):
+        inventory["usage"] = entry
+        for row in rows:
+            row["usage"] = values.get(row["name"])
+        if serialized_size(snapshot) <= budget:
+            return
+    del inventory["usage"]
+    for row in rows:
+        del row["usage"]

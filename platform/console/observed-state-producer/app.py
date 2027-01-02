@@ -28,6 +28,7 @@ from synthetic_logs import HEADER as SYNTHETIC_LOG_HEADER, SyntheticLogTarget, o
 from synthetic_memory import CLUSTER as MEMORY_CLUSTER, HEADER as MEMORY_HEADER, SyntheticMemoryTarget, observe_memory
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace, service_observation
 import resource_inventory
+import resource_usage
 from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
@@ -1270,15 +1271,19 @@ class ObservedStateProducer:
         self.now = now
         self.tenants = load_ownership_file(config.ownership_file)
         self._resource_inventory_lock = Lock()
-        self._resource_inventory: tuple[float, dict[str, Any]] | None = None
+        self._resource_inventory: tuple[float, tuple[dict[str, Any], tuple[dict[str, Any], dict[str, Any]] | None]] | None = None
 
-    def resource_inventory(self) -> dict[str, Any]:
+    def resource_inventory(self) -> tuple[dict[str, Any], tuple[dict[str, Any], dict[str, Any]] | None]:
+        """The inventory and, when enabled, the usage read right after it (kept apart until the inventory is fitted)."""
         with self._resource_inventory_lock:
             cached = self._resource_inventory
             if cached is None or monotonic() - cached[0] >= RESOURCE_INVENTORY_TTL_SECONDS:
                 observed_at = isoformat(self.now())
-                cached = (monotonic(), resource_inventory.observe(
-                    self.client, f"cluster-{self.config.hosting_name}", observed_at, usage=self.config.resource_usage))
+                started = monotonic()
+                inventory = resource_inventory.observe(self.client, f"cluster-{self.config.hosting_name}", observed_at)
+                # Last, with its own budget: every kind is already collected when metrics-server is asked.
+                usage = resource_usage.collect(self.client, inventory) if self.config.resource_usage else None
+                cached = (started, (inventory, usage))
                 self._resource_inventory = cached
             return copy.deepcopy(cached[1])
 
@@ -1372,8 +1377,9 @@ class ObservedStateProducer:
                     snapshot["data"]["virtualMachineInventory"] = vms
                     fit_vm_inventory(snapshot)
         if include_resource_inventory and self.config.resource_inventory:
+            usage = None
             try:
-                snapshot["data"]["resourceInventory"] = self.resource_inventory()
+                snapshot["data"]["resourceInventory"], usage = self.resource_inventory()
             except Exception:
                 print("observed-state-producer resource inventory unavailable", flush=True)
                 snapshot["data"]["resourceInventory"] = {
@@ -1381,6 +1387,8 @@ class ObservedStateProducer:
                     "observedAt": isoformat(self.now()), "status": "unavailable", "kinds": {},
                 }
             resource_inventory.fit(snapshot, RESOURCE_INVENTORY_BUDGET_BYTES, serialized_size)
+            if usage is not None:
+                resource_usage.attach(snapshot, *usage, RESOURCE_INVENTORY_BUDGET_BYTES, serialized_size)
         return snapshot
 
     def snapshot(self) -> dict[str, Any]:
