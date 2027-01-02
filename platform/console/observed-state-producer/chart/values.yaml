@@ -18,6 +18,9 @@ outbound: null
 # enabled: false to opt out.
 resourceInventory:
   enabled: true
+  # Opt in to current CPU and memory usage per node and namespace from an existing metrics-server. Adds one ClusterRole
+  # that can only list nodes and pods in metrics.k8s.io. metrics-server itself is never installed.
+  usage: false
 # RBAC ownership. create: false when the cluster owner provisions the observer's cluster-scoped grants and its grants in
 # other namespaces (restricted Helm deployers); the chart then keeps only its ServiceAccount and namespace-local Role.
 # Render the owner manifest with:

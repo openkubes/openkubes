@@ -86,6 +86,25 @@ metadata:
   name: {{ $globalName }}-resource-inventory
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $globalName }}-resource-inventory}
+{{- if dig "usage" false (.Values.resourceInventory | default dict) }}
+---
+# Optional usage (resourceInventory.usage): list-only access to the Metrics API, kept out of the nineteen-kind role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $globalName }}-resource-usage
+rules:
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes, pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $globalName }}-resource-usage
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $globalName }}-resource-usage}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if $local }}

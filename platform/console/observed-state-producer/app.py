@@ -172,6 +172,7 @@ class ProducerConfig:
     diagnostic_services: dict[str, tuple[str, ...]] | None = None
     vm_inventory_namespaces: tuple[str, ...] = ()
     resource_inventory: bool = False
+    resource_usage: bool = False
     cluster_api_targets: tuple[tuple[str, str, str], ...] = ()
     synthetic_log_target: SyntheticLogTarget | None = None
     synthetic_memory_target: SyntheticMemoryTarget | None = None
@@ -242,8 +243,12 @@ class ProducerConfig:
         resource_inventory_enabled = environment.get("OK_OBSERVER_RESOURCE_INVENTORY", "false")
         if resource_inventory_enabled not in {"true", "false"} or (resource_inventory_enabled == "true" and source_mode != "hosting-cluster"):
             raise ValueError("The resource inventory requires hosting-cluster mode.")
+        resource_usage_enabled = environment.get("OK_OBSERVER_RESOURCE_USAGE", "false")
+        if resource_usage_enabled not in {"true", "false"} or (resource_usage_enabled == "true" and resource_inventory_enabled != "true"):
+            raise ValueError("Resource usage requires the resource inventory.")
         return cls(
             resource_inventory=resource_inventory_enabled == "true",
+            resource_usage=resource_usage_enabled == "true",
             source_mode=source_mode,
             cluster_api_targets=configured_cluster_api(cluster_api, source_mode) if cluster_api else (),
             workload_deployments=workload_deployments,
@@ -599,6 +604,9 @@ class KubernetesApiClient:
     def list_resource_page(self, path: str, limit: int, token: str | None, *, timeout: float, max_bytes: int) -> dict[str, Any]:
         query = urlencode({"limit": limit, **({"continue": token} if token else {})})
         return self._get_json(f"{path}?{query}", timeout=timeout, max_bytes=max_bytes)
+
+    def list_metrics(self, path: str, *, timeout: float, max_bytes: int) -> dict[str, Any]:
+        return self._get_json(path, timeout=timeout, max_bytes=max_bytes)
 
     def get_service_endpoint_slices(self, path: str, name: str, *, timeout: float) -> dict[str, Any]:
         query = urlencode({"limit": 24, "labelSelector": f"kubernetes.io/service-name={name}"})
@@ -1269,7 +1277,8 @@ class ObservedStateProducer:
             cached = self._resource_inventory
             if cached is None or monotonic() - cached[0] >= RESOURCE_INVENTORY_TTL_SECONDS:
                 observed_at = isoformat(self.now())
-                cached = (monotonic(), resource_inventory.observe(self.client, f"cluster-{self.config.hosting_name}", observed_at))
+                cached = (monotonic(), resource_inventory.observe(
+                    self.client, f"cluster-{self.config.hosting_name}", observed_at, usage=self.config.resource_usage))
                 self._resource_inventory = cached
             return copy.deepcopy(cached[1])
 

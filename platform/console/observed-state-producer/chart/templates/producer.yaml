@@ -125,6 +125,9 @@ spec:
             {{- end }}
             {{- if dig "enabled" true (.Values.resourceInventory | default dict) }}
             - {name: OK_OBSERVER_RESOURCE_INVENTORY, value: "true"}
+            {{- if dig "usage" false (.Values.resourceInventory | default dict) }}
+            - {name: OK_OBSERVER_RESOURCE_USAGE, value: "true"}
+            {{- end }}
             {{- end }}
             {{- with (.Values.vmInventory | default dict).namespaces }}
             - {name: OK_OBSERVER_VM_INVENTORY_NAMESPACES, value: {{ . | toJson | quote }}}

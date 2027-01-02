@@ -332,6 +332,25 @@ The seven low-sensitivity kinds added in chart 0.9.0 (additive within v1; an old
   `volumeBindingMode`, `allowVolumeExpansion`, `isDefault` (from the `is-default-class` annotation, the only
   annotation read). `parameters` and `mountOptions` are never copied.
 
+### Current usage (optional, additive within v1)
+
+With `OK_OBSERVER_RESOURCE_USAGE=true` (chart `resourceInventory.usage`, default off) the collection also reads one
+NodeMetrics and one PodMetrics list (`resource_usage.py`) and adds:
+
+- `kinds.nodes.items[].usage`: `{cpu, memory}`, or null where metrics-server reports nothing valid for that node.
+- `usage`: `status` (`observed`, `forbidden`, `unavailable`) and `source` (`metrics-server`). Only when observed also
+  `observedAt` (the oldest sample), `window` (the longest sampling window), `byNamespace` (`[{namespace, cpu, memory}]`,
+  at most 500 in name order) and `truncated`.
+
+Values are Kubernetes quantities: CPU in nanocores (`n`), memory in `Ki`, or in bytes when not a multiple of 1024. Pod
+usage is summed per namespace here; no Pod or container name or value is emitted. Nothing is estimated and a missing value
+is never 0: a namespace with any unreadable Pod sample is left out. Both lists must succeed, otherwise `usage` carries only
+the status and every node `usage` is null. Node usage includes system processes, so it is not the sum of the namespaces.
+
+The two requests run after all nineteen kinds with their own 1 s budget, so a missing, failing or slow metrics-server
+never removes an inventory kind; it can delay a fresh collection by up to that budget. metrics-server ignores `limit`:
+each response is bounded to 4 MiB instead, and a larger one makes usage `unavailable`.
+
 Secrets and ConfigMaps remain excluded: the chart grants neither, and the chart test fails if any role does.
 A cluster without `autoscaling/v2` or `policy/v1` reports that kind as `unavailable`; the other kinds are unaffected.
 

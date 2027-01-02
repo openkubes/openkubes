@@ -63,7 +63,7 @@
     },
     "resourceInventory": {
       "type": "object", "additionalProperties": false,
-      "properties": {"enabled": {"type": "boolean"}}
+      "properties": {"enabled": {"type": "boolean"}, "usage": {"type": "boolean"}}
     },
     "workloadInventory": {
       "type": "object", "maxProperties": 3, "propertyNames": {"$ref": "#/definitions/label"},
