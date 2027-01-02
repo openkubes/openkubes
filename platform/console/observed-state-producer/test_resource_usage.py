@@ -67,6 +67,9 @@ class StuckClient(MetricsClient):
         return super().list_metrics(path, **options)
 
 
+COLUMNS = ("namespaces", "cpuMillicores", "memoryMiB", "partial")
+
+
 def running_in(client):
     return resource_usage.running_pods(resource_inventory.observe(client, "cluster-x", TS))
 
@@ -116,10 +119,10 @@ class ResourceUsageTests(unittest.TestCase):
         inventory = observed(client)
         self.assertEqual(inventory["usage"], {
             "status": "observed", "source": "metrics-server", "observedAt": OLD, "window": "1m0s", "truncated": False, "coverageChecked": True,
-            "byNamespace": [{"namespace": "demo", "cpu": "1674830n", "memory": str(25 * 1024 ** 2 + 512 + 1024)},
-                            {"namespace": "kube-system", "cpu": "0n", "memory": "18728Ki"}]})
+            # 1.67483 m and 25 MiB + 1536 bytes; 0 and 18.29 MiB. Rounded up after adding, not per container.
+            "namespaces": ["demo", "kube-system"], "cpuMillicores": [2, 0], "memoryMiB": [26, 19], "partial": []})
         self.assertEqual([item["usage"] for item in inventory["kinds"]["nodes"]["items"]],
-                         [{"cpu": "86319344n", "memory": "1961792Ki"}, None], "an unreported node is null, never 0")
+                         [{"cpuMillicores": 87, "memoryMiB": 1916}, None], "an unreported node is null, never 0")
         body = json.dumps(inventory)
         for leaked in (SECRET, "web-1", "web-2", "dns", "containers"):
             self.assertNotIn(leaked, body)
@@ -182,7 +185,7 @@ class ResourceUsageTests(unittest.TestCase):
             for pods in ([good, bad], [bad, good]):
                 with self.subTest(pods=pods):
                     usage, _ = usage_of(metrics={PODS: [*pods, pod_metric("other", "other", ("1m", "1Ki"))]})
-                    self.assertEqual([item["namespace"] for item in usage["byNamespace"]], ["other"])
+                    self.assertEqual(usage["namespaces"], ["other"])
 
     def test_a_node_reported_twice_has_no_value(self):
         for items in ([node_metric("twice"), node_metric("twice", cpu="1"), node_metric("twice")],
@@ -198,8 +201,10 @@ class ResourceUsageTests(unittest.TestCase):
         metrics = {PODS: [pod_metric("web", "demo", ("1m", "1Ki")), pod_metric("ok", "other", ("1m", "1Ki"))]}
         usage, _ = usage_of(items={"/api/v1/pods": pods}, metrics=metrics)
         self.assertTrue(usage["coverageChecked"])
-        self.assertEqual(usage["byNamespace"], [{"namespace": "demo", "cpu": "1000000n", "memory": "1Ki", "partial": True},
-                                                {"namespace": "other", "cpu": "1000000n", "memory": "1Ki"}])
+        self.assertEqual([usage[key] for key in COLUMNS], [["demo", "other"], [1, 1], [1, 1], [0]])
+        reverse = {PODS: [pod_metric("web", "demo", ("1m", "1Ki")), pod_metric("new", "demo", ("1m", "1Ki"))]}
+        reverse[PODS].append(pod_metric("else", "other", ("1m", "1Ki")))
+        self.assertEqual(usage_of(items={"/api/v1/pods": pods}, metrics=reverse)[0]["partial"], [1], "the index, not the order found")
         many = {"/api/v1/pods": [pod(f"p-{i:04d}") for i in range(501)]}
         for options in ({"items": many}, {"items": {}, "forbid": True}):
             client = MetricsClient(options["items"], metrics)
@@ -207,7 +212,7 @@ class ResourceUsageTests(unittest.TestCase):
                 client.errors = {"/api/v1/pods": http_error(403)}
             usage = observed(client)["usage"]
             self.assertEqual((usage["status"], usage["coverageChecked"]), ("observed", False))
-            self.assertFalse(any("partial" in row for row in usage["byNamespace"]))
+            self.assertEqual(usage["partial"], [])
 
     def test_samples_are_compared_as_times(self):
         for stamps, oldest in (((TS, "2026-12-25T10:00:00.500Z"), TS), (("2026-12-25T10:00:00.5Z", "2026-12-25T10:00:00.25Z"), "2026-12-25T10:00:00.25Z"),
@@ -220,8 +225,8 @@ class ResourceUsageTests(unittest.TestCase):
     def test_namespaces_are_bounded_and_marked(self):
         for count, truncated in ((500, False), (501, True)):
             usage, _ = usage_of(metrics={PODS: [pod_metric("p", f"ns-{i:04d}", ("1m", "1Ki")) for i in reversed(range(count))]})
-            self.assertEqual((len(usage["byNamespace"]), usage["truncated"]), (500, truncated))
-            self.assertEqual(usage["byNamespace"][0]["namespace"], "ns-0000")
+            self.assertEqual(([len(usage[key]) for key in COLUMNS], usage["truncated"]), ([500, 500, 500, 0], truncated))
+            self.assertEqual(usage["namespaces"], [f"ns-{i:04d}" for i in range(500)])
 
     def test_future_samples_are_unreadable(self):
         for stamp, readable in (("2026-12-25T10:01:00Z", True), ("2026-12-25T10:01:00.000000000Z", True), ("2026-12-25T10:01:00.000000001Z", False),
@@ -230,7 +235,7 @@ class ResourceUsageTests(unittest.TestCase):
                 NODES: [node_metric("node-a"), node_metric("ahead", timestamp=stamp)],
                 PODS: [pod_metric("p", "demo", ("1m", "1Ki")), pod_metric("p", "ahead", ("1m", "1Ki"), timestamp=stamp)]})
             self.assertEqual((usage["status"], usage["observedAt"]), ("observed", NEW))
-            self.assertEqual(("ahead" in nodes, "ahead" in [row["namespace"] for row in usage["byNamespace"]]), (readable,) * 2, stamp)
+            self.assertEqual(("ahead" in nodes, "ahead" in usage["namespaces"]), (readable,) * 2, stamp)
         self.assertEqual(usage_of(metrics={NODES: [node_metric("node-a", timestamp="2099-01-01T00:00:00Z")]})[0], UNAVAILABLE)
         client = MetricsClient()
         usage, _ = resource_usage.collect(client, running_in(client), lambda: now().astimezone(timezone(timedelta(hours=-5))),
@@ -254,8 +259,8 @@ class ResourceUsageTests(unittest.TestCase):
             usage, nodes = resource_usage.collect(client, running, now, 1.0, clock=ticking(*times))
             self.assertEqual((usage["status"], bool(nodes), [timeout for timeout, _ in client.options]),
                              (status, status == "observed", timeouts), times)
-        events, quantities = [], resource_usage.quantities
-        with patch("resource_usage.quantities", side_effect=lambda *used: events.append("work") or quantities(*used)):
+        events, quantities = [], resource_usage.rounded
+        with patch("resource_usage.rounded", side_effect=lambda *used: events.append("work") or quantities(*used)):
             resource_usage.collect(MetricsClient(), running, now, 1.0, clock=lambda: events.append("clock") or 0)
         self.assertEqual((events.count("work"), events[-1]), (2, "clock"), "the last check covers all the work")
 
@@ -381,7 +386,7 @@ class ResourceUsageTests(unittest.TestCase):
         self.assertEqual(first[0]["status"], "observed")
         self.assertEqual(first, second, "a result that is there needs no waiting time")
         before = json.dumps(second)
-        first[0]["byNamespace"].clear()
+        first[0]["namespaces"].clear()
         first[1].clear()
         self.assertEqual(json.dumps(second), before)
         self.assertEqual(json.dumps(reading.wait(0)), before)
@@ -428,10 +433,29 @@ class ResourceUsageTests(unittest.TestCase):
             producer.snapshot_v2(include_resource_inventory=True)
             reading.wait.assert_called_once_with(103.5)
 
+    def test_rounding_never_hides_a_small_value(self):
+        for cpu, memory, expected in (("0", "0", (0, 0)), ("1n", "1", (1, 1)), ("1m", "1Mi", (1, 1)), ("1000001n", "1048577", (2, 2)),
+                                      ("64", "256Gi", (64_000, 262_144)), ("999999999999999n", "512Pi", (10 ** 9, 2 ** 39))):
+            usage, nodes = usage_of(metrics={NODES: [node_metric("n", cpu, memory)], PODS: [pod_metric("p", "demo", (cpu, memory))]})
+            self.assertEqual((usage["cpuMillicores"] + usage["memoryMiB"]), list(expected))
+            self.assertEqual(nodes["n"], dict(zip(COLUMNS[1:3], expected)))
+
+    def test_the_size_for_500_namespaces(self):
+        names = [f"{i:03d}{'n' * 60}" for i in range(500)]
+        running = {(name, "missing") for name in names}
+        sizes = {}
+        # 250m and 1 GiB, or 64 cores and 256 GiB, in every namespace; the size is the compact JSON the producer sends.
+        for label, used in (("typical", ("250m", "1Gi")), ("large", ("64", "256Gi"))):
+            client = MetricsClient(metrics={PODS: [pod_metric("p", name, used) for name in names]})
+            for coverage, pods in (("complete", set()), ("all partial", running)):
+                usage, _ = resource_usage.collect(client, pods, now, monotonic() + 5)
+                self.assertEqual(len(usage["partial"]), len(pods))
+                sizes[f"{label}, {coverage}"] = serialized_size(usage)
+        print(f"\n500 namespaces with 63-character names, bytes: {sizes}")
+        self.assertLessEqual(max(sizes["typical, all partial"], sizes["large, complete"]), 40_000)
+
     def test_usage_never_costs_an_inventory_row(self):
         pods = [pod_metric("p", f"{i:03d}{'n' * 60}", ("99", "64Gi")) for i in range(500)]
-        usage, _ = usage_of(metrics={PODS: pods})
-        print(f"\n500 namespaces with 63-character names: {serialized_size(usage)} bytes")
         nodes = [{"metadata": meta(f"node-{i:03d}", f"uid-{i}")} for i in range(200)]
         fake = MetricsClient({"/api/v1/nodes": nodes, "/api/v1/pods": [pod(f"p-{i:04d}") for i in range(300)]},
                              {NODES: [node_metric(f"node-{i:03d}") for i in range(200)], PODS: pods})

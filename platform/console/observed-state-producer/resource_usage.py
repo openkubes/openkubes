@@ -55,8 +55,13 @@ def measured(usage):
     return amount(usage.get("cpu"), 10 ** 9), amount(usage.get("memory"))
 
 
+def rounded(cpu, memory):
+    """(millicores, MiB), rounded up once from the exact sums: only a measured zero is 0."""
+    return ceil(Fraction(cpu, 10 ** 6)), ceil(Fraction(memory, 1024 ** 2))
+
+
 def quantities(cpu, memory):
-    return {"cpu": f"{cpu}n", "memory": f"{memory // 1024}Ki" if memory % 1024 == 0 else str(memory)}
+    return dict(zip(("cpuMillicores", "memoryMiB"), rounded(cpu, memory)))
 
 
 def window_seconds(value):
@@ -172,13 +177,16 @@ def collect(client, running, now, deadline, *, clock=monotonic):
             raise ValueError("No node usage was reported.")
         short = {namespace for namespace, _ in (running or set()) - reported}
         names = sorted(namespaces)
+        rows = names[:NAMESPACES]
+        values = [rounded(*map(sum, zip(*(used for _, used in namespaces[name])))) for name in rows]
         samples = [taken for taken, _ in nodes.values()] + [taken for pods in namespaces.values() for taken, _ in pods]
         # The oldest sample and the longest window: the values are never presented as newer or sharper than they are.
         usage = {"status": "observed", "source": SOURCE, "observedAt": min(taken for taken, _ in samples)[1],
                  "window": max(window for _, window in samples)[1], "truncated": len(names) > NAMESPACES,
                  "coverageChecked": running is not None,
-                 "byNamespace": [{"namespace": name, **quantities(*map(sum, zip(*(used for _, used in namespaces[name])))),
-                                  **({"partial": True} if name in short else {})} for name in names[:NAMESPACES]]}
+                 # Columns, because repeated keys would cost more than the values: index i is one namespace.
+                 "namespaces": rows, "cpuMillicores": [cpu for cpu, _ in values], "memoryMiB": [memory for _, memory in values],
+                 "partial": [index for index, name in enumerate(rows) if name in short]}
         node_quantities = {name: quantities(*used) for name, (_, used) in nodes.items()}
         remaining(deadline, clock)
         return usage, node_quantities

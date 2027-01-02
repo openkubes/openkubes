@@ -337,22 +337,32 @@ The seven low-sensitivity kinds added in chart 0.9.0 (additive within v1; an old
 With `OK_OBSERVER_RESOURCE_USAGE=true` (chart `resourceInventory.usage`, default off) the collection also reads one
 NodeMetrics and one PodMetrics list (`resource_usage.py`) and adds:
 
-- `kinds.nodes.items[].usage`: `{cpu, memory}`, or null where metrics-server reports nothing valid for that node.
+- `kinds.nodes.items[].usage`: `{cpuMillicores, memoryMiB}`, or null where metrics-server reports nothing valid for that
+  node.
 - `usage`: `status` (`observed`, `forbidden`, `unavailable`) and `source` (`metrics-server`). Only when observed also
-  `observedAt` (the oldest sample), `window` (the longest sampling window), `byNamespace` (`[{namespace, cpu, memory}]`,
-  at most 500 in name order), `truncated` and `coverageChecked`.
+  `observedAt` (the oldest sample), `window` (the longest sampling window), `truncated`, `coverageChecked` and the columns
+  `namespaces` (at most 500, in name order), `cpuMillicores`, `memoryMiB` and `partial`. The first three have equal length
+  and the same index is the same namespace; `partial` lists the indexes of incomplete sums.
 
-Values are Kubernetes quantities, rounded up: CPU in nanocores (`n`), memory in `Ki`, or in bytes when not a multiple of
-1024. Pod usage is summed per namespace here; no Pod or container name or value is emitted. Nothing is estimated and a
-missing value is never 0: a namespace with an unreadable or repeated Pod sample is left out, and so is a node. Both lists
-must succeed, otherwise `usage` carries only the status and every node `usage` is null. Node usage includes system
-processes, so it is not the sum of the namespaces.
+Values are integers, rounded up once from the exact sum: a positive value is at least 1 and only a measured zero is 0. The
+error is below 1 millicore and 1 MiB, which is a large share of a very small value. Pod usage is summed per namespace here;
+no Pod or container name or value is emitted. Nothing is estimated and a missing value is never 0: a namespace with an
+unreadable or repeated Pod sample is left out, and so is a node. Both lists must succeed, otherwise `usage` carries only
+the status and every node `usage` is null. Node usage includes system processes, so it is not the sum of the namespaces.
 
-A namespace sum covers the Pods metrics-server reports. A namespace row carries `partial: true` when a Pod that the
-inventory lists with a running container has no sample, for example because it just started. `coverageChecked` says only that
-this comparison of Pod names was made, before any row was dropped for the transport budget; it does not check single
-containers. It is false when the inventory's Pod list is truncated or not observed; no row is then marked, and the sums may
-be low. A namespace without a row has no usable sample: that is not zero usage. `truncated` refers only to the 500 rows.
+A namespace sum covers the Pods metrics-server reports. A namespace is in `partial` when a Pod that the inventory lists
+with a running container has no sample, for example because it just started. `coverageChecked` says only that this
+comparison of Pod names was made, before any row was dropped for the transport budget; it does not check single containers.
+It is false when the inventory's Pod list is truncated or not observed; `partial` is then empty, and the sums may be low. A
+namespace that is not listed has no usable sample: that is not zero usage. `truncated` refers only to the limit of 500.
+
+The size depends on the values. Measured as the compact JSON the producer sends, for 500 namespaces with names of 63
+characters (the longest Kubernetes allows), `usage` takes:
+
+| In every namespace | Every sum complete | Every sum partial |
+| --- | --- | --- |
+| 250 millicores, 1 GiB | 37.7 KB | 39.6 KB |
+| 64 cores, 256 GiB | 39.7 KB | 41.6 KB |
 
 `observedAt` is the time metrics-server reports, unchanged even when it is old: the Console decides what is stale. A sample
 more than 60 s ahead of the producer's clock (the skew accepted for other observations) is unreadable.
