@@ -39,22 +39,37 @@ The owner renders exactly the omitted objects from the same values and applies t
 
 ```sh
 helm template <release> <chart> -n <namespace> -f values.yaml \
-  --set rbac.create=false --set rbac.ownerManifest=true --show-only templates/rbac.yaml > owner-rbac.yaml
+  --set rbac.create=false --set rbac.ownerManifest=true > owner-rbac.yaml
 ```
 
-`rbac.ownerManifest` is render-only: the chart refuses it on every upgrade and on any render connected to a cluster
-(install, `--dry-run=server`), so a release can never drop its local grants or own the owner's objects.
+`rbac.ownerManifest` renders nothing but this RBAC. It is render-only: the chart refuses it on every upgrade and on any
+render connected to a cluster (install, `--dry-run=server`), so a release can never drop its local grants or own the owner's
+objects.
 
 Re-render and re-apply after changing anything that affects RBAC (the release name or namespace, `nameOverride`,
 `resourceInventory`, `workloadInventory`, `diagnosticServices`, `vmInventory`, `clusterApiLifecycle`).
 
-The ServiceAccount records the mode in `openkubes.io/rbac` (`chart` or `external`). Upgrading a release whose RBAC the
-chart created (`chart`) with `rbac.create: false` is refused, because Helm would delete those grants. Keep
-`rbac.create: true` for such releases; moving them to owner provisioning is a separate, planned ownership migration.
-Releases from chart 0.9.0 or earlier carry no marker; before switching one, compare `helm get manifest` with a
-`helm upgrade --dry-run=server` render and stop if any RBAC object would disappear. If Helm reports that an observer
-ClusterRole "exists and cannot be imported into the current release", the grants are owner-provisioned: set
-`rbac.create: false`. Never use `--take-ownership` for them.
+### Upgrades
+
+Helm deletes objects that the previous revision created and the new one omits. The ServiceAccount therefore records the mode
+in `openkubes.io/rbac` (`chart` or `external`), and an upgrade with `rbac.create: false` is refused unless the release's own
+ServiceAccount, under its current name, already says `external`. Consequences:
+
+- Keep `rbac.create: true` for a release whose RBAC the chart created. Moving it to owner provisioning is a separate, planned
+  ownership migration.
+- An owner-provisioned release cannot be renamed with `nameOverride` in an upgrade; install a new release instead.
+- Releases from chart 0.9.0 or earlier carry no marker and are refused too. If the owner already provisions their RBAC, check
+  that `helm get manifest <release> -n <namespace>` contains no ClusterRole, ClusterRoleBinding, or Role or RoleBinding in
+  another namespace. Only then set the marker once:
+  `kubectl -n <namespace> annotate serviceaccount <name> openkubes.io/rbac=external`. Never set it on a release that owns
+  such an object: the next upgrade would delete it.
+- With `rbac.create: false` the deployer needs `get` on ServiceAccounts in the release namespace, also before the first
+  install. Without it Helm stops with a Forbidden error.
+- The check reads the cluster. A client-side dry run of such an upgrade is refused; use `--dry-run=server`. Tools that render
+  with `helm template` and then prune, such as some GitOps controllers, bypass it: compare the objects they would delete.
+
+If Helm reports that an observer ClusterRole "exists and cannot be imported into the current release", the grants are
+owner-provisioned: set `rbac.create: false`. Never use `--take-ownership` for them.
 
 ## Outbound connections
 

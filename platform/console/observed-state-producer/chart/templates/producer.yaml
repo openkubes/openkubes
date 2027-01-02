@@ -7,14 +7,23 @@
 {{- if and (not $management) (eq (default "unobserved-management" $hosting.managementName) .Values.clusterName) -}}
 {{- fail "hosting.managementName must be distinct from clusterName" -}}
 {{- end -}}
-{{- $rbacCreate := dig "create" true (.Values.rbac | default dict) -}}
-{{- if not $rbacCreate -}}
-{{- /* A namespaced lookup of this release's own ServiceAccount: never a cluster-scoped read. */ -}}
+{{- $rbac := .Values.rbac | default dict -}}
+{{- $rbacCreate := dig "create" true $rbac -}}
+{{- $owner := dig "ownerManifest" false $rbac -}}
+{{- if not (or $rbacCreate $owner) -}}
+{{- /* Helm deletes what the previous revision owned and this one omits. So an upgrade needs proof that this release never
+owned the omitted grants: its own ServiceAccount, under the name used now, is marked external. A missing, renamed, unmarked
+(chart 0.9.0 and older) or foreign ServiceAccount is no proof. A namespaced lookup, never a cluster-scoped read. */ -}}
 {{- $previous := lookup "v1" "ServiceAccount" .Release.Namespace $name | default dict -}}
-{{- if eq (dig "metadata" "annotations" "openkubes.io/rbac" "" $previous) "chart" -}}
-{{- fail "rbac.create=false would delete the observer RBAC this release created. Keep rbac.create=true; moving those grants to owner provisioning needs a separate ownership migration (see the chart README)." -}}
+{{- $marks := dig "metadata" "annotations" dict $previous | default dict -}}
+{{- $mode := get $marks "openkubes.io/rbac" -}}
+{{- $proven := and (eq $mode "external") (eq (get $marks "meta.helm.sh/release-name") .Release.Name) -}}
+{{- if or (eq $mode "chart") (and .Release.IsUpgrade (not $proven)) -}}
+{{- fail (printf "rbac.create=false is refused: ServiceAccount %s/%s does not prove that release %s left its observer RBAC to the cluster owner, and Helm would delete RBAC the release created. Keep rbac.create=true and the release's name settings, or see \"Owner-provisioned RBAC\" in the chart README. A client-side dry run cannot read the proof; use --dry-run=server." .Release.Namespace $name .Release.Name) -}}
 {{- end -}}
 {{- end }}
+{{- /* The owner manifest is rbac.yaml only, with or without --show-only. */ -}}
+{{- if not $owner }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -204,4 +213,5 @@ spec:
     - toCIDR: [{{ printf "%s/32" $receiver | quote }}]
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+{{- end }}
 {{- end }}

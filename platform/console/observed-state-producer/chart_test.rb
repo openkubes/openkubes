@@ -1,6 +1,8 @@
 require 'open3'
 require 'yaml'
 require 'json'
+require 'socket'
+require 'tmpdir'
 
 chart = File.join(__dir__, 'chart')
 values = %w[clusterName=example environmentId=dev tenantId=team tls.existingSecret=producer-tls tls.clientIdentity=spiffe://example.org/read]
@@ -227,7 +229,7 @@ def without_marker(resource)
 end
 full = rbac_render(chart, rbac_values, [])
 external = rbac_render(chart, rbac_values, ['rbac.create=false'])
-owner = rbac_render(chart, rbac_values, ['rbac.create=false', 'rbac.ownerManifest=true']).select { |r| r['kind'].match?(/Role/) }
+owner = rbac_render(chart, rbac_values, ['rbac.create=false', 'rbac.ownerManifest=true'])
 outside = ->(r) { r['kind'].start_with?('Cluster') || (r['kind'].match?(/Role/) && r.dig('metadata', 'namespace') != 'default') }
 abort 'Default must keep chart-owned cluster RBAC' unless full.any? { |r| r['kind'] == 'ClusterRole' }
 abort 'rbac.create=false must render nothing cluster-scoped or outside the release namespace' if external.any?(&outside)
@@ -255,9 +257,75 @@ puts 'Producer settings checksum independent of RBAC mode'
 _, errors, status = Open3.capture3('helm', 'template', 'obs', chart, '-n', 'default', '--is-upgrade',
   *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.create=false', '--set', 'rbac.ownerManifest=true')
 abort 'ownerManifest must be refused on upgrade' if status.success? || !errors.include?('never install or upgrade with it')
-upgraded = Open3.capture3('helm', 'template', 'obs', chart, '-n', 'default', '--is-upgrade',
-  *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.create=false')
-abort upgraded[1] unless upgraded[2].success?
-kept = YAML.load_stream(upgraded[0]).compact.select { |r| r['kind'].match?(/Role/) && r.dig('metadata', 'namespace') == 'default' }
-abort 'An external-mode upgrade must keep every local grant' unless kept.map { |r| key(r) }.sort == external.select { |r| r['kind'].match?(/Role/) }.map { |r| key(r) }.sort && !kept.empty?
-puts 'Owner manifest render-only; external upgrades keep local grants'
+puts 'Owner manifest render-only'
+
+# An upgrade to rbac.create=false needs proof from the cluster that the release never owned the omitted grants. This API
+# serves only discovery and one ServiceAccount, so the lookup runs as it does in a real `helm upgrade`.
+kinds = {'v1' => %w[ServiceAccount ConfigMap Service], 'apps/v1' => %w[Deployment], 'networking.k8s.io/v1' => %w[NetworkPolicy],
+  'rbac.authorization.k8s.io/v1' => %w[Role RoleBinding ClusterRole ClusterRoleBinding]}
+plural = ->(kind) { kind.sub(/y\z/, 'ie').downcase + 's' }
+account, denied = nil, false
+api = TCPServer.new('127.0.0.1', 0)
+Thread.new do
+  loop do
+    Thread.new(api.accept) do |socket|
+      path = socket.gets.to_s.split[1].to_s.split('?').first
+      nil while (line = socket.gets) && line != "\r\n"
+      status, body = 200, case path
+        when '/version' then {major: '1', minor: '34', gitVersion: 'v1.34.0'}
+        when '/api' then {kind: 'APIVersions', versions: ['v1']}
+        when '/apis' then {kind: 'APIGroupList', apiVersion: 'v1', groups: kinds.keys.drop(1).map { |gv|
+          version = {groupVersion: gv, version: 'v1'}
+          {name: gv.split('/').first, versions: [version], preferredVersion: version} }}
+        when %r{\A/apis?/(.+)\z}
+          if kinds.key?($1)
+            {kind: 'APIResourceList', apiVersion: 'v1', groupVersion: $1, resources: kinds[$1].map { |kind|
+              {name: plural.(kind), singularName: '', namespaced: !kind.start_with?('Cluster'), kind: kind, verbs: %w[get list]} }}
+          elsif $1 == 'v1/namespaces/default/serviceaccounts/obs' && !denied then account
+          end
+        end
+      if body.nil?
+        status = denied && path.include?('/serviceaccounts/') ? 403 : 404
+        body = {kind: 'Status', apiVersion: 'v1', status: 'Failure', code: status, reason: status == 403 ? 'Forbidden' : 'NotFound',
+          message: status == 403 ? 'serviceaccounts "obs" is forbidden' : 'not found'}
+      end
+      body = JSON.generate(body)
+      socket.write "HTTP/1.1 #{status} X\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}"
+      socket.close
+    end
+  end
+end
+connected = lambda do |marks, *extra|
+  account = marks && {apiVersion: 'v1', kind: 'ServiceAccount', metadata: {name: 'obs', namespace: 'default', annotations: marks}}
+  Dir.mktmpdir do |home|
+    File.write(config = File.join(home, 'config'), JSON.generate(apiVersion: 'v1', kind: 'Config', 'current-context': 'test',
+      clusters: [{name: 'test', cluster: {server: "http://127.0.0.1:#{api.addr[1]}"}}], users: [{name: 'test', user: {}}],
+      contexts: [{name: 'test', context: {cluster: 'test', user: 'test'}}]))
+    Open3.capture3({'KUBECONFIG' => config, 'HOME' => home}, 'helm', 'template', 'obs', chart, '-n', 'default', '--dry-run=server',
+      '--disable-openapi-validation', *rbac_values.flat_map { |v| ['--set-string', v] }, *extra)
+  end
+end
+marks = ->(mode, release = 'obs') { {'openkubes.io/rbac' => mode, 'meta.helm.sh/release-name' => release}.compact }
+handover, upgrade, refusal = %w[--set rbac.create=false], ['--is-upgrade'], 'rbac.create=false is refused'
+rename = %w[--set nameOverride=obs-new]
+{'a chart-owned release' => [marks.('chart')], 'an unmarked release (chart 0.9.0)' => [marks.(nil)], 'a missing ServiceAccount' => [nil],
+  'an unannotated ServiceAccount' => [{}], 'an unknown marker' => [marks.('other')], "another release's ServiceAccount" => [marks.('external', 'x')],
+  'a renamed chart-owned release' => [marks.('chart'), *rename], 'a renamed external release' => [marks.('external'), *rename]
+}.each do |label, (state, *extra)|
+  output, errors, status = connected.(state, *handover, *upgrade, *extra)
+  abort "#{label} must not hand over its RBAC in an upgrade: #{errors}" if status.success? || !errors.include?(refusal) || !output.empty?
+end
+output, errors, status = connected.(marks.('external'), *handover, *upgrade)
+abort errors unless status.success?
+abort 'An upgrade of an external release must render what an external install renders' unless YAML.load_stream(output).compact == external
+{'first external install' => [nil, *handover], 'chart-owned upgrade' => [marks.('chart'), *upgrade],
+  'unmarked chart-owned upgrade' => [marks.(nil), *upgrade]}.each do |label, arguments|
+  _, errors, status = connected.(*arguments)
+  abort "#{label} must work: #{errors}" unless status.success?
+end
+_, errors, status = connected.(marks.('chart'), *handover)
+abort 'A chart-owned ServiceAccount must be refused outside upgrades too' if status.success? || !errors.include?(refusal)
+denied = true
+_, errors, status = connected.(marks.('external'), *handover, *upgrade)
+abort "A denied read must stop the upgrade: #{errors}" if status.success? || errors.include?(refusal) || !errors.match?(/forbidden/i)
+puts 'RBAC handover refused without proof from the cluster'

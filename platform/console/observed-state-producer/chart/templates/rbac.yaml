@@ -6,7 +6,7 @@
 {{- /*
 rbac.create=false: the cluster owner provisions every cluster-scoped grant and every grant outside the release namespace;
 the chart keeps only its ServiceAccount and its namespace-local Role/RoleBinding. rbac.ownerManifest=true (only for
-`helm template --show-only templates/rbac.yaml` with rbac.create=false) renders exactly those owner-provisioned objects.
+`helm template` with rbac.create=false) renders exactly those owner-provisioned objects.
 */ -}}
 {{- $rbac := .Values.rbac | default dict -}}
 {{- $create := dig "create" true $rbac -}}
@@ -18,7 +18,7 @@ the chart keeps only its ServiceAccount and its namespace-local Role/RoleBinding
 Refuse every upgrade, and every render connected to a cluster (install, --dry-run=server); a namespaced list of this
 namespace's ServiceAccounts is empty only under a plain helm template. */ -}}
 {{- if and $owner (or .Release.IsUpgrade (lookup "v1" "ServiceAccount" .Release.Namespace "")) -}}
-{{- fail "rbac.ownerManifest is only for helm template --show-only templates/rbac.yaml; never install or upgrade with it" -}}
+{{- fail "rbac.ownerManifest is only for helm template; never install or upgrade with it" -}}
 {{- end -}}
 {{- $external := or $create $owner -}}
 {{- $local := not $owner -}}
