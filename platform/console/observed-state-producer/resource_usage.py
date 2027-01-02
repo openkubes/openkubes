@@ -203,7 +203,8 @@ class Reading:
         self.result = unreported("unavailable")
 
     def finish(self, result):
-        self.result = result
+        # Checked again here: the thread may have been paused after its own last check.
+        self.result = result if monotonic() <= self.deadline else unreported("unavailable")
         self.done.set()
 
     def wait(self, finish_by):
@@ -226,13 +227,13 @@ class Collector:
             # No second read beside a stuck one.
             reading.finish(unreported("unavailable"))
             return reading
-        running = running_pods(inventory)
-        self.task = Thread(target=lambda: reading.finish(collect(self.client, running, self.now, reading.deadline)),
-                           name="producer-usage", daemon=True)
         try:
+            running = running_pods(inventory)
+            self.task = Thread(target=lambda: reading.finish(collect(self.client, running, self.now, reading.deadline)),
+                               name="producer-usage", daemon=True)
             self.task.start()
-        except RuntimeError:
-            # No thread available: usage is optional, the inventory is not.
+        except Exception:
+            # Such as no thread available. Usage is optional, the inventory is not.
             reading.finish(unreported("unavailable"))
         return reading
 

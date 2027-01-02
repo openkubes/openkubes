@@ -387,11 +387,15 @@ class ResourceUsageTests(unittest.TestCase):
         self.assertEqual(json.dumps(reading.wait(0)), before)
 
     def test_only_a_finished_reading_counts(self):
-        reading = resource_usage.Reading(monotonic())
-        reading.result = ({"status": "observed"}, {})
-        self.assertEqual(reading.wait(monotonic() + 60), (UNAVAILABLE, {}))
-        reading.finish(reading.result)
-        self.assertEqual(reading.wait(0), ({"status": "observed"}, {}))
+        observed = {"status": "observed"}, {}
+        reading = resource_usage.Reading(monotonic() + 60)
+        reading.result = observed
+        self.assertEqual(reading.wait(0), (UNAVAILABLE, {}))
+        reading.finish(observed)
+        self.assertEqual(reading.wait(0), observed)
+        late = resource_usage.Reading(monotonic() - 0.01)
+        late.finish(observed)
+        self.assertEqual(late.wait(monotonic() + 60), (UNAVAILABLE, {}), "published after the deadline")
 
     def test_a_reading_has_one_second(self):
         client = MetricsClient()
@@ -403,10 +407,11 @@ class ResourceUsageTests(unittest.TestCase):
         client = MetricsClient()
         inventory = resource_inventory.observe(client, "cluster-x", TS)
         collector = resource_usage.Collector(client, now)
-        with patch("resource_usage.Thread.start", side_effect=RuntimeError("can't start new thread")):
-            started = monotonic()
-            self.assertEqual(collector.start(inventory).wait(started + 60), (UNAVAILABLE, {}))
-            self.assertLess(monotonic() - started, 0.1)
+        for broken, error in (("Thread.start", RuntimeError("can't start new thread")), ("running_pods", KeyError("x"))):
+            with self.subTest(broken), patch(f"resource_usage.{broken}", side_effect=error):
+                started = monotonic()
+                self.assertEqual(collector.start(inventory).wait(started + 60), (UNAVAILABLE, {}))
+                self.assertLess(monotonic() - started, 0.1)
         self.assertEqual(collector.start(inventory).wait(monotonic() + 60)[0]["status"], "observed")
 
     def test_the_wait_counts_from_the_start_of_the_query(self):
