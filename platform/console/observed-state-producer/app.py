@@ -28,6 +28,7 @@ from synthetic_logs import HEADER as SYNTHETIC_LOG_HEADER, SyntheticLogTarget, o
 from synthetic_memory import CLUSTER as MEMORY_CLUSTER, HEADER as MEMORY_HEADER, SyntheticMemoryTarget, observe_memory
 from workload_inventory import SCHEMA as WORKLOAD_INVENTORY_SCHEMA, event_reader, inventory_scope, namespace_inventory, read_namespace, service_observation
 import resource_inventory
+import resource_usage
 from virtual_machine_inventory import HEADER as VM_INVENTORY_HEADER, SCHEMA as VM_INVENTORY_SCHEMA, KubeVirtNotInstalled, configured_namespaces, observe_virtual_machines
 
 QUERY_VERSION = "observed.openkubes.io/v0alpha1"
@@ -172,6 +173,7 @@ class ProducerConfig:
     diagnostic_services: dict[str, tuple[str, ...]] | None = None
     vm_inventory_namespaces: tuple[str, ...] = ()
     resource_inventory: bool = False
+    resource_usage: bool = False
     cluster_api_targets: tuple[tuple[str, str, str], ...] = ()
     synthetic_log_target: SyntheticLogTarget | None = None
     synthetic_memory_target: SyntheticMemoryTarget | None = None
@@ -242,8 +244,12 @@ class ProducerConfig:
         resource_inventory_enabled = environment.get("OK_OBSERVER_RESOURCE_INVENTORY", "false")
         if resource_inventory_enabled not in {"true", "false"} or (resource_inventory_enabled == "true" and source_mode != "hosting-cluster"):
             raise ValueError("The resource inventory requires hosting-cluster mode.")
+        resource_usage_enabled = environment.get("OK_OBSERVER_RESOURCE_USAGE", "false")
+        if resource_usage_enabled not in {"true", "false"} or (resource_usage_enabled == "true" and resource_inventory_enabled != "true"):
+            raise ValueError("Resource usage requires the resource inventory.")
         return cls(
             resource_inventory=resource_inventory_enabled == "true",
+            resource_usage=resource_usage_enabled == "true",
             source_mode=source_mode,
             cluster_api_targets=configured_cluster_api(cluster_api, source_mode) if cluster_api else (),
             workload_deployments=workload_deployments,
@@ -440,6 +446,19 @@ class ReloadingTlsServer(ThreadingHTTPServer):
         self._suppressed_handshakes = 0
 
 
+def read_until(response: Any, limit: int, deadline: float) -> bytes:
+    """At most `limit` bytes. The deadline is checked after every chunk; each chunk waits at most the socket timeout."""
+    body = bytearray()
+    while len(body) < limit:
+        chunk = response.read1(min(65536, limit - len(body)))
+        if not chunk:
+            break
+        body += chunk
+        if monotonic() >= deadline:
+            raise TimeoutError("The Kubernetes API response exceeds its deadline.")
+    return bytes(body)
+
+
 class KubernetesApiClient:
     """Minimal in-cluster, read-only client. The ServiceAccount token never leaves this class."""
 
@@ -488,7 +507,8 @@ class KubernetesApiClient:
             ),
         }
 
-    def _get_json(self, path: str, *, timeout: float | None = None, max_bytes: int = 2 * 1024 * 1024) -> dict[str, Any]:
+    def _get_json(self, path: str, *, timeout: float | None = None, max_bytes: int = 2 * 1024 * 1024,
+                  deadline: float | None = None) -> dict[str, Any]:
         token = self.token_file.read_text(encoding="utf-8").strip()
         if not token:
             raise RuntimeError("The mounted ServiceAccount token is empty.")
@@ -500,7 +520,7 @@ class KubernetesApiClient:
         with self.opener(request, context=self.context, timeout=min(timeout, self.timeout_seconds) if timeout is not None else self.timeout_seconds) as response:
             if response.status != 200:
                 raise RuntimeError("The Kubernetes API rejected the read-only observed-state query.")
-            body = response.read(max_bytes + 1)
+            body = response.read(max_bytes + 1) if deadline is None else read_until(response, max_bytes + 1, deadline)
             if len(body) > max_bytes:
                 raise RuntimeError("The Kubernetes API response exceeds the response limit.")
             payload = json.loads(body)
@@ -599,6 +619,10 @@ class KubernetesApiClient:
     def list_resource_page(self, path: str, limit: int, token: str | None, *, timeout: float, max_bytes: int) -> dict[str, Any]:
         query = urlencode({"limit": limit, **({"continue": token} if token else {})})
         return self._get_json(f"{path}?{query}", timeout=timeout, max_bytes=max_bytes)
+
+    def list_metrics(self, path: str, *, timeout: float, max_bytes: int) -> dict[str, Any]:
+        # metrics-server is optional and may be slow: unlike the socket timeout, the deadline also ends a trickling response.
+        return self._get_json(path, timeout=timeout, max_bytes=max_bytes, deadline=monotonic() + timeout)
 
     def get_service_endpoint_slices(self, path: str, name: str, *, timeout: float) -> dict[str, Any]:
         query = urlencode({"limit": 24, "labelSelector": f"kubernetes.io/service-name={name}"})
@@ -1045,6 +1069,9 @@ SNAPSHOT_BUDGET_BYTES = 1024 * 1024
 RESOURCE_INVENTORY_BUDGET_BYTES = 4 * 1024 * 1024
 # One cluster-wide collection serves every request within this window, bounding the Kubernetes API request rate.
 RESOURCE_INVENTORY_TTL_SECONDS = 10.0
+# The Console's Pull reader waits 5 s in total. A query stops waiting for optional usage this long after it started, so that
+# serializing and sending the observation keep the rest.
+RESOURCE_USAGE_FINISH_SECONDS = 3.5
 
 
 def serialized_size(value: Any) -> int:
@@ -1262,21 +1289,26 @@ class ObservedStateProducer:
         self.now = now
         self.tenants = load_ownership_file(config.ownership_file)
         self._resource_inventory_lock = Lock()
-        self._resource_inventory: tuple[float, dict[str, Any]] | None = None
+        self._usage = resource_usage.Collector(client, now) if config.resource_usage else None
+        self._resource_inventory: tuple[float, dict[str, Any], resource_usage.Reading | None] | None = None
 
-    def resource_inventory(self) -> dict[str, Any]:
+    def resource_inventory(self) -> tuple[dict[str, Any], resource_usage.Reading | None]:
+        """The inventory and, when enabled, the usage read started right after it. Nobody waits for usage under the lock."""
         with self._resource_inventory_lock:
             cached = self._resource_inventory
             if cached is None or monotonic() - cached[0] >= RESOURCE_INVENTORY_TTL_SECONDS:
                 observed_at = isoformat(self.now())
-                cached = (monotonic(), resource_inventory.observe(self.client, f"cluster-{self.config.hosting_name}", observed_at))
+                started = monotonic()
+                inventory = resource_inventory.observe(self.client, f"cluster-{self.config.hosting_name}", observed_at)
+                cached = (started, inventory, self._usage.start(inventory) if self._usage else None)
                 self._resource_inventory = cached
-            return copy.deepcopy(cached[1])
+            return copy.deepcopy(cached[1]), cached[2]
 
     def snapshot_v2(
         self, *, include_inventory: bool = False, include_vm_inventory: bool = False, include_cluster_identity: bool = False,
         include_synthetic_log: bool = False, include_synthetic_memory: bool = False, include_resource_inventory: bool = False,
     ) -> dict[str, Any]:
+        query_started = monotonic() if self._usage else 0.0
         snapshot = ownership_projection(self.snapshot(), self.config, self.tenants)
         if include_cluster_identity:
             snapshot["data"]["clusterIdentity"] = {
@@ -1363,8 +1395,9 @@ class ObservedStateProducer:
                     snapshot["data"]["virtualMachineInventory"] = vms
                     fit_vm_inventory(snapshot)
         if include_resource_inventory and self.config.resource_inventory:
+            usage = None
             try:
-                snapshot["data"]["resourceInventory"] = self.resource_inventory()
+                snapshot["data"]["resourceInventory"], usage = self.resource_inventory()
             except Exception:
                 print("observed-state-producer resource inventory unavailable", flush=True)
                 snapshot["data"]["resourceInventory"] = {
@@ -1372,6 +1405,9 @@ class ObservedStateProducer:
                     "observedAt": isoformat(self.now()), "status": "unavailable", "kinds": {},
                 }
             resource_inventory.fit(snapshot, RESOURCE_INVENTORY_BUDGET_BYTES, serialized_size)
+            if usage is not None:
+                measured = usage.wait(query_started + RESOURCE_USAGE_FINISH_SECONDS)
+                resource_usage.attach(snapshot, *measured, RESOURCE_INVENTORY_BUDGET_BYTES, serialized_size)
         return snapshot
 
     def snapshot(self) -> dict[str, Any]:

@@ -190,6 +190,38 @@ output, errors, status = Open3.capture3('helm', 'template', chart, *(values + ["
 abort errors unless status.success?
 abort 'resourceInventory.enabled=false must remove the inventory RBAC and setting' if output.include?('resource-inventory') ||
   output.include?('OK_OBSERVER_RESOURCE_INVENTORY')
+# Optional usage (chart 0.10.0): off by default; on, it adds exactly one list-only Metrics API role and nothing else.
+abort 'Resource usage must be off by default' if resources.any? { |r| r.dig('metadata', 'name').to_s.end_with?('-resource-usage') } ||
+  environment.key?('OK_OBSERVER_RESOURCE_USAGE') || roles.any? { |r| r['rules'].any? { |rule| Array(rule['apiGroups']).include?('metrics.k8s.io') } }
+with_usage = lambda do |*settings|
+  Open3.capture3('helm', 'template', chart, *(values + ["image=#{digest}"]).flat_map { |value| ['--set-string', value] },
+                 *settings.flat_map { |value| ['--set', value] })
+end
+output, errors, status = with_usage.call('resourceInventory.usage=true')
+abort errors unless status.success?
+usage_resources = YAML.load_stream(output)
+usage_role, usage_binding = %w[ClusterRole ClusterRoleBinding].map do |kind|
+  usage_resources.find { |r| r['kind'] == kind && r.dig('metadata', 'name').end_with?('-resource-usage') }
+end
+abort 'Resource usage must grant exactly list on Metrics API nodes and pods' unless usage_role && usage_role['rules'] == [
+  { 'apiGroups' => ['metrics.k8s.io'], 'resources' => %w[nodes pods], 'verbs' => ['list'] }
+]
+abort 'The usage ClusterRole must bind only the Producer ServiceAccount' unless usage_binding &&
+  usage_binding['roleRef'] == { 'apiGroup' => 'rbac.authorization.k8s.io', 'kind' => 'ClusterRole', 'name' => usage_role.dig('metadata', 'name') } &&
+  usage_binding['subjects'] == binding['subjects']
+rbac = ->(list) { list.select { |r| r['kind'].match?(/Role/) } }
+abort 'Resource usage must change no other permission' unless rbac.call(usage_resources) - [usage_role, usage_binding] == rbac.call(resources)
+usage_environment = producer_pod(usage_resources)['containers'][0]['env'].to_h { |entry| entry.values_at('name', 'value') }
+abort 'Resource usage must reach the producer as its only new setting' unless
+  usage_environment == environment.merge('OK_OBSERVER_RESOURCE_USAGE' => 'true')
+output, errors, status = with_usage.call('resourceInventory.usage=null')
+abort errors unless status.success?
+abort 'An unset usage flag must stay off' if output.include?('resource-usage') || output.include?('OK_OBSERVER_RESOURCE_USAGE')
+output, errors, status = with_usage.call('resourceInventory.enabled=false', 'resourceInventory.usage=true')
+abort errors unless status.success?
+abort 'Resource usage needs the resource inventory' if output.include?('resource-usage') || output.include?('OK_OBSERVER_RESOURCE_USAGE')
+_, _, status = with_usage.call('resourceInventory.usage=maybe')
+abort 'resourceInventory.usage must be a boolean' if status.success?
 # Local per-installation identity (Console chart dependency): dns:<name>.svc, fixed resource names, SPIFFE unchanged.
 local_values = values.map { |value| value.start_with?('tls.clientIdentity=') ? 'tls.clientIdentity=dns:ok-console.local.svc' : value }
 output, errors, status = helm('template', chart, local_values + ["image=#{digest}", 'nameOverride=ok-console-observer'])
@@ -240,6 +272,13 @@ abort 'rbac.create=false must change nothing but RBAC and the marker' unless
   external.reject(&outside).map { |r| without_marker(r) } == full.reject(&outside).map { |r| without_marker(r) }
 abort 'Owner manifest must be exactly the omitted objects' unless owner.map { |r| key(r) }.sort == full.select(&outside).map { |r| key(r) }.sort &&
   owner.sort_by { |r| key(r) } == full.select(&outside).sort_by { |r| key(r) }
+# The optional usage role (chart 0.10.0) is cluster-scoped: it belongs to the owner too.
+usage_on = [[], ['rbac.create=false'], ['rbac.create=false', 'rbac.ownerManifest=true']].map do |mode|
+  rbac_render(chart, rbac_values, ['resourceInventory.usage=true', *mode]).select { |r| r['kind'].match?(/Role/) }
+end
+abort 'Usage RBAC must move to the owner manifest with rbac.create=false' unless
+  usage_on[0].count { |r| r.dig('metadata', 'name').end_with?('-resource-usage') } == 2 && usage_on[1].none?(&outside) &&
+  usage_on[2].sort_by { |r| key(r) } == usage_on[0].select(&outside).sort_by { |r| key(r) }
 sa = ->(rs) { rs.find { |r| r['kind'] == 'ServiceAccount' }.dig('metadata', 'annotations', 'openkubes.io/rbac') }
 abort 'ServiceAccount must record the RBAC mode' unless sa.(full) == 'chart' && sa.(external) == 'external'
 _, errors, status = Open3.capture3('helm', 'template', 'obs', chart, *rbac_values.flat_map { |v| ['--set-string', v] }, '--set', 'rbac.ownerManifest=true')

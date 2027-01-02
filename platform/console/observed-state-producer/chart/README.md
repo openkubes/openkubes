@@ -23,6 +23,15 @@ StorageClass parameters or PersistentVolume volume source details (see the produ
 Deployment allowlist is needed. Set `resourceInventory.enabled: false` to opt out. Chart 0.8.0 adds this inventory
 and chart 0.9.0 adds the last seven kinds; `appVersion` stays `v0alpha2` because the query API is unchanged.
 
+### Current usage (metrics-server)
+
+Set `resourceInventory.usage: true` (chart 0.10.0, default `false`) to add current CPU and memory usage per node and per
+namespace from a metrics-server that already runs in the cluster. It adds one ClusterRole (name suffix
+`-resource-usage`) with only `list` on `nodes` and `pods` in `metrics.k8s.io`, and changes no other permission. Pod usage is summed
+per namespace in the producer; no per-Pod value leaves the cluster. Without metrics-server, or without the grant, usage is
+reported as `unavailable` or `forbidden` and the inventory is unchanged. The chart never installs metrics-server. The
+setting has no effect with `resourceInventory.enabled: false`.
+
 ## Legacy workload inventory
 
 Set `workloadInventory` to an optional map of up to three namespaces to at most eight named Deployments in each namespace. Kubernetes list permissions for ReplicaSets, Pods and Events are limited to those namespaces. The producer fences returned data by controller ownership and Event object UID. The underlying RBAC is not intended to grant access to Secret data, application logs, pod execution or writes. The namespace and the TLS Secret lifecycle belong to the installer.
@@ -48,6 +57,10 @@ objects.
 
 Re-render and re-apply after changing anything that affects RBAC (the release name or namespace, `nameOverride`,
 `resourceInventory`, `workloadInventory`, `diagnosticServices`, `vmInventory`, `clusterApiLifecycle`).
+
+Apply new grants before the release uses them: with `resourceInventory.usage` enabled but the owner manifest not re-applied,
+usage is reported as `forbidden`. Applying a smaller manifest removes nothing. After disabling an option the owner deletes the
+grants that are no longer rendered, for usage the ClusterRole and ClusterRoleBinding ending in `-observer-resource-usage`.
 
 ### Upgrades
 
